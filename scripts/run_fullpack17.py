@@ -63,7 +63,8 @@ def main():
     with open(forge_patches, "wb") as out:
         out.write(zf.read(fp_name))
 
-    classpath = [forge_patches]
+    # Later components override earlier ones, the same as Prism. Forge's Guava has to replace Minecraft's.
+    by_artifact = {}
     missing = []
     for uid in ("org.lwjgl3", "net.minecraft", "net.minecraftforge"):
         patch = patches[uid]
@@ -71,6 +72,9 @@ def main():
             if not rule_allows(lib.get("rules")):
                 continue
             name = lib["name"]
+            # LWJGL2-era platform libraries only have natives classifiers, nothing a Java 17+ launch puts on the classpath.
+            if lib.get("downloads") and "artifact" not in lib["downloads"]:
+                continue
             if ":natives-windows" in name and ("arm64" in name or "x86" in name):
                 continue
             if "natives-linux" in name or "natives-macos" in name or "natives-freebsd" in name:
@@ -78,7 +82,11 @@ def main():
             path = library_path(args.prism_libraries, name)
             if name.endswith(":forgePatches"):
                 continue
-            (classpath.append(path) if os.path.isfile(path) else missing.append(path))
+            parts = name.split(":")
+            by_artifact[(parts[0], parts[1], parts[3] if len(parts) > 3 else "")] = path
+    classpath = [forge_patches]
+    for path in by_artifact.values():
+        (classpath.append(path) if os.path.isfile(path) else missing.append(path))
     main_jar = patches["net.minecraft"].get("mainJar", {}).get("name")
     jar = library_path(args.prism_libraries, main_jar)
     (classpath.append(jar) if os.path.isfile(jar) else missing.append(jar))

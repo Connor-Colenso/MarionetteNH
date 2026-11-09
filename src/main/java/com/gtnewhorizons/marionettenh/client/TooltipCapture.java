@@ -1,7 +1,10 @@
 package com.gtnewhorizons.marionettenh.client;
 
+import java.awt.Point;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.item.ItemStack;
@@ -9,6 +12,7 @@ import net.minecraft.util.EnumChatFormatting;
 
 import codechicken.lib.gui.GuiDraw;
 import codechicken.nei.guihook.GuiContainerManager;
+import codechicken.nei.guihook.IContainerObjectHandler;
 import codechicken.nei.guihook.IContainerTooltipHandler;
 
 /**
@@ -79,6 +83,7 @@ final class TooltipCapture implements IContainerTooltipHandler {
         stack = null;
         seenX = mousex;
         seenY = mousey;
+        probe(gui, mousex, mousey);
         return currenttip;
     }
 
@@ -88,6 +93,30 @@ final class TooltipCapture implements IContainerTooltipHandler {
         captured = currenttip;
         stack = itemstack;
         return currenttip;
+    }
+
+    /** Why NEI would or would not show an item tooltip this frame, for debugging a hover that lands on nothing. */
+    Map<String, Object> debug;
+
+    private void probe(GuiContainer gui, int mousex, int mousey) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Point mouse = GuiDraw.getMousePosition();
+        out.put("guiDrawX", (long) mouse.x);
+        out.put("guiDrawY", (long) mouse.y);
+        out.put("guiDrawWidth", (long) GuiDraw.displaySize().width);
+        out.put("guiDrawDisplayWidth", (long) GuiDraw.displayRes().width);
+        out.put("shouldShow", GuiContainerManager.shouldShowTooltip(gui));
+        ItemStack over = GuiContainerManager.getStackMouseOver(gui);
+        out.put("stackOver", over == null ? null : over.toString());
+        List<String> veto = new ArrayList<>();
+        List<String> covering = new ArrayList<>();
+        for (IContainerObjectHandler handler : GuiContainerManager.objectHandlers) {
+            if (!handler.shouldShowTooltip(gui)) veto.add(handler.getClass().getName());
+            if (handler.objectUnderMouse(gui, mouse.x, mouse.y)) covering.add(handler.getClass().getName());
+        }
+        out.put("vetoedBy", veto);
+        out.put("objectUnderMouse", covering);
+        debug = out;
     }
 
     /** NEI's own path for one stack, without the mouse. Used by the fast dump mode. */

@@ -418,15 +418,18 @@ public final class GameCommands {
             out.put("y", (long) guiY);
             out.put("frames", (long) frames);
             out.put("hoveredSlot", hovered == null ? null : (long) hovered.slotNumber);
-            if (wanted != null) out.put("slot", (long) wanted.slotNumber);
+            if (wanted != null) {
+                out.put("slot", (long) wanted.slotNumber);
+                // An empty tooltip means nothing unless the mouse really got there.
+                out.put("landed", hovered == wanted);
+            }
             out.put("item", item(stack));
             out.put("lines", lines);
             out.put("plain", TooltipCapture.plain(lines));
             out.put("source", "nei");
-            out.put("neiMouseX", (long) capture.seenX);
-            out.put("neiMouseY", (long) capture.seenY);
-            out.put("mouseRawX", (long) org.lwjgl.input.Mouse.getX());
-            out.put("mouseRawY", (long) org.lwjgl.input.Mouse.getY());
+            out.put("debug", capture.debug);
+            out.put("mouseX", (long) capture.seenX);
+            out.put("mouseY", (long) capture.seenY);
             return out;
         }
 

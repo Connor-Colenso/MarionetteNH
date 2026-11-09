@@ -2,8 +2,11 @@ package com.gtnewhorizons.marionettenh.client;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -23,6 +26,9 @@ public final class InputDriver {
         String name();
 
         void setMouse(int rawX, int rawY) throws Exception;
+
+        /** The mouse belongs to the real cursor again. */
+        void clearMouse();
 
         /** When not pinned the event carries no position, for clicks in the world with the mouse grabbed. */
         void button(int button, boolean down, boolean pinned, int rawX, int rawY) throws Exception;
@@ -71,6 +77,7 @@ public final class InputDriver {
         if (owner != who) return;
         owner = null;
         pinned = false;
+        backend.clearMouse();
         for (int key : held) {
             setHeld(key, false);
         }
@@ -155,8 +162,14 @@ public final class InputDriver {
         private final Field mouseBuffer;
         private final Field keyBuffer;
         private final Field keyDown;
+        private final Field implementation;
+        private boolean proxied;
+        private volatile boolean pollPinned;
+        private volatile int pollX;
+        private volatile int pollY;
 
         Lwjgl2Backend() {
+            implementation = Reflect.field(Mouse.class, "implementation");
             x = Reflect.field(Mouse.class, "x");
             y = Reflect.field(Mouse.class, "y");
             mouseBuffer = Reflect.field(Mouse.class, "readBuffer");
@@ -171,8 +184,44 @@ public final class InputDriver {
 
         @Override
         public void setMouse(int rawX, int rawY) throws Exception {
+            pollX = rawX;
+            pollY = rawY;
+            pollPinned = true;
+            installPollProxy();
             x.setInt(null, rawX);
             y.setInt(null, rawY);
+        }
+
+        @Override
+        public void clearMouse() {
+            pollPinned = false;
+        }
+
+        /**
+         * Setting Mouse.x only lasts until the next poll, and packs can poll in the middle of a frame (Angelica's
+         * MainThreadPump does). Wrapping LWJGL's input implementation pins the position for every poll, whoever makes it.
+         */
+        private void installPollProxy() throws Exception {
+            if (proxied) return;
+            Object real = implementation.get(null);
+            Class<?> type = implementation.getType();
+            Object proxy = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (self, method, args) -> {
+                Object result;
+                try {
+                    method.setAccessible(true);
+                    result = method.invoke(real, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+                if (pollPinned && "pollMouse".equals(method.getName()) && !Mouse.isGrabbed()) {
+                    IntBuffer coords = (IntBuffer) args[0];
+                    coords.put(0, pollX);
+                    coords.put(1, pollY);
+                }
+                return result;
+            });
+            implementation.set(null, proxy);
+            proxied = true;
         }
 
         @Override
@@ -259,6 +308,11 @@ public final class InputDriver {
             y.setInt(null, rawY);
             latestX.setInt(null, rawX);
             latestY.setInt(null, rawY);
+        }
+
+        @Override
+        public void clearMouse() {
+            // Mouse.poll copies latestX, so the next real SDL motion event takes over by itself.
         }
 
         @Override

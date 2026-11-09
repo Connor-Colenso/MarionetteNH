@@ -110,7 +110,7 @@ def main():
     tip = must("tooltip", "--slot", sword_slot)
     print(json.dumps(tip))
     check(tip.get("source") == "nei", "tooltip came through NEI")
-    check(tip.get("hoveredSlot") == sword_slot, "the real hover landed on the slot")
+    check(tip.get("landed") is True and tip.get("hoveredSlot") == sword_slot, "the real hover landed on the slot")
     check(any("Diamond Sword" in line for line in tip.get("plain", [])), "tooltip has the item name")
     check(any("Attack Damage" in line for line in tip.get("plain", [])), "tooltip has the real extra lines")
     check(len(tip.get("lines", [])) >= len(tip.get("plain", [])) > 0, "tooltip has lines and plain text")
@@ -233,7 +233,8 @@ def verify_world_interaction():
     must("wait-for", "--ticks", 10, "--timeout", 30)
     before = must("look", "--pitch", 90).get("target") or {}
     check(before.get("block") == "minecraft:dirt", "the dirt is there to break")
-    attacked = must("attack", "--ticks", 60)
+    # Bare hands take about 15 ticks a block, any longer digs a pit under the player.
+    attacked = must("attack", "--ticks", 20)
     print(json.dumps(attacked))
     after = attacked.get("targetAfter") or {}
     check(after.get("y") != before.get("y") or after.get("block") != "minecraft:dirt", "attack broke the block")
@@ -246,6 +247,9 @@ def verify_world_interaction():
 def verify_gregtech_machine():
     """Places a real GT machine with the real right-click path and opens its GUI."""
     machine = args.gt_machine
+    # Back on flat, undug ground. The superflat surface is y=4.
+    must("chat", "--text", "/tp @p ~5 4 ~")
+    must("wait-for", "--ticks", 20, "--timeout", 30)
     must("chat", "--text", f"/give @p gregtech:gt.blockmachines 1 {machine}")
     must("wait-for", "--ticks", 10, "--timeout", 30)
     held_slot = None
