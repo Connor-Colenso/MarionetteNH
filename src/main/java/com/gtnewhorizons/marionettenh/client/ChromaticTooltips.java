@@ -48,6 +48,17 @@ final class ChromaticTooltips {
         return flatten(context);
     }
 
+    /**
+     * The text of whatever it drew since the given time, for screens like ModularUI that never go through NEI's chain.
+     * Null when it has drawn nothing since then.
+     */
+    static List<String> drawnSince(long sinceMs) throws ReflectiveOperationException {
+        Object cache = Reflect.field(HANDLER, "tooltipCache").get(null);
+        if (Reflect.field(cache.getClass(), "lastFrameTime").getLong(cache) < sinceMs) return null;
+        Object context = Reflect.field(cache.getClass(), "context").get(cache);
+        return context == null ? null : flatten(context);
+    }
+
     /** Builds the tooltip the same way a hover does, for dumping many items without waiting on its frame throttle. */
     static List<String> build(ItemStack stack) throws ReflectiveOperationException {
         ClassLoader loader = Minecraft.class.getClassLoader();

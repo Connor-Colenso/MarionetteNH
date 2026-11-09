@@ -289,11 +289,16 @@ def verify_gregtech_machine():
     print("slots", ui.get("container", {}).get("slotCount"), "buttons", len(ui.get("buttons", [])))
     check(ui.get("container", {}).get("slotCount", 0) > 0, "the GT machine GUI opened with slots")
     must("screenshot", "--name", "verify-gt")
-    empty = [s for s in ui["container"]["slots"] if s["item"] is None]
-    if empty:
-        tip = must("tooltip", "--slot", empty[0]["slot"], "--frames", 3)
-        print(json.dumps(tip)[:600])
-        check("lines" in tip, "tooltip works inside the GT GUI")
+    # Slots are spread over the whole GUI, so some of them sit under widgets that have tooltips.
+    found = 0
+    for slot in ui["container"]["slots"][:40]:
+        tip = must("tooltip", "--slot", slot["slot"], "--frames", 3)
+        if tip.get("lines"):
+            found += 1
+            if found <= 3:
+                print(json.dumps(tip)[:600])
+    print("gt tooltips found", found)
+    check(found > 0, "tooltip reads text inside the GT GUI")
     must("key", "--key", "ESCAPE")
     must("wait-for", "--screen", "none", "--timeout", 10)
 

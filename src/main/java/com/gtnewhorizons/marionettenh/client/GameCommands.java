@@ -382,6 +382,7 @@ public final class GameCommands {
         private final int maxFrames;
         private final TooltipCapture capture = new TooltipCapture();
         private static final long CHROMATIC_WAIT_MS = 1500;
+        private static final long WIDGET_WAIT_MS = 400;
 
         private boolean started;
         private long startedMs;
@@ -415,6 +416,11 @@ public final class GameCommands {
                 if (drawn != null && !drawn.isEmpty()) return finish(drawn, "chromatictooltips");
                 if (System.currentTimeMillis() - startedMs < CHROMATIC_WAIT_MS) return null;
                 return finish(ChromaticTooltips.build(seen), "chromatictooltips-direct");
+            }
+            if (seen == null && ChromaticTooltips.available()) {
+                List<String> drawn = ChromaticTooltips.drawnSince(startedMs);
+                if (drawn != null && !drawn.isEmpty()) return finish(drawn, "chromatictooltips");
+                if (System.currentTimeMillis() - startedMs < WIDGET_WAIT_MS) return null;
             }
             if (!capture.hasTooltip() && frames < maxFrames) return null;
             return finish(null, "nei");
