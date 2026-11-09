@@ -59,16 +59,16 @@ def main():
     parser.add_argument("--world", default=f"verify-{int(time.time())}")
     parser.add_argument("--load-timeout", type=int, default=900)
     parser.add_argument("--quit", action="store_true")
-    parser.add_argument("--tick-margin", type=int, default=2)
     args = parser.parse_args()
 
     hello = must("hello")
     print(json.dumps(hello))
     check(bool(hello), "hello answers")
 
-    must("wait-for", "--screen", "GuiMainMenu", "--timeout", args.load_timeout, timeout=args.load_timeout + 30)
+    # Waiting on a tick rather than GuiMainMenu because packs can replace the main menu with their own screen.
+    must("wait-for", "--ticks", 1, "--timeout", args.load_timeout, timeout=args.load_timeout + 30)
     state = must("state")
-    check(state.get("screen", "").endswith("GuiMainMenu"), "state reports the main menu")
+    check(state.get("screen") is not None and state.get("world") is None, f"at a menu ({state.get('screen')})")
     print(json.dumps(state))
 
     ui = must("ui")
@@ -147,10 +147,10 @@ def main():
     check(len(click_while_frozen.get("plain", [])) > 0, "GUIs still work while frozen")
     stepped = must("tick-step", "--ticks", 10)
     print(json.dumps(stepped))
-    # The client learns the new time from the server's next update, so allow for packets still on their way.
+    check(stepped.get("serverTimeAfter", 0) - stepped.get("serverTimeBefore", 0) == 10,
+          f"step ran exactly 10 server ticks ({stepped.get('serverTimeBefore')} -> {stepped.get('serverTimeAfter')})")
     must("wait-for", "--ticks", 3, "--timeout", 30)
     time3 = must("state")["world"]["time"]
-    check(time2 + 10 - args.tick_margin <= time3 <= time2 + 10 + args.tick_margin, f"step moved time by 10 ({time2} -> {time3})")
     time3b = must("state")["world"]["time"]
     must("wait-for", "--ticks", 20, "--timeout", 30)
     check(must("state")["world"]["time"] == time3b, "frozen again after the step")

@@ -166,7 +166,7 @@ public final class CommandTable {
             CommandSpec.of("tick-step", TIME, "While frozen, run exactly N ticks and stop again.")
                 .arg(integer("ticks", "Ticks to run.").def(1L).range(1, 72000))
                 .arg(TIMEOUT_30)
-                .returns("World time before and after.")
+                .returns("The integrated server's world time before and after.")
                 .example("marionette tick-step --ticks 20")
                 .build(),
 
@@ -184,6 +184,35 @@ public final class CommandTable {
                 .arg(number("timeout", "Give up after this many seconds.").def(1800L))
                 .returns("path, count, mode, and errors for items whose tooltip threw.")
                 .example("marionette dump-tooltips --filter ^minecraft: --out vanilla.jsonl")
+                .build(),
+            CommandSpec
+                .of(
+                    "dump-recipes",
+                    DUMP,
+                    "Write recipes to a file: crafting, furnace, GregTech maps and NEI handlers. The game stalls while it runs.")
+                .arg(choice("source", "Which recipes.", "all", "vanilla", "furnace", "gt", "nei").def("all"))
+                .arg(string("out", "Output file name, inside marionette/dumps."))
+                .arg(number("timeout", "Give up after this many seconds.").def(600L))
+                .returns("path, count, rows per source, and problems for any GT map or NEI handler that threw.")
+                .example("marionette dump-recipes --source gt --out gt.jsonl")
+                .build(),
+            CommandSpec.of("dump-ores", DUMP, "Write the ore dictionary to a file.")
+                .arg(string("filter", "Only ore names matching this regex."))
+                .arg(string("out", "Output file name, inside marionette/dumps."))
+                .arg(number("timeout", "Give up after this many seconds.").def(120L))
+                .returns("path and count.")
+                .example("marionette dump-ores --filter ^ingot")
+                .build(),
+            CommandSpec
+                .of(
+                    "dump-config",
+                    DUMP,
+                    "Write every file in the config folder to a file, with each Forge .cfg setting as its own row.")
+                .arg(string("filter", "Only config paths matching this regex."))
+                .arg(string("out", "Output file name, inside marionette/dumps."))
+                .arg(number("timeout", "Give up after this many seconds.").def(120L))
+                .returns("path and count.")
+                .example("marionette dump-config --filter gregtech")
                 .build()));
 
     private static final Map<String, CommandSpec> BY_NAME = new LinkedHashMap<>();

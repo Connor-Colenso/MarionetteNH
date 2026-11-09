@@ -7,6 +7,12 @@ tasks.test {
     useJUnitPlatform()
 }
 
+// -Pmarionette.jvmArgs="-Dfile.encoding=Cp1252" and friends, for dev launches.
+val marionetteJvmArgs = providers.gradleProperty("marionette.jvmArgs").getOrElse("").split(' ').filter { it.isNotBlank() }
+tasks.withType<com.gtnewhorizons.retrofuturagradle.minecraft.RunMinecraftTask>().configureEach {
+    extraJvmArgs.addAll(marionetteJvmArgs)
+}
+
 // runFullPackClient / runFullPackServer: test against a GTNH daily build
 apply(from = "gradle/fullpack.gradle.kts")
 

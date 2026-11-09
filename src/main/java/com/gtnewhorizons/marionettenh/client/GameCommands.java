@@ -19,6 +19,7 @@ import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
@@ -72,6 +73,9 @@ public final class GameCommands {
         h.put("tick-unfreeze", this::tickUnfreeze);
         h.put("tick-step", this::tickStep);
         h.put("dump-tooltips", this::dumpTooltips);
+        h.put("dump-recipes", args -> new Dumps().recipes((String) args.get("source"), (String) args.get("out")));
+        h.put("dump-ores", args -> new Dumps().ores(filter(args), (String) args.get("out")));
+        h.put("dump-config", args -> new Dumps().config(filter(args), (String) args.get("out")));
         return h;
     }
 
@@ -176,6 +180,8 @@ public final class GameCommands {
             world.put("dimension", (long) mc.theWorld.provider.dimensionId);
             world.put("time", mc.theWorld.getTotalWorldTime());
             world.put("remote", mc.theWorld.isRemote);
+            Long serverTime = serverWorldTime();
+            if (serverTime != null) world.put("serverTime", serverTime);
             out.put("world", world);
         }
         if (mc.thePlayer != null) {
@@ -193,6 +199,16 @@ public final class GameCommands {
             out.put("player", player);
         }
         return out;
+    }
+
+    /**
+     * The integrated server's clock. The client's own clock runs ahead or behind between time packets, so anything
+     * counting ticks has to use this one.
+     */
+    private Long serverWorldTime() {
+        MinecraftServer server = mc.isSingleplayer() ? MinecraftServer.getServer() : null;
+        if (server == null || server.worldServers == null || server.worldServers.length == 0) return null;
+        return server.worldServers[0] == null ? null : server.worldServers[0].getTotalWorldTime();
     }
 
     @SuppressWarnings("unchecked")
@@ -794,7 +810,7 @@ public final class GameCommands {
         int ticks = intArg(args, "ticks");
         int serverStart = runtime.ticks.serverTicksDone();
         int clientStart = runtime.ticks.clientTicksDone();
-        long before = mc.theWorld.getTotalWorldTime();
+        Long before = serverWorldTime();
         long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         runtime.ticks.step(ticks);
         return (Deferred) phase -> {
@@ -806,13 +822,21 @@ public final class GameCommands {
                 return null;
             }
             Map<String, Object> out = map("ticks", (long) ticks);
-            out.put("worldTimeBefore", before);
-            out.put("worldTimeAfter", mc.theWorld.getTotalWorldTime());
+            out.put("serverTimeBefore", before);
+            out.put("serverTimeAfter", serverWorldTime());
             return out;
         };
     }
 
     // ---- tooltip dumper ----
+
+    private static Pattern filter(Map<String, Object> args) {
+        try {
+            return args.containsKey("filter") ? Pattern.compile((String) args.get("filter")) : null;
+        } catch (PatternSyntaxException e) {
+            throw new CommandException("bad_args", "filter is not a valid regex: " + e.getDescription());
+        }
+    }
 
     private Object dumpTooltips(Map<String, Object> args) {
         requireNei();
@@ -820,12 +844,7 @@ public final class GameCommands {
         String out = (String) args.get("out");
         if (out == null) out = "tooltips-" + System.currentTimeMillis() + ".jsonl";
         if (!SAFE_NAME.matcher(out).matches()) throw new CommandException("bad_args", "bad file name: " + out);
-        Pattern filter;
-        try {
-            filter = args.containsKey("filter") ? Pattern.compile((String) args.get("filter")) : null;
-        } catch (PatternSyntaxException e) {
-            throw new CommandException("bad_args", "filter is not a valid regex: " + e.getDescription());
-        }
+        Pattern filter = filter(args);
         Slot slot = args.containsKey("slot") ? slot(gui, intArg(args, "slot")) : slot(gui, 0);
         int limit = args.containsKey("limit") ? intArg(args, "limit") : Integer.MAX_VALUE;
         long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
@@ -924,6 +943,7 @@ public final class GameCommands {
             Map<String, Object> json = item(stack);
             json = json == null ? map() : json;
             json.remove("name");
+            json.put("key", stack.getItem() == null ? "?" : Dumps.stackKey(stack));
             json.put("lines", lines);
             json.put("plain", hover || error == null ? TooltipCapture.plain(lines) : new ArrayList<String>());
             if (error != null) json.put("error", error);
@@ -933,6 +953,7 @@ public final class GameCommands {
         private Object finish() throws Exception {
             cancel();
             file.getParentFile().mkdirs();
+            rows.sort(java.util.Comparator.naturalOrder());
             Files.write(file.toPath(), rows, StandardCharsets.UTF_8);
             Map<String, Object> out = map("path", file.getAbsolutePath());
             out.put("count", (long) rows.size());

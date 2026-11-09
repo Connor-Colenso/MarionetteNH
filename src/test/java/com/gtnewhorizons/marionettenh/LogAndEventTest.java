@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.client.EventLog;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.ConfigDump;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 
 class LogAndEventTest {
@@ -87,6 +88,39 @@ class LogAndEventTest {
     void noCrashReportsIsNotAnError() throws Exception {
         Map<String, Object> out = LogReader.read(temp.toFile(), args("crash", 10, null));
         assertEquals(Collections.emptyList(), out.get("lines"));
+    }
+
+    @Test
+    void configDumpFlattensForgeConfigs() throws Exception {
+        File config = temp.resolve("config").toFile();
+        config.mkdirs();
+        Files.write(
+            new File(config, "mod.cfg").toPath(),
+            Arrays.asList(
+                "# Configuration file",
+                "general {",
+                "    # a comment",
+                "    B:enabled=true",
+                "    S:\"quoted name\"=hello",
+                "    nested {",
+                "        I:level=4",
+                "    }",
+                "    S:names <",
+                "        one",
+                "        two",
+                "     >",
+                "}"));
+        Files.write(new File(config, "other.json").toPath(), Collections.singletonList("{}"));
+        Map<String, Object> byKey = new LinkedHashMap<>();
+        for (Map<String, Object> row : ConfigDump.dump(config, null)) {
+            byKey.put((String) row.get("key"), row.get("value") != null ? row.get("value") : row.get("sha256"));
+        }
+        assertEquals("true", byKey.get("mod.cfg#general.enabled"));
+        assertEquals("hello", byKey.get("mod.cfg#general.quoted name"));
+        assertEquals("4", byKey.get("mod.cfg#general.nested.level"));
+        assertEquals(Arrays.asList("one", "two"), byKey.get("mod.cfg#general.names"));
+        assertTrue(byKey.containsKey("other.json"));
+        assertTrue(byKey.containsKey("mod.cfg"));
     }
 
     @Test

@@ -299,7 +299,7 @@ MCP tool: `tick_step`
 | `--ticks` | integer | no | `1` | Ticks to run. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
-Returns: World time before and after.
+Returns: The integrated server's world time before and after.
 
 ```bash
 marionette tick-step --ticks 20
@@ -326,4 +326,58 @@ Returns: path, count, mode, and errors for items whose tooltip threw.
 
 ```bash
 marionette dump-tooltips --filter ^minecraft: --out vanilla.jsonl
+```
+
+### `dump-recipes`
+
+Write recipes to a file: crafting, furnace, GregTech maps and NEI handlers. The game stalls while it runs.
+
+MCP tool: `dump_recipes`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--source` | all \| vanilla \| furnace \| gt \| nei | no | `all` | Which recipes. |
+| `--out` | string | no |  | Output file name, inside marionette/dumps. |
+| `--timeout` | number | no | `600` | Give up after this many seconds. |
+
+Returns: path, count, rows per source, and problems for any GT map or NEI handler that threw.
+
+```bash
+marionette dump-recipes --source gt --out gt.jsonl
+```
+
+### `dump-ores`
+
+Write the ore dictionary to a file.
+
+MCP tool: `dump_ores`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--filter` | string | no |  | Only ore names matching this regex. |
+| `--out` | string | no |  | Output file name, inside marionette/dumps. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: path and count.
+
+```bash
+marionette dump-ores --filter ^ingot
+```
+
+### `dump-config`
+
+Write every file in the config folder to a file, with each Forge .cfg setting as its own row.
+
+MCP tool: `dump_config`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--filter` | string | no |  | Only config paths matching this regex. |
+| `--out` | string | no |  | Output file name, inside marionette/dumps. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: path and count.
+
+```bash
+marionette dump-config --filter gregtech
 ```
