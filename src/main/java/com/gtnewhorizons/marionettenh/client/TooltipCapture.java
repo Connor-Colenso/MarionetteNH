@@ -21,6 +21,8 @@ import codechicken.nei.guihook.IContainerTooltipHandler;
 final class TooltipCapture implements IContainerTooltipHandler {
 
     private List<String> captured;
+    /** A copy taken as the list passes through, because packs can empty the live list once it has been drawn. */
+    private List<String> snapshot = new ArrayList<>();
     private ItemStack stack;
     private GuiContainerManager manager;
     /** Where NEI thinks the mouse is, for telling a failed hover apart from an empty slot. */
@@ -46,11 +48,12 @@ final class TooltipCapture implements IContainerTooltipHandler {
 
     void clear() {
         captured = null;
+        snapshot = new ArrayList<>();
         stack = null;
     }
 
     boolean hasTooltip() {
-        return captured != null && !captured.isEmpty();
+        return !lines().isEmpty();
     }
 
     ItemStack stack() {
@@ -58,7 +61,8 @@ final class TooltipCapture implements IContainerTooltipHandler {
     }
 
     List<String> lines() {
-        return captured == null ? new ArrayList<String>() : new ArrayList<>(captured);
+        // The live list is preferred because NEI adds hotkey lines and spacing after the handlers have run.
+        return captured != null && !captured.isEmpty() ? new ArrayList<>(captured) : new ArrayList<>(snapshot);
     }
 
     static List<String> plain(List<String> lines) {
@@ -80,7 +84,10 @@ final class TooltipCapture implements IContainerTooltipHandler {
         // Packs can run this chain twice in a frame, and the second pass must not wipe an item tooltip already caught.
         if (stack == null || !currenttip.isEmpty()) {
             captured = currenttip;
-            if (!currenttip.isEmpty()) stack = null;
+            if (!currenttip.isEmpty()) {
+                stack = null;
+                snapshot = new ArrayList<>(currenttip);
+            }
         }
         return currenttip;
     }
@@ -90,6 +97,7 @@ final class TooltipCapture implements IContainerTooltipHandler {
         List<String> currenttip) {
         if (itemstack != null) {
             captured = currenttip;
+            snapshot = new ArrayList<>(currenttip);
             stack = itemstack;
         }
         return currenttip;

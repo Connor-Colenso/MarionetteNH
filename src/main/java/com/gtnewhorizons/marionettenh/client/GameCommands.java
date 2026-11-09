@@ -411,6 +411,8 @@ public final class GameCommands {
         private Object finish() throws IllegalAccessException {
             List<String> lines = capture.lines();
             ItemStack stack = capture.stack();
+            boolean direct = lines.isEmpty() && stack != null;
+            if (direct) lines = TooltipCapture.neiTooltip(stack, gui);
             Slot hovered = (Slot) ReflectNames.THE_SLOT.get(gui);
             cancel();
             Map<String, Object> out = map();
@@ -426,7 +428,7 @@ public final class GameCommands {
             out.put("item", item(stack));
             out.put("lines", lines);
             out.put("plain", TooltipCapture.plain(lines));
-            out.put("source", "nei");
+            out.put("source", direct ? "nei-direct" : "nei");
             out.put("mouseX", (long) capture.seenX);
             out.put("mouseY", (long) capture.seenY);
             return out;
@@ -1020,6 +1022,7 @@ public final class GameCommands {
         private List<ItemStack> items;
         private int index;
         private int errors;
+        private int directFallbacks;
         private ItemStack original;
         private boolean started;
         private ItemStack current;
@@ -1048,7 +1051,12 @@ public final class GameCommands {
                     return placeNext() ? null : finish();
                 }
                 if (phase == Phase.RENDER_END && current != null) {
-                    row(current, capture.lines(), null);
+                    List<String> lines = capture.lines();
+                    if (lines.isEmpty()) {
+                        directFallbacks++;
+                        lines = TooltipCapture.neiTooltip(current, gui);
+                    }
+                    row(current, lines, null);
                     current = null;
                 }
                 return null;
@@ -1111,6 +1119,7 @@ public final class GameCommands {
             out.put("count", (long) rows.size());
             out.put("mode", hover ? "hover" : "nei");
             out.put("errors", (long) errors);
+            out.put("directFallbacks", (long) directFallbacks);
             return out;
         }
 
