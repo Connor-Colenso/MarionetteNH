@@ -410,6 +410,11 @@ public final class GameCommands {
             }
             if (phase != Phase.RENDER_END) return null;
             frames++;
+            // The first frame after a move can still draw the old position, so anything caught then is the last slot's.
+            if (wanted != null && ReflectNames.THE_SLOT.get(gui) != wanted && frames < maxFrames) {
+                capture.clear();
+                return null;
+            }
             ItemStack seen = capture.stack();
             if (seen != null && ChromaticTooltips.available()) {
                 // It throttles itself and can have a show-up delay, so give the real draw a moment to happen.
