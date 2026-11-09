@@ -1,0 +1,200 @@
+package com.gtnewhorizons.marionettenh.client;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.client.event.GuiOpenEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.WorldEvent;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.gtnewhorizons.marionettenh.Tags;
+import com.gtnewhorizons.marionettenh.server.ControlServer;
+import com.gtnewhorizons.marionettenh.server.Dispatcher;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+import cpw.mods.fml.common.network.FMLNetworkEvent;
+
+/** Owns everything Marionette does in the client and hooks it into the game loop. */
+public final class ClientRuntime {
+
+    private static final Logger LOG = LogManager.getLogger("marionettenh");
+    private static final long STALL_MS = 2000;
+
+    private final Minecraft mc = Minecraft.getMinecraft();
+    final EventLog events = new EventLog();
+    final TickControl ticks = new TickControl();
+    final InputDriver input = new InputDriver();
+    private final Dispatcher dispatcher;
+    private final ControlServer server;
+    private final Deque<Runnable> nextTick = new ArrayDeque<>();
+    private volatile Thread clientThread;
+    private volatile long clientTicks;
+    private boolean firstTick = true;
+    private long fpsWindowStart;
+    private int fpsFrames;
+    private volatile long fps;
+
+    public ClientRuntime() {
+        dispatcher = new Dispatcher(new GameCommands(this).handlers());
+        server = new ControlServer(dispatcher, this::hello, mc.mcDataDir);
+    }
+
+    public void start() {
+        FMLCommonHandler.instance()
+            .bus()
+            .register(this);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(ticks);
+        MinecraftForge.EVENT_BUS.register(this);
+        try {
+            server.start(Integer.getInteger("marionette.port", 0));
+        } catch (IOException e) {
+            LOG.error("Could not open the Marionette control socket", e);
+        }
+    }
+
+    long clientTicks() {
+        return clientTicks;
+    }
+
+    long fps() {
+        return fps;
+    }
+
+    void event(String type, Map<String, Object> data) {
+        events.add(type, data);
+    }
+
+    void runNextTick(Runnable action) {
+        nextTick.add(action);
+    }
+
+    /** Answered on a socket thread. Reads only volatile fields and system properties, never game state. */
+    private Map<String, Object> hello() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("mod", Tags.VERSION);
+        out.put("minecraft", "1.7.10");
+        out.put("java", System.getProperty("java.version"));
+        out.put("fileEncoding", System.getProperty("file.encoding"));
+        out.put("gameDir", mc.mcDataDir.getAbsolutePath());
+        out.put("input", input.backendName());
+        out.put("nei", Loader.isModLoaded("NotEnoughItems"));
+        out.put("frozen", ticks.frozen());
+        long lastPump = dispatcher.lastPumpMs();
+        boolean pumping = lastPump != 0;
+        out.put("clientThreadRunning", pumping);
+        long age = pumping ? System.currentTimeMillis() - lastPump : -1;
+        out.put("lastFrameMsAgo", age);
+        Thread thread = clientThread;
+        if (thread != null && age > STALL_MS) {
+            List<String> stack = new ArrayList<>();
+            StackTraceElement[] frames = thread.getStackTrace();
+            for (int i = 0; i < Math.min(16, frames.length); i++) {
+                stack.add(frames[i].toString());
+            }
+            out.put("clientThreadStack", stack);
+        }
+        return out;
+    }
+
+    private void pump(Phase phase) {
+        try {
+            dispatcher.pump(phase);
+        } catch (Throwable t) {
+            // A control tool must never be the thing that takes the game down.
+            LOG.error("Marionette pump failed", t);
+        }
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) {
+            if (firstTick) {
+                firstTick = false;
+                clientThread = Thread.currentThread();
+                // An agent's game window is rarely the focused one, and a paused world looks like a hang.
+                mc.gameSettings.pauseOnLostFocus = false;
+            }
+            ticks.onClientTickStart();
+            input.applyPins();
+            pump(Phase.CLIENT_START);
+            return;
+        }
+        clientTicks++;
+        pump(Phase.CLIENT_END);
+        Runnable action;
+        while ((action = nextTick.poll()) != null) {
+            action.run();
+        }
+    }
+
+    @SubscribeEvent
+    public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) {
+            input.applyPins();
+            pump(Phase.RENDER_START);
+            return;
+        }
+        pump(Phase.RENDER_END);
+        fpsFrames++;
+        long now = System.currentTimeMillis();
+        if (now - fpsWindowStart >= 1000) {
+            fps = fpsWindowStart == 0 ? 0 : fpsFrames * 1000L / (now - fpsWindowStart);
+            fpsFrames = 0;
+            fpsWindowStart = now;
+        }
+    }
+
+    private static Map<String, Object> data(String key, Object value) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put(key, value);
+        return out;
+    }
+
+    @SubscribeEvent
+    public void onGuiOpen(GuiOpenEvent event) {
+        event("gui_open", data("screen", event.gui == null ? null : event.gui.getClass().getName()));
+    }
+
+    @SubscribeEvent
+    public void onChat(ClientChatReceivedEvent event) {
+        String text = event.message == null ? "" : event.message.getUnformattedText();
+        event("chat", data("text", EnumChatFormatting.getTextWithoutFormattingCodes(text)));
+    }
+
+    @SubscribeEvent
+    public void onWorldLoad(WorldEvent.Load event) {
+        if (event.world.isRemote) event("world_load", data("dimension", (long) event.world.provider.dimensionId));
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(WorldEvent.Unload event) {
+        if (event.world.isRemote) event("world_unload", data("dimension", (long) event.world.provider.dimensionId));
+    }
+
+    @SubscribeEvent
+    public void onConnect(FMLNetworkEvent.ClientConnectedToServerEvent event) {
+        event("connected", data("local", event.isLocal));
+    }
+
+    @SubscribeEvent
+    public void onDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        event("disconnected", new LinkedHashMap<String, Object>());
+    }
+}

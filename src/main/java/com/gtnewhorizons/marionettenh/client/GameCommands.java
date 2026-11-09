@@ -1,0 +1,953 @@
+package com.gtnewhorizons.marionettenh.client;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.inventory.Slot;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ScreenShotHelper;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraftforge.client.ClientCommandHandler;
+
+import org.lwjgl.input.Keyboard;
+
+import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.command.LogReader;
+import com.gtnewhorizons.marionettenh.server.CommandException;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+
+import codechicken.nei.ItemList;
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.registry.GameData;
+
+/** The handlers behind the command table. Everything in here runs on the client thread. */
+public final class GameCommands {
+
+    private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,120}");
+    private static final Pattern WORLD_NAME = Pattern.compile("[A-Za-z0-9_-]{1,80}");
+    private static final int LSHIFT = 42;
+    private static final int BUTTON_LEFT = 0;
+
+    private final Minecraft mc = Minecraft.getMinecraft();
+    private final ClientRuntime runtime;
+
+    public GameCommands(ClientRuntime runtime) {
+        this.runtime = runtime;
+    }
+
+    public Map<String, Handler> handlers() {
+        Map<String, Handler> h = new LinkedHashMap<>();
+        h.put("quit", this::quit);
+        h.put("state", this::state);
+        h.put("ui", this::ui);
+        h.put("tooltip", this::tooltip);
+        h.put("events", this::events);
+        h.put("logs", args -> LogReader.read(mc.mcDataDir, args));
+        h.put("wait-for", this::waitFor);
+        h.put("screenshot", this::screenshot);
+        h.put("click-slot", this::clickSlot);
+        h.put("click-at", this::clickAt);
+        h.put("key", this::key);
+        h.put("type", this::type);
+        h.put("chat", this::chat);
+        h.put("world", this::world);
+        h.put("tick-freeze", this::tickFreeze);
+        h.put("tick-unfreeze", this::tickUnfreeze);
+        h.put("tick-step", this::tickStep);
+        h.put("dump-tooltips", this::dumpTooltips);
+        return h;
+    }
+
+    private static int intArg(Map<String, Object> args, String name) {
+        return ((Long) args.get(name)).intValue();
+    }
+
+    private static Map<String, Object> map() {
+        return new LinkedHashMap<>();
+    }
+
+    private static Map<String, Object> map(String key, Object value) {
+        Map<String, Object> out = map();
+        out.put(key, value);
+        return out;
+    }
+
+    // ---- JSON views of game objects ----
+
+    static Map<String, Object> item(ItemStack stack) {
+        if (stack == null || stack.getItem() == null) return null;
+        Map<String, Object> out = map();
+        out.put("id", GameData.getItemRegistry().getNameForObject(stack.getItem()));
+        out.put("meta", (long) stack.getItemDamage());
+        out.put("count", (long) stack.stackSize);
+        try {
+            out.put("name", stack.getDisplayName());
+        } catch (Throwable t) {
+            out.put("nameError", t.toString());
+        }
+        if (stack.hasTagCompound()) out.put("hasNbt", Boolean.TRUE);
+        return out;
+    }
+
+    private String screenName() {
+        GuiScreen screen = mc.currentScreen;
+        return screen == null ? null : screen.getClass().getName();
+    }
+
+    private GuiContainer container() {
+        if (!(mc.currentScreen instanceof GuiContainer)) {
+            throw new CommandException("no_container", "the open screen is not a container screen: " + screenName());
+        }
+        return (GuiContainer) mc.currentScreen;
+    }
+
+    private static Slot slot(GuiContainer gui, int index) {
+        List<?> slots = gui.inventorySlots.inventorySlots;
+        if (index < 0 || index >= slots.size()) {
+            throw new CommandException("bad_slot", "slot " + index + " is out of range, this container has " + slots.size());
+        }
+        return (Slot) slots.get(index);
+    }
+
+    private static int intField(Field field, Object owner) {
+        try {
+            return field.getInt(owner);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int slotGuiX(GuiContainer gui, Slot slot) {
+        return intField(ReflectNames.GUI_LEFT, gui) + slot.xDisplayPosition + 8;
+    }
+
+    private static int slotGuiY(GuiContainer gui, Slot slot) {
+        return intField(ReflectNames.GUI_TOP, gui) + slot.yDisplayPosition + 8;
+    }
+
+    private int rawX(int guiX) {
+        return Coords.rawX(guiX, mc.currentScreen.width, mc.displayWidth);
+    }
+
+    private int rawY(int guiY) {
+        return Coords.rawY(guiY, mc.currentScreen.height, mc.displayHeight);
+    }
+
+    // ---- observe ----
+
+    private Object quit(Map<String, Object> args) {
+        mc.shutdown();
+        return map("stopping", Boolean.TRUE);
+    }
+
+    private Object state(Map<String, Object> args) {
+        Map<String, Object> out = map();
+        out.put("screen", screenName());
+        ScaledResolution scaled = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        Map<String, Object> display = map();
+        display.put("width", (long) mc.displayWidth);
+        display.put("height", (long) mc.displayHeight);
+        display.put("scale", (long) scaled.getScaleFactor());
+        out.put("display", display);
+        out.put("fps", runtime.fps());
+        out.put("clientTicks", runtime.clientTicks());
+        out.put("frozen", runtime.ticks.frozen());
+        out.put("eventCursor", runtime.events.head());
+        out.put("singleplayer", mc.isSingleplayer());
+        if (mc.theWorld != null) {
+            Map<String, Object> world = map();
+            world.put("dimension", (long) mc.theWorld.provider.dimensionId);
+            world.put("time", mc.theWorld.getTotalWorldTime());
+            world.put("remote", mc.theWorld.isRemote);
+            out.put("world", world);
+        }
+        if (mc.thePlayer != null) {
+            Map<String, Object> player = map();
+            player.put("name", mc.thePlayer.getCommandSenderName());
+            player.put("x", mc.thePlayer.posX);
+            player.put("y", mc.thePlayer.posY);
+            player.put("z", mc.thePlayer.posZ);
+            player.put("health", (double) mc.thePlayer.getHealth());
+            player.put("hotbarSlot", (long) mc.thePlayer.inventory.currentItem);
+            player.put("held", item(mc.thePlayer.getHeldItem()));
+            if (mc.playerController != null) {
+                player.put("gameMode", mc.playerController.isInCreativeMode() ? "creative" : "survival");
+            }
+            out.put("player", player);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object ui(Map<String, Object> args) throws IllegalAccessException {
+        GuiScreen screen = mc.currentScreen;
+        Map<String, Object> out = map();
+        out.put("screen", screenName());
+        if (screen == null) return out;
+        out.put("width", (long) screen.width);
+        out.put("height", (long) screen.height);
+        List<Object> buttons = new ArrayList<>();
+        for (GuiButton button : (List<GuiButton>) ReflectNames.BUTTON_LIST.get(screen)) {
+            Map<String, Object> json = map();
+            json.put("id", (long) button.id);
+            json.put("text", button.displayString);
+            json.put("x", (long) button.xPosition);
+            json.put("y", (long) button.yPosition);
+            json.put("w", (long) ReflectNames.BUTTON_WIDTH.getInt(button));
+            json.put("h", (long) ReflectNames.BUTTON_HEIGHT.getInt(button));
+            json.put("enabled", button.enabled);
+            json.put("visible", button.visible);
+            buttons.add(json);
+        }
+        out.put("buttons", buttons);
+        out.put("textFields", textFields(screen));
+        if (screen instanceof GuiContainer) {
+            out.put("container", containerView((GuiContainer) screen, (Boolean) args.get("empty-slots")));
+        }
+        return out;
+    }
+
+    private static List<Object> textFields(GuiScreen screen) throws IllegalAccessException {
+        List<Object> fields = new ArrayList<>();
+        for (Class<?> c = screen.getClass(); c != null && c != GuiScreen.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (!GuiTextField.class.isAssignableFrom(f.getType())) continue;
+                f.setAccessible(true);
+                GuiTextField field = (GuiTextField) f.get(screen);
+                if (field == null) continue;
+                Map<String, Object> json = map();
+                json.put("field", f.getName());
+                json.put("text", field.getText());
+                json.put("focused", field.isFocused());
+                json.put("visible", field.getVisible());
+                fields.add(json);
+            }
+        }
+        return fields;
+    }
+
+    private Map<String, Object> containerView(GuiContainer gui, boolean includeEmpty) throws IllegalAccessException {
+        Map<String, Object> out = map();
+        out.put("class", gui.inventorySlots.getClass().getName());
+        out.put("guiLeft", (long) ReflectNames.GUI_LEFT.getInt(gui));
+        out.put("guiTop", (long) ReflectNames.GUI_TOP.getInt(gui));
+        out.put("xSize", (long) ReflectNames.X_SIZE.getInt(gui));
+        out.put("ySize", (long) ReflectNames.Y_SIZE.getInt(gui));
+        out.put("held", item(mc.thePlayer.inventory.getItemStack()));
+        Slot hovered = (Slot) ReflectNames.THE_SLOT.get(gui);
+        out.put("hoveredSlot", hovered == null ? null : (long) hovered.slotNumber);
+        List<?> raw = gui.inventorySlots.inventorySlots;
+        out.put("slotCount", (long) raw.size());
+        List<Object> slots = new ArrayList<>();
+        for (int i = 0; i < raw.size(); i++) {
+            Slot slot = (Slot) raw.get(i);
+            ItemStack stack = slot.getStack();
+            if (stack == null && !includeEmpty) continue;
+            Map<String, Object> json = map();
+            json.put("slot", (long) i);
+            json.put("x", (long) slotGuiX(gui, slot));
+            json.put("y", (long) slotGuiY(gui, slot));
+            json.put("inventory", slot.inventory.getClass().getSimpleName());
+            json.put("item", item(stack));
+            slots.add(json);
+        }
+        out.put("slots", slots);
+        return out;
+    }
+
+    private Object events(Map<String, Object> args) {
+        return runtime.events.read((Long) args.get("since"), intArg(args, "limit"), (String) args.get("type"));
+    }
+
+    // ---- tooltips ----
+
+    private void requireNei() {
+        if (!Loader.isModLoaded("NotEnoughItems")) {
+            throw new CommandException("needs_nei", "NotEnoughItems is not loaded");
+        }
+    }
+
+    private Object tooltip(Map<String, Object> args) {
+        requireNei();
+        GuiContainer gui = container();
+        final int guiX;
+        final int guiY;
+        final Slot wanted;
+        if (args.containsKey("slot")) {
+            wanted = slot(gui, intArg(args, "slot"));
+            guiX = slotGuiX(gui, wanted);
+            guiY = slotGuiY(gui, wanted);
+        } else {
+            if (!args.containsKey("y")) throw new CommandException("bad_args", "x needs y as well");
+            wanted = null;
+            guiX = intArg(args, "x");
+            guiY = intArg(args, "y");
+        }
+        return new HoverTask(gui, wanted, guiX, guiY, intArg(args, "frames"));
+    }
+
+    private final class HoverTask implements Deferred {
+
+        private final GuiContainer gui;
+        private final Slot wanted;
+        private final int guiX;
+        private final int guiY;
+        private final int maxFrames;
+        private final TooltipCapture capture = new TooltipCapture();
+        private boolean started;
+        private int frames;
+
+        HoverTask(GuiContainer gui, Slot wanted, int guiX, int guiY, int maxFrames) {
+            this.gui = gui;
+            this.wanted = wanted;
+            this.guiX = guiX;
+            this.guiY = guiY;
+            this.maxFrames = maxFrames;
+        }
+
+        @Override
+        public Object poll(Phase phase) throws Exception {
+            if (!started) {
+                if (phase != Phase.RENDER_START || !runtime.input.acquire(this)) return null;
+                if (mc.currentScreen != gui) throw new CommandException("screen_changed", "the screen closed");
+                started = true;
+                capture.install(gui);
+                runtime.input.pin(rawX(guiX), rawY(guiY));
+                return null;
+            }
+            if (phase != Phase.RENDER_END) return null;
+            frames++;
+            if (!capture.hasTooltip() && frames < maxFrames) return null;
+            return finish();
+        }
+
+        private Object finish() throws IllegalAccessException {
+            List<String> lines = capture.lines();
+            ItemStack stack = capture.stack();
+            Slot hovered = (Slot) ReflectNames.THE_SLOT.get(gui);
+            cancel();
+            Map<String, Object> out = map();
+            out.put("x", (long) guiX);
+            out.put("y", (long) guiY);
+            out.put("frames", (long) frames);
+            out.put("hoveredSlot", hovered == null ? null : (long) hovered.slotNumber);
+            if (wanted != null) out.put("slot", (long) wanted.slotNumber);
+            out.put("item", item(stack));
+            out.put("lines", lines);
+            out.put("plain", TooltipCapture.plain(lines));
+            out.put("source", "nei");
+            return out;
+        }
+
+        @Override
+        public void cancel() {
+            capture.remove();
+            runtime.input.release(this);
+        }
+    }
+
+    // ---- wait-for ----
+
+    private interface Condition {
+
+        boolean holds();
+    }
+
+    private Object waitFor(Map<String, Object> args) {
+        Condition condition = condition(args);
+        long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        long started = System.currentTimeMillis();
+        String description = Json.write(args);
+        return (Deferred) phase -> {
+            if (phase != Phase.RENDER_START && phase != Phase.CLIENT_END) return null;
+            if (condition.holds()) {
+                Map<String, Object> out = map("matched", Boolean.TRUE);
+                out.put("waitedMs", System.currentTimeMillis() - started);
+                return out;
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw new CommandException("timeout", "condition never held: " + description);
+            }
+            return null;
+        };
+    }
+
+    private Condition condition(Map<String, Object> args) {
+        if (args.containsKey("screen")) {
+            String wanted = (String) args.get("screen");
+            return () -> screenMatches(wanted);
+        }
+        if (args.containsKey("world")) {
+            boolean wanted = (Boolean) args.get("world");
+            return () -> (mc.theWorld != null && mc.thePlayer != null) == wanted;
+        }
+        if (args.containsKey("ticks")) {
+            long target = runtime.clientTicks() + (Long) args.get("ticks");
+            return () -> runtime.clientTicks() >= target;
+        }
+        if (args.containsKey("event")) {
+            String type = (String) args.get("event");
+            long since = args.containsKey("since") ? (Long) args.get("since") : runtime.events.head();
+            return () -> runtime.events.any(type, since);
+        }
+        String wanted = (String) args.get("item");
+        if (!args.containsKey("slot")) throw new CommandException("bad_args", "item needs slot as well");
+        int index = intArg(args, "slot");
+        return () -> {
+            if (!(mc.currentScreen instanceof GuiContainer)) return false;
+            List<?> slots = ((GuiContainer) mc.currentScreen).inventorySlots.inventorySlots;
+            if (index < 0 || index >= slots.size()) return false;
+            ItemStack stack = ((Slot) slots.get(index)).getStack();
+            return stack != null && wanted.equals(GameData.getItemRegistry().getNameForObject(stack.getItem()));
+        };
+    }
+
+    private boolean screenMatches(String wanted) {
+        GuiScreen screen = mc.currentScreen;
+        if ("none".equals(wanted)) return screen == null;
+        if (screen == null) return false;
+        for (Class<?> c = screen.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            if (c.getSimpleName().equals(wanted) || c.getName().equals(wanted)) return true;
+        }
+        return false;
+    }
+
+    // ---- screenshot ----
+
+    private Object screenshot(Map<String, Object> args) {
+        String name = (String) args.get("name");
+        if (name == null) name = "marionette-" + System.currentTimeMillis();
+        if (!SAFE_NAME.matcher(name).matches()) throw new CommandException("bad_args", "bad screenshot name: " + name);
+        String fileName = name + ".png";
+        File file = new File(new File(mc.mcDataDir, "screenshots"), fileName);
+        return new Deferred() {
+
+            private boolean saved;
+            private int waited;
+
+            @Override
+            public Object poll(Phase phase) {
+                if (phase != Phase.RENDER_END) return null;
+                if (!saved) {
+                    saved = true;
+                    file.delete();
+                    ScreenShotHelper.saveScreenshot(
+                        mc.mcDataDir,
+                        fileName,
+                        mc.displayWidth,
+                        mc.displayHeight,
+                        mc.getFramebuffer());
+                    runtime.event("screenshot", map("path", file.getAbsolutePath()));
+                }
+                if (!file.isFile() || file.length() == 0) {
+                    // Some packs write screenshots on another thread.
+                    if (++waited > 600) throw new CommandException("failed", "no screenshot file appeared: " + file);
+                    return null;
+                }
+                Map<String, Object> out = map("path", file.getAbsolutePath());
+                out.put("width", (long) mc.displayWidth);
+                out.put("height", (long) mc.displayHeight);
+                out.put("bytes", file.length());
+                return out;
+            }
+        };
+    }
+
+    // ---- input ----
+
+    private static int mouseButton(String name) {
+        switch (name) {
+            case "right":
+                return 1;
+            case "middle":
+                return 2;
+            default:
+                return BUTTON_LEFT;
+        }
+    }
+
+    private Object clickSlot(Map<String, Object> args) {
+        GuiContainer gui = container();
+        int index = intArg(args, "slot");
+        Slot target = slot(gui, index);
+        return new ClickTask(
+            gui,
+            target,
+            slotGuiX(gui, target),
+            slotGuiY(gui, target),
+            mouseButton((String) args.get("button")),
+            (Boolean) args.get("shift"),
+            intArg(args, "settle-ticks"));
+    }
+
+    private Object clickAt(Map<String, Object> args) {
+        if (mc.currentScreen == null) {
+            throw new CommandException("no_screen", "click-at needs an open screen");
+        }
+        return new ClickTask(
+            mc.currentScreen,
+            null,
+            intArg(args, "x"),
+            intArg(args, "y"),
+            mouseButton((String) args.get("button")),
+            (Boolean) args.get("shift"),
+            intArg(args, "settle-ticks"));
+    }
+
+    private final class ClickTask implements Deferred {
+
+        private final GuiScreen screen;
+        private final Slot target;
+        private final int guiX;
+        private final int guiY;
+        private final int button;
+        private final boolean shift;
+        private final int settleTicks;
+        private int stage;
+        private long waitUntilTick;
+        private int frames;
+        private Map<Integer, String> before;
+        private Object heldBefore;
+        private Object slotBefore;
+        private String screenBefore;
+
+        ClickTask(GuiScreen screen, Slot target, int guiX, int guiY, int button, boolean shift, int settleTicks) {
+            this.screen = screen;
+            this.target = target;
+            this.guiX = guiX;
+            this.guiY = guiY;
+            this.button = button;
+            this.shift = shift;
+            this.settleTicks = settleTicks;
+        }
+
+        @Override
+        public Object poll(Phase phase) throws Exception {
+            if (phase != Phase.RENDER_START) return null;
+            long tick = runtime.clientTicks();
+            switch (stage) {
+                case 0:
+                    if (!runtime.input.acquire(this)) return null;
+                    if (mc.currentScreen != screen) throw new CommandException("screen_changed", "the screen closed");
+                    screenBefore = screenName();
+                    if (target != null) {
+                        before = slotSnapshot();
+                        heldBefore = item(mc.thePlayer.inventory.getItemStack());
+                        slotBefore = item(target.getStack());
+                    }
+                    if (shift) runtime.input.hold(LSHIFT);
+                    runtime.input.pin(rawX(guiX), rawY(guiY));
+                    stage = 1;
+                    return null;
+                case 1:
+                    // Let a frame draw with the mouse there first, things like NEI update their hover state in draw.
+                    if (++frames < 2) return null;
+                    runtime.input.button(button, true);
+                    waitUntilTick = tick + 1;
+                    stage = 2;
+                    return null;
+                case 2:
+                    if (tick < waitUntilTick) return null;
+                    runtime.input.button(button, false);
+                    waitUntilTick = tick + 1;
+                    stage = 3;
+                    return null;
+                case 3:
+                    if (tick < waitUntilTick) return null;
+                    waitUntilTick = tick + settleTicks;
+                    runtime.input.release(this);
+                    stage = 4;
+                    return null;
+                default:
+                    if (tick < waitUntilTick) return null;
+                    return finish();
+            }
+        }
+
+        private Object finish() {
+            Map<String, Object> out = map();
+            out.put("x", (long) guiX);
+            out.put("y", (long) guiY);
+            out.put("button", (long) button);
+            out.put("shift", shift);
+            out.put("screenBefore", screenBefore);
+            out.put("screenAfter", screenName());
+            if (target != null && mc.thePlayer != null) {
+                out.put("slot", (long) target.slotNumber);
+                out.put("slotBefore", slotBefore);
+                out.put("slotAfter", item(target.getStack()));
+                out.put("heldBefore", heldBefore);
+                out.put("heldAfter", item(mc.thePlayer.inventory.getItemStack()));
+                if (mc.currentScreen == screen) out.put("changed", changedSlots());
+            }
+            runtime.event("click", out);
+            return out;
+        }
+
+        private Map<Integer, String> slotSnapshot() {
+            Map<Integer, String> snapshot = new LinkedHashMap<>();
+            List<?> slots = ((GuiContainer) screen).inventorySlots.inventorySlots;
+            for (int i = 0; i < slots.size(); i++) {
+                snapshot.put(i, Json.write(item(((Slot) slots.get(i)).getStack())));
+            }
+            return snapshot;
+        }
+
+        private List<Object> changedSlots() {
+            List<Object> changed = new ArrayList<>();
+            Map<Integer, String> after = slotSnapshot();
+            List<?> slots = ((GuiContainer) screen).inventorySlots.inventorySlots;
+            for (Map.Entry<Integer, String> entry : after.entrySet()) {
+                if (!entry.getValue().equals(before.get(entry.getKey()))) {
+                    Map<String, Object> json = map("slot", (long) entry.getKey());
+                    json.put("item", item(((Slot) slots.get(entry.getKey())).getStack()));
+                    changed.add(json);
+                }
+            }
+            return changed;
+        }
+
+        @Override
+        public void cancel() {
+            runtime.input.release(this);
+        }
+    }
+
+    private static char keyChar(int code) {
+        String name = Keyboard.getKeyName(code);
+        if (name != null && name.length() == 1) {
+            return Character.toLowerCase(name.charAt(0));
+        }
+        return code == Keyboard.KEY_SPACE ? ' ' : '\0';
+    }
+
+    private Object key(Map<String, Object> args) {
+        String name = ((String) args.get("key")).toUpperCase(java.util.Locale.ROOT);
+        int code = Keyboard.getKeyIndex(name);
+        if (code == Keyboard.KEY_NONE) throw new CommandException("bad_args", "unknown key: " + name);
+        int holdTicks = intArg(args, "hold-ticks");
+        return new Deferred() {
+
+            private int stage;
+            private long waitUntil;
+
+            @Override
+            public Object poll(Phase phase) {
+                if (phase != Phase.RENDER_START) return null;
+                long tick = runtime.clientTicks();
+                switch (stage) {
+                    case 0:
+                        if (!runtime.input.acquire(this)) return null;
+                        runtime.input.key(code, keyChar(code), true);
+                        waitUntil = tick + holdTicks;
+                        stage = 1;
+                        return null;
+                    case 1:
+                        if (tick < waitUntil) return null;
+                        runtime.input.key(code, '\0', false);
+                        waitUntil = tick + 2;
+                        stage = 2;
+                        return null;
+                    default:
+                        if (tick < waitUntil) return null;
+                        runtime.input.release(this);
+                        Map<String, Object> out = map("key", name);
+                        out.put("code", (long) code);
+                        out.put("screen", screenName());
+                        return out;
+                }
+            }
+
+            @Override
+            public void cancel() {
+                runtime.input.release(this);
+            }
+        };
+    }
+
+    private Object type(Map<String, Object> args) {
+        String text = (String) args.get("text");
+        return new Deferred() {
+
+            private int position;
+            private long waitUntil = -1;
+
+            @Override
+            public Object poll(Phase phase) {
+                if (phase != Phase.RENDER_START || !runtime.input.acquire(this)) return null;
+                long tick = runtime.clientTicks();
+                if (waitUntil >= 0 && tick < waitUntil) return null;
+                if (position >= text.length()) {
+                    runtime.input.release(this);
+                    return map("typed", (long) text.length());
+                }
+                // LWJGL2's queue holds 50 events, so send a few characters per tick.
+                int end = Math.min(text.length(), position + 8);
+                for (; position < end; position++) {
+                    char c = text.charAt(position);
+                    int code = charKey(c);
+                    runtime.input.key(code, c, true);
+                    runtime.input.key(code, '\0', false);
+                }
+                waitUntil = tick + 1;
+                return null;
+            }
+
+            @Override
+            public void cancel() {
+                runtime.input.release(this);
+            }
+        };
+    }
+
+    private static int charKey(char c) {
+        if (Character.isLetterOrDigit(c) && c < 128) {
+            return Keyboard.getKeyIndex(String.valueOf(Character.toUpperCase(c)));
+        }
+        switch (c) {
+            case ' ':
+                return Keyboard.KEY_SPACE;
+            case '/':
+                return Keyboard.KEY_SLASH;
+            case '-':
+                return Keyboard.KEY_MINUS;
+            case '.':
+                return Keyboard.KEY_PERIOD;
+            case ':':
+                return Keyboard.KEY_COLON;
+            default:
+                return Keyboard.KEY_NONE;
+        }
+    }
+
+    private Object chat(Map<String, Object> args) {
+        if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+        String text = (String) args.get("text");
+        // The same steps GuiChat takes when you press enter.
+        mc.ingameGUI.getChatGUI().addToSentMessages(text);
+        if (ClientCommandHandler.instance.executeCommand(mc.thePlayer, text) == 0) {
+            mc.thePlayer.sendChatMessage(text);
+        }
+        return map("sent", Boolean.TRUE);
+    }
+
+    private Object world(Map<String, Object> args) {
+        if (mc.theWorld != null) throw new CommandException("already_in_world", "leave the current world first");
+        String name = (String) args.get("name");
+        if (!WORLD_NAME.matcher(name).matches()) throw new CommandException("bad_args", "bad world name: " + name);
+        WorldSettings.GameType mode = "creative".equals(args.get("mode")) ? WorldSettings.GameType.CREATIVE
+            : WorldSettings.GameType.SURVIVAL;
+        WorldType type = (Boolean) args.get("flat") ? WorldType.FLAT : WorldType.DEFAULT;
+        WorldSettings settings = new WorldSettings((Long) args.get("seed"), mode, false, false, type);
+        if ((Boolean) args.get("cheats")) settings.enableCommands();
+        // launchIntegratedServer blocks the client thread, so it runs after this reply has gone out.
+        runtime.runNextTick(() -> mc.launchIntegratedServer(name, name, settings));
+        return map("starting", Boolean.TRUE);
+    }
+
+    // ---- time ----
+
+    private void requireSingleplayer() {
+        if (!mc.isSingleplayer() || mc.theWorld == null) {
+            throw new CommandException("needs_singleplayer", "tick control only works in a singleplayer world");
+        }
+    }
+
+    private Object tickFreeze(Map<String, Object> args) {
+        requireSingleplayer();
+        runtime.ticks.freeze();
+        Map<String, Object> out = map("frozen", Boolean.TRUE);
+        out.put("worldTime", mc.theWorld.getTotalWorldTime());
+        runtime.event("tick_freeze", out);
+        return out;
+    }
+
+    private Object tickUnfreeze(Map<String, Object> args) {
+        runtime.ticks.unfreeze();
+        runtime.event("tick_unfreeze", map());
+        return map("frozen", Boolean.FALSE);
+    }
+
+    private Object tickStep(Map<String, Object> args) {
+        requireSingleplayer();
+        if (!runtime.ticks.frozen()) throw new CommandException("not_frozen", "call tick-freeze first");
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
+            throw new CommandException("game_paused", "close the pause screen first, a paused server does not tick");
+        }
+        int ticks = intArg(args, "ticks");
+        int serverStart = runtime.ticks.serverTicksDone();
+        int clientStart = runtime.ticks.clientTicksDone();
+        long before = mc.theWorld.getTotalWorldTime();
+        long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        runtime.ticks.step(ticks);
+        return (Deferred) phase -> {
+            if (phase != Phase.CLIENT_END) return null;
+            boolean done = runtime.ticks.serverTicksDone() - serverStart >= ticks
+                && runtime.ticks.clientTicksDone() - clientStart >= ticks;
+            if (!done) {
+                if (System.currentTimeMillis() > deadline) throw new CommandException("timeout", "step did not finish");
+                return null;
+            }
+            Map<String, Object> out = map("ticks", (long) ticks);
+            out.put("worldTimeBefore", before);
+            out.put("worldTimeAfter", mc.theWorld.getTotalWorldTime());
+            return out;
+        };
+    }
+
+    // ---- tooltip dumper ----
+
+    private Object dumpTooltips(Map<String, Object> args) {
+        requireNei();
+        GuiContainer gui = container();
+        String out = (String) args.get("out");
+        if (out == null) out = "tooltips-" + System.currentTimeMillis() + ".jsonl";
+        if (!SAFE_NAME.matcher(out).matches()) throw new CommandException("bad_args", "bad file name: " + out);
+        Pattern filter;
+        try {
+            filter = args.containsKey("filter") ? Pattern.compile((String) args.get("filter")) : null;
+        } catch (PatternSyntaxException e) {
+            throw new CommandException("bad_args", "filter is not a valid regex: " + e.getDescription());
+        }
+        Slot slot = args.containsKey("slot") ? slot(gui, intArg(args, "slot")) : slot(gui, 0);
+        int limit = args.containsKey("limit") ? intArg(args, "limit") : Integer.MAX_VALUE;
+        long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        File file = new File(new File(new File(mc.mcDataDir, "marionette"), "dumps"), out);
+        return new DumpTask(gui, slot, "hover".equals(args.get("mode")), filter, limit, deadline, file);
+    }
+
+    private final class DumpTask implements Deferred {
+
+        private static final long NEI_MODE_BUDGET_MS = 20;
+
+        private final GuiContainer gui;
+        private final Slot slot;
+        private final boolean hover;
+        private final Pattern filter;
+        private final int limit;
+        private final long deadline;
+        private final File file;
+        private final TooltipCapture capture = new TooltipCapture();
+        private final List<String> rows = new ArrayList<>();
+        private List<ItemStack> items;
+        private int index;
+        private int errors;
+        private ItemStack original;
+        private boolean started;
+        private ItemStack current;
+
+        DumpTask(GuiContainer gui, Slot slot, boolean hover, Pattern filter, int limit, long deadline, File file) {
+            this.gui = gui;
+            this.slot = slot;
+            this.hover = hover;
+            this.filter = filter;
+            this.limit = limit;
+            this.deadline = deadline;
+            this.file = file;
+        }
+
+        @Override
+        public Object poll(Phase phase) throws Exception {
+            if (System.currentTimeMillis() > deadline) throw new CommandException("timeout", "dump did not finish");
+            if (mc.currentScreen != gui) throw new CommandException("screen_changed", "the screen closed");
+            if (!started) {
+                if (phase != Phase.RENDER_START || !ItemList.loadFinished || !runtime.input.acquire(this)) return null;
+                start();
+                return null;
+            }
+            if (hover) {
+                if (phase == Phase.RENDER_START) {
+                    return placeNext() ? null : finish();
+                }
+                if (phase == Phase.RENDER_END && current != null) {
+                    row(current, capture.lines(), null);
+                    current = null;
+                }
+                return null;
+            }
+            if (phase != Phase.RENDER_START) return null;
+            long budgetEnd = System.currentTimeMillis() + NEI_MODE_BUDGET_MS;
+            while (System.currentTimeMillis() < budgetEnd) {
+                if (index >= items.size() || rows.size() >= limit) return finish();
+                ItemStack stack = items.get(index++);
+                try {
+                    row(stack, TooltipCapture.neiTooltip(stack, gui), null);
+                } catch (Throwable t) {
+                    errors++;
+                    row(stack, new ArrayList<String>(), t.toString());
+                }
+            }
+            return null;
+        }
+
+        private void start() {
+            started = true;
+            items = new ArrayList<>();
+            for (ItemStack stack : ItemList.items) {
+                String id = String.valueOf(GameData.getItemRegistry().getNameForObject(stack.getItem()));
+                if (filter == null || filter.matcher(id).find()) items.add(stack);
+            }
+            if (hover) {
+                original = slot.getStack();
+                capture.install(gui);
+                runtime.input.pin(rawX(slotGuiX(gui, slot)), rawY(slotGuiY(gui, slot)));
+            }
+        }
+
+        private boolean placeNext() {
+            if (index >= items.size() || rows.size() >= limit) return false;
+            current = items.get(index++);
+            capture.clear();
+            // Client side only, the server never hears about it. Same trick the pack's own test harnesses use.
+            slot.putStack(current.copy());
+            return true;
+        }
+
+        private void row(ItemStack stack, List<String> lines, String error) {
+            Map<String, Object> json = item(stack);
+            json = json == null ? map() : json;
+            json.remove("name");
+            json.put("lines", lines);
+            json.put("plain", hover || error == null ? TooltipCapture.plain(lines) : new ArrayList<String>());
+            if (error != null) json.put("error", error);
+            rows.add(Json.write(json));
+        }
+
+        private Object finish() throws Exception {
+            cancel();
+            file.getParentFile().mkdirs();
+            Files.write(file.toPath(), rows, StandardCharsets.UTF_8);
+            Map<String, Object> out = map("path", file.getAbsolutePath());
+            out.put("count", (long) rows.size());
+            out.put("mode", hover ? "hover" : "nei");
+            out.put("errors", (long) errors);
+            return out;
+        }
+
+        @Override
+        public void cancel() {
+            if (hover && started) {
+                slot.putStack(original);
+                capture.remove();
+            }
+            runtime.input.release(this);
+        }
+    }
+}

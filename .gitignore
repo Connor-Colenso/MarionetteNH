@@ -59,14 +59,14 @@ user.properties
 
 # Artifacts #
 ## Gradle ##
-bin/
+bin/*
 build/
 .gradle/
 
 # Debugging #
 ## Gradle ##
 run/
-bin/
+bin/*
 out/
 
 # OS-Specific #

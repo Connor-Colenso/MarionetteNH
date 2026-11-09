@@ -1,0 +1,87 @@
+package com.gtnewhorizons.marionettenh.client;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.MinecraftServer;
+
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+
+/**
+ * Freezes the world the way the pause menu does. The client gets the game's own paused flag, which leaves GUIs and
+ * rendering alive. The integrated server thread parks at the start of its tick, the same place a paused singleplayer
+ * game stops, so it also stops handling packets until a step or unfreeze.
+ */
+public final class TickControl {
+
+    private final Minecraft mc = Minecraft.getMinecraft();
+    private volatile boolean frozen;
+    private final AtomicInteger serverBudget = new AtomicInteger();
+    private final AtomicInteger clientBudget = new AtomicInteger();
+    private final AtomicInteger serverDone = new AtomicInteger();
+    private final AtomicInteger clientDone = new AtomicInteger();
+
+    public boolean frozen() {
+        return frozen;
+    }
+
+    public void freeze() {
+        serverBudget.set(0);
+        clientBudget.set(0);
+        frozen = true;
+    }
+
+    public void unfreeze() {
+        frozen = false;
+    }
+
+    /** Lets n more ticks through on both sides. */
+    public void step(int n) {
+        clientBudget.addAndGet(n);
+        serverBudget.addAndGet(n);
+    }
+
+    public int serverTicksDone() {
+        return serverDone.get();
+    }
+
+    public int clientTicksDone() {
+        return clientDone.get();
+    }
+
+    /** Runs before the game looks at the paused flag in this tick. */
+    public void onClientTickStart() {
+        if (!frozen) return;
+        try {
+            if (clientBudget.get() > 0) {
+                clientBudget.decrementAndGet();
+                ReflectNames.GAME_PAUSED.setBoolean(mc, false);
+                clientDone.incrementAndGet();
+            } else {
+                ReflectNames.GAME_PAUSED.setBoolean(mc, true);
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            if (frozen) serverDone.incrementAndGet();
+            return;
+        }
+        MinecraftServer server = MinecraftServer.getServer();
+        while (frozen && serverBudget.get() <= 0 && server != null && server.isServerRunning()) {
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException e) {
+                Thread.currentThread()
+                    .interrupt();
+                return;
+            }
+        }
+        if (frozen && serverBudget.get() > 0) serverBudget.decrementAndGet();
+    }
+}

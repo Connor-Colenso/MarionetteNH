@@ -1,0 +1,233 @@
+package com.gtnewhorizons.marionettenh;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.server.CommandException;
+import com.gtnewhorizons.marionettenh.server.ControlServer;
+import com.gtnewhorizons.marionettenh.server.Dispatcher;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+
+class ControlServerTest {
+
+    @TempDir
+    Path temp;
+
+    private ControlServer server;
+    private ControlFile control;
+    private volatile boolean pumping = true;
+    private volatile Thread commandThread;
+    private Thread pump;
+
+    @BeforeEach
+    void start() throws Exception {
+        Map<String, Handler> handlers = new HashMap<>();
+        handlers.put("state", args -> {
+            commandThread = Thread.currentThread();
+            return Collections.singletonMap("hello", "world");
+        });
+        handlers.put("chat", args -> { throw new CommandException("no_player", "not in a world"); });
+        handlers.put("wait-for", args -> (Dispatcher.Deferred) phase -> null);
+        Dispatcher dispatcher = new Dispatcher(handlers);
+        File gameDir = temp.toFile();
+        server = new ControlServer(dispatcher, () -> Collections.singletonMap("mod", "test"), gameDir);
+        server.start(0);
+        control = ControlFile.read(ControlFile.location(gameDir));
+        pump = new Thread(() -> {
+            while (pumping) {
+                dispatcher.pump(Phase.RENDER_START);
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "fake-client-thread");
+        pump.start();
+    }
+
+    @AfterEach
+    void stop() throws Exception {
+        pumping = false;
+        pump.join();
+        server.stop();
+    }
+
+    private final class Client implements AutoCloseable {
+
+        final Socket socket;
+        final OutputStream out;
+        final BufferedReader in;
+
+        Client() throws IOException {
+            socket = new Socket(InetAddress.getLoopbackAddress(), control.port);
+            socket.setSoTimeout(15000);
+            out = socket.getOutputStream();
+            in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+        }
+
+        void send(String line) throws IOException {
+            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> call(String cmd, Map<String, Object> args, String token) throws IOException {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("id", 7L);
+            request.put("token", token);
+            request.put("cmd", cmd);
+            request.put("args", args);
+            send(Json.write(request));
+            return (Map<String, Object>) Json.parse(in.readLine());
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
+    }
+
+    private static String code(Map<String, Object> reply) {
+        return (String) ((Map<?, ?>) reply.get("error")).get("code");
+    }
+
+    @Test
+    void socketIsLoopbackOnly() {
+        assertTrue(server.boundAddress().isLoopbackAddress(), "bound to " + server.boundAddress());
+    }
+
+    @Test
+    void goodTokenRunsOnThePumpingThread() throws Exception {
+        try (Client client = new Client()) {
+            Map<String, Object> reply = client.call("state", new LinkedHashMap<>(), control.token);
+            assertEquals(Boolean.TRUE, reply.get("ok"));
+            assertEquals(7L, reply.get("id"));
+            assertEquals("world", ((Map<?, ?>) reply.get("result")).get("hello"));
+            assertEquals("fake-client-thread", commandThread.getName());
+        }
+    }
+
+    @Test
+    void oneConnectionServesManyCommands() throws Exception {
+        try (Client client = new Client()) {
+            for (int i = 0; i < 20; i++) {
+                assertEquals(Boolean.TRUE, client.call("state", new LinkedHashMap<>(), control.token).get("ok"));
+            }
+        }
+    }
+
+    @Test
+    void wrongTokenIsRefusedAndHungUpOn() throws Exception {
+        try (Client client = new Client()) {
+            Map<String, Object> reply = client.call("state", new LinkedHashMap<>(), "wrong");
+            assertEquals("unauthorized", code(reply));
+            assertNull(client.in.readLine(), "the server should close the connection");
+        }
+    }
+
+    @Test
+    void missingTokenIsRefused() throws Exception {
+        try (Client client = new Client()) {
+            client.send("{\"cmd\":\"state\"}");
+            assertEquals("unauthorized", code(reply(client)));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> reply(Client client) throws IOException {
+        return (Map<String, Object>) Json.parse(client.in.readLine());
+    }
+
+    @Test
+    void httpGetsNothingAndIsHungUpOn() throws Exception {
+        try (Client client = new Client()) {
+            client.send("GET / HTTP/1.1");
+            assertEquals("bad_request", code(reply(client)));
+            assertNull(client.in.readLine());
+        }
+    }
+
+    @Test
+    void oversizedLineDropsTheConnection() throws Exception {
+        try (Client client = new Client()) {
+            char[] huge = new char[(1 << 20) + 16];
+            Arrays.fill(huge, 'x');
+            try {
+                client.send(new String(huge));
+                assertNull(client.in.readLine());
+            } catch (IOException expected) {
+                // the server may reset the connection while we are still writing
+            }
+        }
+    }
+
+    @Test
+    void unknownCommandAndBadArgsAreReportedNotFatal() throws Exception {
+        try (Client client = new Client()) {
+            assertEquals("unknown_command", code(client.call("nope", new LinkedHashMap<>(), control.token)));
+            Map<String, Object> bad = new LinkedHashMap<>();
+            bad.put("limit", "many");
+            assertEquals("bad_args", code(client.call("events", bad, control.token)));
+            assertEquals(Boolean.TRUE, client.call("state", new LinkedHashMap<>(), control.token).get("ok"));
+        }
+    }
+
+    @Test
+    void handlerErrorsCarryTheirCode() throws Exception {
+        try (Client client = new Client()) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("text", "hi");
+            assertEquals("no_player", code(client.call("chat", args, control.token)));
+        }
+    }
+
+    @Test
+    void helloIsAnsweredOffTheClientThread() throws Exception {
+        pumping = false;
+        pump.join();
+        try (Client client = new Client()) {
+            assertEquals(Boolean.TRUE, client.call("hello", new LinkedHashMap<>(), control.token).get("ok"));
+        }
+    }
+
+    @Test
+    void deferredThatNeverFinishesTimesOut() throws Exception {
+        try (Client client = new Client()) {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("token", control.token);
+            request.put("cmd", "wait-for");
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("ticks", 1L);
+            args.put("timeout", 0.05d);
+            request.put("args", args);
+            request.put("timeoutMs", 50L);
+            client.send(Json.write(request));
+            assertEquals("timeout", code(reply(client)));
+        }
+    }
+}

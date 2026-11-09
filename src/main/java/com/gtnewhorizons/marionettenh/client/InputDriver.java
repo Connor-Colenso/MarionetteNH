@@ -1,0 +1,281 @@
+package com.gtnewhorizons.marionettenh.client;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.util.HashSet;
+import java.util.Set;
+
+import org.lwjgl.input.Mouse;
+
+/**
+ * Feeds input in underneath LWJGL so the game's real input path runs: GuiScreen.handleInput, NEI's hooks, KeyBinding
+ * and so on. Two backends, because Java 8 packs run LWJGL2 and Java 17+ packs run lwjgl3ify, which replaces the
+ * internals of org.lwjgl.input.Mouse and Keyboard.
+ *
+ * Client thread only.
+ */
+public final class InputDriver {
+
+    private interface Backend {
+
+        String name();
+
+        void setMouse(int rawX, int rawY) throws Exception;
+
+        void button(int button, boolean down, int rawX, int rawY) throws Exception;
+
+        void key(int key, char character, boolean down) throws Exception;
+
+        void setKeyHeld(int key, boolean held) throws Exception;
+    }
+
+    private final Backend backend;
+    private Object owner;
+    private boolean pinned;
+    private int pinX;
+    private int pinY;
+    private final Set<Integer> held = new HashSet<>();
+
+    public InputDriver() {
+        backend = createBackend();
+    }
+
+    private static Backend createBackend() {
+        try {
+            Class<?> mouse = Class.forName("org.lwjglx.input.Mouse", false, Mouse.class.getClassLoader());
+            return new Lwjgl3ifyBackend(mouse);
+        } catch (ClassNotFoundException e) {
+            return new Lwjgl2Backend();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("lwjgl3ify input internals have changed", e);
+        }
+    }
+
+    public String backendName() {
+        return backend.name();
+    }
+
+    /** Input is one physical mouse, so one command drives it at a time. */
+    public boolean acquire(Object who) {
+        if (owner == null || owner == who) {
+            owner = who;
+            return true;
+        }
+        return false;
+    }
+
+    public void release(Object who) {
+        if (owner != who) return;
+        owner = null;
+        pinned = false;
+        for (int key : held) {
+            setHeld(key, false);
+        }
+        held.clear();
+    }
+
+    public void pin(int rawX, int rawY) {
+        pinned = true;
+        pinX = rawX;
+        pinY = rawY;
+        applyPins();
+    }
+
+    /** Called at the start of each client tick and frame, because LWJGL's poll overwrites the mouse every frame. */
+    public void applyPins() {
+        try {
+            if (pinned) backend.setMouse(pinX, pinY);
+            for (int key : held) {
+                backend.setKeyHeld(key, true);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("could not set input state", e);
+        }
+    }
+
+    public void hold(int key) {
+        held.add(key);
+        setHeld(key, true);
+    }
+
+    private void setHeld(int key, boolean value) {
+        try {
+            backend.setKeyHeld(key, value);
+        } catch (Exception e) {
+            throw new IllegalStateException("could not set key state", e);
+        }
+    }
+
+    public void button(int button, boolean down) {
+        try {
+            backend.button(button, down, pinX, pinY);
+        } catch (Exception e) {
+            throw new IllegalStateException("could not inject mouse event", e);
+        }
+    }
+
+    public void key(int key, char character, boolean down) {
+        try {
+            backend.key(key, character, down);
+        } catch (Exception e) {
+            throw new IllegalStateException("could not inject key event", e);
+        }
+    }
+
+    /** Appends one event to an LWJGL2 read buffer, which sits flipped between polls. */
+    private interface EventWriter {
+
+        void write(ByteBuffer buffer);
+    }
+
+    private static void append(ByteBuffer buffer, int eventSize, EventWriter writer) {
+        int position = buffer.position();
+        int limit = buffer.limit();
+        if (buffer.capacity() - limit < eventSize) {
+            throw new IllegalStateException("LWJGL input buffer full");
+        }
+        buffer.limit(buffer.capacity());
+        buffer.position(limit);
+        writer.write(buffer);
+        int end = buffer.position();
+        buffer.limit(end);
+        buffer.position(position);
+    }
+
+    private static final class Lwjgl2Backend implements Backend {
+
+        private static final int MOUSE_EVENT_SIZE = 22;
+        private static final int KEY_EVENT_SIZE = 18;
+
+        private final Field x;
+        private final Field y;
+        private final Field mouseBuffer;
+        private final Field keyBuffer;
+        private final Field keyDown;
+
+        Lwjgl2Backend() {
+            x = Reflect.field(Mouse.class, "x");
+            y = Reflect.field(Mouse.class, "y");
+            mouseBuffer = Reflect.field(Mouse.class, "readBuffer");
+            keyBuffer = Reflect.field(org.lwjgl.input.Keyboard.class, "readBuffer");
+            keyDown = Reflect.field(org.lwjgl.input.Keyboard.class, "keyDownBuffer");
+        }
+
+        @Override
+        public String name() {
+            return "lwjgl2";
+        }
+
+        @Override
+        public void setMouse(int rawX, int rawY) throws Exception {
+            x.setInt(null, rawX);
+            y.setInt(null, rawY);
+        }
+
+        @Override
+        public void button(int button, boolean down, int rawX, int rawY) throws Exception {
+            append((ByteBuffer) mouseBuffer.get(null), MOUSE_EVENT_SIZE, b -> {
+                b.put((byte) button);
+                b.put((byte) (down ? 1 : 0));
+                b.putInt(rawX);
+                b.putInt(rawY);
+                b.putInt(0);
+                b.putLong(System.nanoTime());
+            });
+        }
+
+        @Override
+        public void key(int key, char character, boolean down) throws Exception {
+            append((ByteBuffer) keyBuffer.get(null), KEY_EVENT_SIZE, b -> {
+                b.putInt(key);
+                b.put((byte) (down ? 1 : 0));
+                b.putInt(character);
+                b.putLong(System.nanoTime());
+                b.put((byte) 0);
+            });
+        }
+
+        @Override
+        public void setKeyHeld(int key, boolean held) throws Exception {
+            ((ByteBuffer) keyDown.get(null)).put(key, (byte) (held ? 1 : 0));
+        }
+    }
+
+    private static final class Lwjgl3ifyBackend implements Backend {
+
+        private final Field x;
+        private final Field y;
+        private final Field latestX;
+        private final Field latestY;
+        private final Method addButton;
+        private final Method addKey;
+        private final Constructor<?> keyEvent;
+        private final Object press;
+        private final Object release;
+        private final Field keyArray;
+        private final Method toScancode;
+
+        Lwjgl3ifyBackend(Class<?> mouse) throws ReflectiveOperationException {
+            ClassLoader loader = mouse.getClassLoader();
+            x = Reflect.field(mouse, "x");
+            y = Reflect.field(mouse, "y");
+            latestX = Reflect.field(mouse, "latestX");
+            latestY = Reflect.field(mouse, "latestY");
+            addButton = mouse.getMethod("addButtonEvent", int.class, boolean.class);
+            Class<?> keyboard = Class.forName("org.lwjglx.input.Keyboard", false, loader);
+            Class<?> event = Class.forName("org.lwjglx.input.Keyboard$KeyEvent", false, loader);
+            Class<?> state = Class.forName("org.lwjglx.input.Keyboard$KeyState", false, loader);
+            addKey = keyboard.getMethod("addRawKeyEvent", event);
+            keyEvent = event.getConstructor(int.class, int.class, int.class, state, long.class);
+            press = enumConstant(state, "PRESS");
+            release = enumConstant(state, "RELEASE");
+            keyArray = Reflect.field(keyboard, "sdlKeyPressedArray");
+            toScancode = Class.forName("org.lwjglx.input.KeyCodes", false, loader)
+                .getMethod("lwjglToSdlScancode", int.class);
+        }
+
+        private static Object enumConstant(Class<?> type, String name) {
+            for (Object constant : type.getEnumConstants()) {
+                if (((Enum<?>) constant).name()
+                    .equals(name)) return constant;
+            }
+            throw new IllegalStateException("no enum constant " + name + " on " + type);
+        }
+
+        @Override
+        public String name() {
+            return "lwjgl3ify";
+        }
+
+        @Override
+        public void setMouse(int rawX, int rawY) throws Exception {
+            x.setInt(null, rawX);
+            y.setInt(null, rawY);
+            latestX.setInt(null, rawX);
+            latestY.setInt(null, rawY);
+        }
+
+        @Override
+        public void button(int button, boolean down, int rawX, int rawY) throws Exception {
+            // addButtonEvent stamps the event with latestX and latestY, so those have to be right first.
+            setMouse(rawX, rawY);
+            addButton.invoke(null, button, down);
+        }
+
+        @Override
+        public void key(int key, char character, boolean down) throws Exception {
+            addKey.invoke(null, keyEvent.newInstance(key, key, (int) character, down ? press : release, System.nanoTime()));
+        }
+
+        @Override
+        public void setKeyHeld(int key, boolean held) throws Exception {
+            ByteBuffer array = (ByteBuffer) keyArray.get(null);
+            int scancode = (Integer) toScancode.invoke(null, key);
+            if (array != null && scancode > 0 && scancode < array.limit()) {
+                array.put(scancode, (byte) (held ? 1 : 0));
+            }
+        }
+    }
+}

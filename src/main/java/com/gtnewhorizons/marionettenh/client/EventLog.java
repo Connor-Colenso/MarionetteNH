@@ -1,0 +1,74 @@
+package com.gtnewhorizons.marionettenh.client;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** A ring buffer of things that happened, readable from a cursor. Sequence numbers start at 1 and never repeat. */
+public final class EventLog {
+
+    private static final int CAPACITY = 4096;
+
+    private static final class Entry {
+
+        final long seq;
+        final long timeMs;
+        final String type;
+        final Map<String, Object> data;
+
+        Entry(long seq, long timeMs, String type, Map<String, Object> data) {
+            this.seq = seq;
+            this.timeMs = timeMs;
+            this.type = type;
+            this.data = data;
+        }
+    }
+
+    private final Deque<Entry> entries = new ArrayDeque<>();
+    private long head;
+
+    public synchronized long head() {
+        return head;
+    }
+
+    public synchronized void add(String type, Map<String, Object> data) {
+        head++;
+        entries.addLast(new Entry(head, System.currentTimeMillis(), type, data));
+        if (entries.size() > CAPACITY) entries.removeFirst();
+    }
+
+    /** True if an event of this type was recorded after the cursor. */
+    public synchronized boolean any(String type, long since) {
+        for (Entry entry : entries) {
+            if (entry.seq > since && entry.type.equals(type)) return true;
+        }
+        return false;
+    }
+
+    public synchronized Map<String, Object> read(long since, int limit, String type) {
+        List<Object> out = new ArrayList<>();
+        long next = since;
+        boolean dropped = !entries.isEmpty() && since + 1 < entries.peekFirst().seq;
+        for (Entry entry : entries) {
+            if (entry.seq <= since) continue;
+            if (out.size() >= limit) break;
+            next = entry.seq;
+            if (type != null && !type.equals(entry.type)) continue;
+            Map<String, Object> json = new LinkedHashMap<>();
+            json.put("seq", entry.seq);
+            json.put("timeMs", entry.timeMs);
+            json.put("type", entry.type);
+            json.put("data", entry.data);
+            out.add(json);
+        }
+        if (out.size() < limit) next = Math.max(next, head);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("events", out);
+        result.put("next", next);
+        result.put("dropped", dropped);
+        return result;
+    }
+}

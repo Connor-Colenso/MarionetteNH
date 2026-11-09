@@ -1,0 +1,262 @@
+package com.gtnewhorizons.marionettenh.server;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
+import com.gtnewhorizons.marionettenh.command.CommandSpec;
+import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.Json;
+
+/**
+ * The control socket. Binds to loopback only and wants the token on every request. One JSON request per line in, one
+ * JSON reply per line out, and a connection stays open for as long as the client likes.
+ */
+public final class ControlServer {
+
+    private static final Logger LOG = LogManager.getLogger("marionettenh");
+    private static final int MAX_LINE_BYTES = 1 << 20;
+    private static final int MAX_CONNECTIONS = 16;
+    private static final long DEFAULT_TIMEOUT_MS = 30_000;
+    /** A command with its own timeout argument gets this long on top to report the timeout itself. */
+    private static final long TIMEOUT_GRACE_MS = 5_000;
+
+    private final Dispatcher dispatcher;
+    private final Supplier<Map<String, Object>> hello;
+    private final File gameDir;
+    private final byte[] token;
+    private final String tokenText;
+    private final AtomicInteger connections = new AtomicInteger();
+    private ServerSocket socket;
+
+    public ControlServer(Dispatcher dispatcher, Supplier<Map<String, Object>> hello, File gameDir) {
+        this.dispatcher = dispatcher;
+        this.hello = hello;
+        this.gameDir = gameDir;
+        byte[] random = new byte[32];
+        new SecureRandom().nextBytes(random);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : random) {
+            hex.append(String.format("%02x", b));
+        }
+        tokenText = hex.toString();
+        token = tokenText.getBytes(StandardCharsets.UTF_8);
+    }
+
+    public int port() {
+        return socket == null ? -1 : socket.getLocalPort();
+    }
+
+    public InetAddress boundAddress() {
+        return socket.getInetAddress();
+    }
+
+    public void start(int requestedPort) throws IOException {
+        socket = new ServerSocket(requestedPort, 8, InetAddress.getLoopbackAddress());
+        new ControlFile(socket.getLocalPort(), tokenText, gameDir).write();
+        Thread acceptor = new Thread(this::acceptLoop, "Marionette-accept");
+        acceptor.setDaemon(true);
+        acceptor.start();
+        Runtime.getRuntime()
+            .addShutdownHook(new Thread(this::stop, "Marionette-shutdown"));
+        LOG.warn(
+            "MarionetteNH control socket listening on {}:{}. This mod is for development only.",
+            socket.getInetAddress()
+                .getHostAddress(),
+            socket.getLocalPort());
+    }
+
+    public void stop() {
+        try {
+            if (socket != null) socket.close();
+        } catch (IOException ignored) {
+            // shutting down anyway
+        }
+        ControlFile.location(gameDir)
+            .delete();
+    }
+
+    private void acceptLoop() {
+        while (!socket.isClosed()) {
+            try {
+                Socket client = socket.accept();
+                if (connections.incrementAndGet() > MAX_CONNECTIONS) {
+                    connections.decrementAndGet();
+                    client.close();
+                    continue;
+                }
+                Thread thread = new Thread(() -> serve(client), "Marionette-conn");
+                thread.setDaemon(true);
+                thread.start();
+            } catch (IOException e) {
+                if (!socket.isClosed()) LOG.warn("Marionette accept failed", e);
+            }
+        }
+    }
+
+    private void serve(Socket client) {
+        try (Socket s = client;
+            InputStream in = new BufferedInputStream(s.getInputStream());
+            OutputStream out = s.getOutputStream()) {
+            s.setTcpNoDelay(true);
+            String line;
+            while ((line = readLine(in)) != null) {
+                if (line.isEmpty()) continue;
+                Reply reply = handle(line);
+                out.write((Json.write(reply.body) + "\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                if (reply.close) return;
+            }
+        } catch (IOException e) {
+            // a client going away mid-reply is normal
+        } finally {
+            connections.decrementAndGet();
+        }
+    }
+
+    /** Reads one line without trusting its length. Anything over the limit drops the connection. */
+    private static String readLine(InputStream in) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        int c;
+        while ((c = in.read()) != -1) {
+            if (c == '\n') {
+                return new String(buffer.toByteArray(), StandardCharsets.UTF_8).trim();
+            }
+            if (buffer.size() >= MAX_LINE_BYTES) throw new IOException("request line too long");
+            buffer.write(c);
+        }
+        return null;
+    }
+
+    private static final class Reply {
+
+        final Map<String, Object> body;
+        final boolean close;
+
+        Reply(Map<String, Object> body, boolean close) {
+            this.body = body;
+            this.close = close;
+        }
+    }
+
+    private boolean tokenMatches(Object given) {
+        return given instanceof String
+            && MessageDigest.isEqual(token, ((String) given).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @SuppressWarnings("unchecked")
+    Reply handle(String line) {
+        Object id = null;
+        Map<String, Object> request;
+        try {
+            Object parsed = Json.parse(line);
+            if (!(parsed instanceof Map)) return new Reply(error(null, "bad_request", "expected a JSON object"), true);
+            request = (Map<String, Object>) parsed;
+        } catch (Json.ParseException e) {
+            // Something that isn't our protocol, a browser or port scanner for example. Say nothing useful and hang up.
+            return new Reply(error(null, "bad_request", "not JSON"), true);
+        }
+        id = request.get("id");
+        if (!tokenMatches(request.get("token"))) {
+            return new Reply(error(id, "unauthorized", "bad or missing token"), true);
+        }
+        Object cmd = request.get("cmd");
+        CommandSpec spec = cmd instanceof String ? CommandTable.get((String) cmd) : null;
+        if (spec == null) {
+            return new Reply(error(id, "unknown_command", "unknown command: " + cmd), false);
+        }
+        Object rawArgs = request.get("args");
+        Map<String, Object> args;
+        try {
+            if (rawArgs != null && !(rawArgs instanceof Map)) throw new ArgException("args must be an object");
+            args = spec.validate(rawArgs == null ? new LinkedHashMap<String, Object>() : (Map<String, Object>) rawArgs);
+        } catch (ArgException e) {
+            return new Reply(error(id, "bad_args", e.getMessage()), false);
+        }
+        if (spec.socketThread) {
+            return new Reply(ok(id, hello.get()), false);
+        }
+        return new Reply(runOnClientThread(id, spec, args, request.get("timeoutMs")), false);
+    }
+
+    private Map<String, Object> runOnClientThread(Object id, CommandSpec spec, Map<String, Object> args,
+        Object requestedTimeout) {
+        long timeout = requestedTimeout instanceof Number ? ((Number) requestedTimeout).longValue() : DEFAULT_TIMEOUT_MS;
+        Object own = args.get("timeout");
+        if (own instanceof Number) {
+            timeout = Math.max(timeout, (long) (((Number) own).doubleValue() * 1000) + TIMEOUT_GRACE_MS);
+        }
+        CompletableFuture<Object> future = dispatcher.submit(spec, args);
+        try {
+            return ok(id, future.get(timeout, TimeUnit.MILLISECONDS));
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            long stale = System.currentTimeMillis() - dispatcher.lastPumpMs();
+            return error(
+                id,
+                "timeout",
+                "no answer after " + timeout + "ms. The client thread last ran " + stale + "ms ago.");
+        } catch (ExecutionException e) {
+            return failure(id, e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread()
+                .interrupt();
+            return error(id, "internal", "interrupted");
+        }
+    }
+
+    private static Map<String, Object> failure(Object id, Throwable t) {
+        if (t instanceof CommandException) {
+            return error(id, ((CommandException) t).code, t.getMessage());
+        }
+        Map<String, Object> out = error(id, "internal", String.valueOf(t));
+        List<StackTraceElement> frames = Arrays.asList(t.getStackTrace());
+        ((Map<String, Object>) out.get("error")).put(
+            "stack",
+            Arrays.toString(frames.subList(0, Math.min(8, frames.size())).toArray()));
+        return out;
+    }
+
+    private static Map<String, Object> ok(Object id, Object result) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        out.put("ok", Boolean.TRUE);
+        out.put("result", result);
+        return out;
+    }
+
+    private static Map<String, Object> error(Object id, String code, String message) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("code", code);
+        detail.put("message", message);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        out.put("ok", Boolean.FALSE);
+        out.put("error", detail);
+        return out;
+    }
+}

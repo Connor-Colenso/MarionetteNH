@@ -1,0 +1,172 @@
+package com.gtnewhorizons.marionettenh.command;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
+
+/** One row of the command table. Help, argument checks, docs and MCP tools are all derived from this. */
+public final class CommandSpec {
+
+    public final String name;
+    public final String group;
+    public final String summary;
+    public final String returns;
+    public final List<ArgSpec> args;
+    /** At most one, or exactly one when oneOfRequired, of these argument names may be given. */
+    public final List<String> oneOf;
+    public final boolean oneOfRequired;
+    /** Answered on the socket thread. Only for commands that never touch game state. */
+    public final boolean socketThread;
+    /** The CLI can answer this by reading the game folder when the game is gone or hung. */
+    public final boolean offline;
+    public final String example;
+
+    private CommandSpec(Builder b) {
+        name = b.name;
+        group = b.group;
+        summary = b.summary;
+        returns = b.returns;
+        args = Collections.unmodifiableList(new ArrayList<>(b.args));
+        oneOf = Collections.unmodifiableList(new ArrayList<>(b.oneOf));
+        oneOfRequired = b.oneOfRequired;
+        socketThread = b.socketThread;
+        offline = b.offline;
+        example = b.example;
+    }
+
+    public static Builder of(String name, String group, String summary) {
+        return new Builder(name, group, summary);
+    }
+
+    public ArgSpec arg(String argName) {
+        for (ArgSpec a : args) {
+            if (a.name.equals(argName)) return a;
+        }
+        return null;
+    }
+
+    /** The name MCP clients see. MCP tool names may not contain dashes on some clients. */
+    public String toolName() {
+        return name.replace('-', '_');
+    }
+
+    /** Checks raw arguments against this spec and returns them coerced, with defaults filled in. */
+    public Map<String, Object> validate(Map<String, Object> raw) {
+        for (String key : raw.keySet()) {
+            if (arg(key) == null) {
+                throw new ArgException("unknown argument '" + key + "' for " + name);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (ArgSpec a : args) {
+            Object value = raw.get(a.name);
+            if (value == null) {
+                if (a.required) throw new ArgException("missing required argument '" + a.name + "' for " + name);
+                if (a.defaultValue != null) out.put(a.name, a.coerce(a.defaultValue));
+            } else {
+                out.put(a.name, a.coerce(value));
+            }
+        }
+        if (!oneOf.isEmpty()) {
+            List<String> given = new ArrayList<>();
+            for (String option : oneOf) {
+                if (raw.get(option) != null) given.add(option);
+            }
+            if (given.size() > 1) {
+                throw new ArgException(name + " takes only one of " + oneOf + ", got " + given);
+            }
+            if (oneOfRequired && given.isEmpty()) {
+                throw new ArgException(name + " needs one of " + oneOf);
+            }
+        }
+        return out;
+    }
+
+    /** JSON Schema for the arguments, the shape MCP wants for a tool's inputSchema. */
+    public Map<String, Object> inputSchema() {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        List<String> required = new ArrayList<>();
+        for (ArgSpec a : args) {
+            Map<String, Object> property = new LinkedHashMap<>();
+            property.put("type", a.type.jsonType);
+            property.put("description", a.help);
+            if (!a.choices.isEmpty()) property.put("enum", a.choices);
+            if (a.defaultValue != null) property.put("default", a.defaultValue);
+            if (a.min != null) property.put("minimum", a.min);
+            if (a.max != null) property.put("maximum", a.max);
+            properties.put(a.name, property);
+            if (a.required) required.add(a.name);
+        }
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        schema.put("properties", properties);
+        if (!required.isEmpty()) schema.put("required", required);
+        schema.put("additionalProperties", Boolean.FALSE);
+        return schema;
+    }
+
+    public static final class Builder {
+
+        private final String name;
+        private final String group;
+        private final String summary;
+        private String returns = "";
+        private String example = "";
+        private final List<ArgSpec> args = new ArrayList<>();
+        private final List<String> oneOf = new ArrayList<>();
+        private boolean oneOfRequired;
+        private boolean socketThread;
+        private boolean offline;
+
+        private Builder(String name, String group, String summary) {
+            this.name = name;
+            this.group = group;
+            this.summary = summary;
+        }
+
+        public Builder returns(String text) {
+            returns = text;
+            return this;
+        }
+
+        public Builder example(String text) {
+            example = text;
+            return this;
+        }
+
+        public Builder arg(ArgSpec spec) {
+            args.add(spec);
+            return this;
+        }
+
+        public Builder atMostOneOf(String... names) {
+            oneOf.addAll(Arrays.asList(names));
+            return this;
+        }
+
+        public Builder exactlyOneOf(String... names) {
+            oneOf.addAll(Arrays.asList(names));
+            oneOfRequired = true;
+            return this;
+        }
+
+        public Builder socketThread() {
+            socketThread = true;
+            return this;
+        }
+
+        public Builder offline() {
+            offline = true;
+            return this;
+        }
+
+        public CommandSpec build() {
+            return new CommandSpec(this);
+        }
+    }
+}
