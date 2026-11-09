@@ -427,7 +427,6 @@ public final class GameCommands {
             out.put("lines", lines);
             out.put("plain", TooltipCapture.plain(lines));
             out.put("source", "nei");
-            out.put("debug", capture.debug);
             out.put("mouseX", (long) capture.seenX);
             out.put("mouseY", (long) capture.seenY);
             return out;
