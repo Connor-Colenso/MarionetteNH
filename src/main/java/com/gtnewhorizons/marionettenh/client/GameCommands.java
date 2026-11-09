@@ -489,16 +489,23 @@ public final class GameCommands {
             if (condition.holds()) {
                 Map<String, Object> out = map("matched", Boolean.TRUE);
                 out.put("waitedMs", System.currentTimeMillis() - started);
+                out.put("screen", screenName());
                 return out;
             }
             if (System.currentTimeMillis() > deadline) {
-                throw new CommandException("timeout", "condition never held: " + description);
+                throw new CommandException(
+                    "timeout",
+                    "condition never held: " + description + ", the open screen is " + screenName());
             }
             return null;
         };
     }
 
     private Condition condition(Map<String, Object> args) {
+        if (args.containsKey("ready")) {
+            // The client thread only starts pumping once loading is over, so all that's left is the first screen.
+            return () -> mc.currentScreen != null || mc.theWorld != null;
+        }
         if (args.containsKey("screen")) {
             String wanted = (String) args.get("screen");
             return () -> screenMatches(wanted);
@@ -532,6 +539,8 @@ public final class GameCommands {
         GuiScreen screen = mc.currentScreen;
         if ("none".equals(wanted)) return screen == null;
         if (screen == null) return false;
+        // CustomMainMenu replaces the vanilla menu without extending it, and anyone would ask for GuiMainMenu.
+        if ("GuiMainMenu".equals(wanted) && "GuiCustom".equals(screen.getClass().getSimpleName())) return true;
         for (Class<?> c = screen.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             if (c.getSimpleName().equals(wanted) || c.getName().equals(wanted)) return true;
         }

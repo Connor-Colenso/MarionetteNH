@@ -37,7 +37,7 @@ stay attached. `bin/marionette mcp` serves the same commands as MCP tools on std
 A typical run:
 
 ```bash
-bin/marionette wait-for --screen GuiMainMenu --timeout 900
+bin/marionette wait-for --ready --timeout 900
 bin/marionette world --name mytest
 bin/marionette wait-for --world true --timeout 600
 bin/marionette chat --text "/give @p minecraft:diamond_sword"

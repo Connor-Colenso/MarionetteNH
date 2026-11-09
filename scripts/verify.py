@@ -71,8 +71,7 @@ def main():
     print(json.dumps(hello))
     check(bool(hello), "hello answers")
 
-    # Waiting on a tick rather than GuiMainMenu because packs can replace the main menu with their own screen.
-    must("wait-for", "--ticks", 1, "--timeout", args.load_timeout, timeout=args.load_timeout + 30)
+    must("wait-for", "--ready", "--timeout", args.load_timeout, timeout=args.load_timeout + 30)
     state = must("state")
     check(state.get("screen") is not None and state.get("world") is None, f"at a menu ({state.get('screen')})")
     print(json.dumps(state))

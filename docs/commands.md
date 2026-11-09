@@ -135,6 +135,7 @@ MCP tool: `wait_for`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
+| `--ready` | boolean | no |  | Wait until the game has finished loading. Works before the socket is up, and with any pack's menu. |
 | `--screen` | string | no |  | Screen class simple name, or none for no screen. |
 | `--world` | boolean | no |  | Wait until in a world (true) or out of one (false). |
 | `--ticks` | integer | no |  | Wait this many client ticks. |
@@ -144,9 +145,9 @@ MCP tool: `wait_for`
 | `--since` | integer | no |  | Event cursor for event. Default is the current cursor. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
-Give exactly one of `screen`, `world`, `ticks`, `event`, `item`.
+Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`.
 
-Returns: matched:true and waitedMs. Fails with code timeout when the condition never held.
+Returns: matched:true, waitedMs and the screen now open. Fails with code timeout when the condition never held, and says which screen is open.
 
 ```bash
 marionette wait-for --screen GuiInventory --timeout 10

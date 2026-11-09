@@ -91,6 +91,10 @@ public final class CommandTable {
                     "wait-for",
                     OBSERVE,
                     "Block until a condition holds. Time passes in the game while this waits, other commands still run.")
+                .arg(
+                    bool(
+                        "ready",
+                        "Wait until the game has finished loading. Works before the socket is up, and with any pack's menu."))
                 .arg(string("screen", "Screen class simple name, or none for no screen."))
                 .arg(bool("world", "Wait until in a world (true) or out of one (false)."))
                 .arg(integer("ticks", "Wait this many client ticks.").range(1, 1000000))
@@ -99,8 +103,8 @@ public final class CommandTable {
                 .arg(integer("slot", "Container slot index for item."))
                 .arg(integer("since", "Event cursor for event. Default is the current cursor."))
                 .arg(TIMEOUT_30)
-                .exactlyOneOf("screen", "world", "ticks", "event", "item")
-                .returns("matched:true and waitedMs. Fails with code timeout when the condition never held.")
+                .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item")
+                .returns("matched:true, waitedMs and the screen now open. Fails with code timeout when the condition never held, and says which screen is open.")
                 .example("marionette wait-for --screen GuiInventory --timeout 10")
                 .build(),
             CommandSpec.of("screenshot", OBSERVE, "Save a screenshot of the finished frame through the game's own path.")
