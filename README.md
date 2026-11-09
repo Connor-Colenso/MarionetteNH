@@ -68,9 +68,11 @@ Use it after changing anything in `client/`.
 `InputDriver` has one backend for LWJGL2 (Java 8) and one for lwjgl3ify (Java 17+), because lwjgl3ify replaces those
 classes' internals.
 
-`tooltip` moves the real mouse (`Mouse.x` and `Mouse.y`, reset every frame because LWJGL overwrites them) and reads the
-tooltip from the end of NEI's handler chain. That's the list NEI goes on to draw, so it's what a player sees, including
-NEI's "Unnamed" fallback when `getTooltip` throws.
+`tooltip` moves the real mouse and reads back what actually gets drawn. On LWJGL2 the position is pinned at LWJGL's own
+poll, because Angelica polls in the middle of a frame and would otherwise overwrite it. With ChromaticTooltips installed,
+as in the pack, the text comes from its `TooltipContext` (`source: chromatictooltips`). Without it the text comes from the
+end of NEI's handler chain (`source: nei`), which includes NEI's "Unnamed" fallback when `getTooltip` throws. The reply's
+`landed` field says whether the mouse really reached the slot, so an empty tooltip means something.
 
 ### Tick freeze
 
@@ -88,6 +90,9 @@ step or unfreeze, same as clicking while paused.
 `gradle/fullpack.gradle.kts` (from GT5-Unofficial) downloads a GTNH daily, swaps this mod's reobfuscated jar in and runs
 the whole pack on Java 8. Instances live in `run/fullpack`. Everything reflective goes through `Reflect` with MCP and SRG
 names, since a real pack only has SRG.
+
+For Java 17+, run `./gradlew prepareFullPackClient17`, then `scripts/run_fullpack17.py --zip <the daily's java17 zip>`.
+It builds the launch from the patches in the zip and takes libraries from Prism's cache.
 
 ## Building
 
