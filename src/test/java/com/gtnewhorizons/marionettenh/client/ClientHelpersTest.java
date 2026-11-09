@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+
 import org.junit.jupiter.api.Test;
 
 class ClientHelpersTest {
@@ -36,6 +39,27 @@ class ClientHelpersTest {
                 }
             }
         }
+    }
+
+    @Test
+    void canonicalNbtIgnoresInsertionOrder() {
+        NBTTagCompound a = new NBTTagCompound();
+        a.setInteger("zeta", 1);
+        a.setString("alpha", "x");
+        NBTTagCompound b = new NBTTagCompound();
+        b.setString("alpha", "x");
+        b.setInteger("zeta", 1);
+        NBTTagList list = new NBTTagList();
+        list.appendTag(a);
+        NBTTagCompound outer = new NBTTagCompound();
+        outer.setTag("list", list);
+        NBTTagList listB = new NBTTagList();
+        listB.appendTag(b);
+        NBTTagCompound outerB = new NBTTagCompound();
+        outerB.setTag("list", listB);
+        assertEquals(Dumps.canonicalNbt(outer), Dumps.canonicalNbt(outerB));
+        assertTrue(Dumps.canonicalNbt(a).indexOf("alpha") < Dumps.canonicalNbt(a).indexOf("zeta"));
+        assertEquals(1, list.tagCount(), "the original list must not be consumed");
     }
 
     @Test

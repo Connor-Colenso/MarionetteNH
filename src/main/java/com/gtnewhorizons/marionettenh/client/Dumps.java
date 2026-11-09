@@ -23,6 +23,9 @@ import net.minecraft.item.crafting.FurnaceRecipes;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.item.crafting.ShapedRecipes;
 import net.minecraft.item.crafting.ShapelessRecipes;
+import net.minecraft.nbt.NBTBase;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.ShapedOreRecipe;
@@ -53,8 +56,45 @@ final class Dumps {
             .append(stack.getItemDamage());
         if (stack.stackSize != 1) key.append('x')
             .append(stack.stackSize);
-        if (stack.hasTagCompound()) key.append(stack.getTagCompound());
+        if (stack.hasTagCompound()) key.append(canonicalNbt(stack.getTagCompound()));
         return key.toString();
+    }
+
+    /**
+     * NBT with compound keys sorted. NBTTagCompound.toString follows HashMap order, which differs between Java 8 and
+     * Java 17+, so the plain string makes the same stack look different across launches.
+     */
+    static String canonicalNbt(NBTBase tag) {
+        if (tag instanceof NBTTagCompound) {
+            NBTTagCompound compound = (NBTTagCompound) tag;
+            List<String> keys = new ArrayList<>();
+            for (Object key : compound.func_150296_c()) {
+                keys.add((String) key);
+            }
+            keys.sort(Comparator.naturalOrder());
+            StringBuilder out = new StringBuilder("{");
+            for (String key : keys) {
+                if (out.length() > 1) out.append(',');
+                out.append(key)
+                    .append(':')
+                    .append(canonicalNbt(compound.getTag(key)));
+            }
+            return out.append('}')
+                .toString();
+        }
+        if (tag instanceof NBTTagList) {
+            NBTTagList copy = (NBTTagList) tag.copy();
+            StringBuilder out = new StringBuilder("[");
+            boolean first = true;
+            while (copy.tagCount() > 0) {
+                if (!first) out.append(',');
+                first = false;
+                out.append(canonicalNbt(copy.removeTag(0)));
+            }
+            return out.append(']')
+                .toString();
+        }
+        return String.valueOf(tag);
     }
 
     private static String fluidKey(FluidStack fluid) {

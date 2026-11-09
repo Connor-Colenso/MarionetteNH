@@ -45,6 +45,10 @@ def check(condition, label):
         failures.append(label)
 
 
+def has_attack(lines):
+    return any("Attack Damage" in line or line == "7" for line in lines)
+
+
 def find_slot(ui, item_id):
     for slot in ui.get("container", {}).get("slots", []):
         if slot["item"] and slot["item"]["id"] == item_id:
@@ -112,7 +116,8 @@ def main():
     check(tip.get("source") in ("nei", "chromatictooltips"), f"tooltip came from the real draw path ({tip.get('source')})")
     check(tip.get("landed") is True and tip.get("hoveredSlot") == sword_slot, "the real hover landed on the slot")
     check(any("Diamond Sword" in line for line in tip.get("plain", [])), "tooltip has the item name")
-    check(any("Attack Damage" in line for line in tip.get("plain", [])), "tooltip has the real extra lines")
+    # ChromaticTooltips draws attack damage as an icon next to a bare number, vanilla writes it out.
+    check(has_attack(tip.get("plain", [])), "tooltip has the real extra lines")
     check(len(tip.get("lines", [])) >= len(tip.get("plain", [])) > 0, "tooltip has lines and plain text")
 
     tip = must("tooltip", "--x", 2, "--y", 2, "--frames", 3)
@@ -186,7 +191,7 @@ def main():
     check(dump.get("count", 0) >= 2 and dump.get("errors", 1) == 0, "hover dump wrote rows")
     rows = [json.loads(line) for line in open(dump["path"], encoding="utf-8")]
     sword_rows = [r for r in rows if r["id"] == "minecraft:diamond_sword"]
-    check(bool(sword_rows) and any("Attack" in p for p in sword_rows[0]["plain"]), "hover dump has real tooltip text")
+    check(bool(sword_rows) and has_attack(sword_rows[0]["plain"]), "hover dump has real tooltip text")
 
     dump2 = must("dump-tooltips", "--mode", "nei", "--filter", "^minecraft:", "--out", "verify-nei.jsonl", timeout=120)
     print(json.dumps(dump2))

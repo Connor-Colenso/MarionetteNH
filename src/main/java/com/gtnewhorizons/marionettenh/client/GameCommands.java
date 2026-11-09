@@ -1031,6 +1031,7 @@ public final class GameCommands {
         private final File file;
         private final TooltipCapture capture = new TooltipCapture();
         private final List<String> rows = new ArrayList<>();
+        private final Map<String, Integer> keys = new LinkedHashMap<>();
         private List<ItemStack> items;
         private int index;
         private int errors;
@@ -1117,7 +1118,9 @@ public final class GameCommands {
             Map<String, Object> json = item(stack);
             json = json == null ? map() : json;
             json.remove("name");
-            json.put("key", stack.getItem() == null ? "?" : Dumps.stackKey(stack));
+            String key = stack.getItem() == null ? "?" : Dumps.stackKey(stack);
+            int seen = keys.merge(key, 1, Integer::sum);
+            json.put("key", seen > 1 ? key + "#" + seen : key);
             json.put("lines", lines);
             json.put("plain", hover || error == null ? TooltipCapture.plain(lines) : new ArrayList<String>());
             if (error != null) json.put("error", error);
