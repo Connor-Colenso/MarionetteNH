@@ -210,10 +210,8 @@ public final class ControlServer {
         Object requestedTimeout) {
         long timeout = requestedTimeout instanceof Number ? ((Number) requestedTimeout).longValue()
             : DEFAULT_TIMEOUT_MS;
-        Object own = args.get("timeout");
-        if (own instanceof Number) {
-            timeout = Math.max(timeout, (long) (((Number) own).doubleValue() * 1000) + TIMEOUT_GRACE_MS);
-        }
+        long own = CommandTable.ownWaitMs(args);
+        if (own > 0) timeout = Math.max(timeout, own + TIMEOUT_GRACE_MS);
         CompletableFuture<Object> future = dispatcher.submit(spec, args);
         try {
             return ok(id, future.get(timeout, TimeUnit.MILLISECONDS));

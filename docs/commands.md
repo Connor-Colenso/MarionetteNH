@@ -628,6 +628,35 @@ Returns: placed, the block and the machine's class and name.
 marionette gt-place --id 301 --x 10 --y 4 --z 10 --facing 2
 ```
 
+### `gt-feed`
+
+Give a GT machine power, items, fluid or maintenance, and optionally wait for a recipe to run. Items and fluid go in the way a conveyor or pipe would, so the machine can refuse them.
+
+MCP tool: `gt_feed`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--power` | boolean | no | `false` | Fill its energy buffer, or the energy hatches on a multiblock. |
+| `--item` | string | no |  | Item to put in, modid:name or modid:name@meta, as items prints it. |
+| `--count` | integer | no | `1` | How many of the item. |
+| `--fluid` | string | no |  | Fluid name to pump in. |
+| `--amount` | integer | no | `1000` | Millibuckets of the fluid. |
+| `--fix` | boolean | no | `false` | Clear every maintenance problem on a multiblock. |
+| `--run` | boolean | no | `false` | Keep it powered and wait for one recipe to start and finish. |
+| `--timeout` | number | no | `30` | Give up after this many seconds. |
+
+Returns: What went in (item inserted, fluid filled, power), inventory, the same machine view as gt-machine, and with run: started, finished, recipeTicks and ticksWaited.
+
+```bash
+marionette gt-feed --x 10 --y 4 --z 10 --item minecraft:cobblestone --run
+```
+
 ## Code
 
 ### `mods`

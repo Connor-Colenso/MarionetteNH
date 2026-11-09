@@ -115,7 +115,8 @@ def main():
     check(profile.get("thread") == "Server thread" and os.path.isfile(profile.get("path", "")), f"profile records the server thread ({profile.get('samples')} samples)")
 
     if args.gt:
-        y = 100
+        # The world survives between runs, so each run builds somewhere the last one didn't.
+        y = 100 + int(time.time()) % 30 * 5
         placed = must("gt-place", "--id", 1000, "--x", sx, "--y", y, "--z", sz, "--facing", 2)
         check(placed.get("placed") is True, "gt-place works on a server")
         built = must("gt-build", "--x", sx, "--y", y, "--z", sz)
@@ -124,6 +125,13 @@ def main():
             must("gt-place", "--id", machine, "--x", sx + dx, "--y", y + dy, "--z", sz + dz, "--facing", 4)
         machine = must("gt-machine", "--x", sx, "--y", y, "--z", sz, "--check")
         check(machine.get("formed") is True, f"the furnace forms on a server ({machine.get('structureErrors')})")
+        fed = must("gt-feed", "--x", sx, "--y", y, "--z", sz, "--power", "--fix")
+        check(fed.get("power", {}).get("storedEU", 0) > 0 and fed.get("fixed") is True, "gt-feed works on a server")
+        mx = sx + 6
+        must("gt-place", "--id", 301, "--x", mx, "--y", y, "--z", sz, "--facing", 2)
+        must("wait-for", "--ticks", 10, "--timeout", 30)
+        ran = must("gt-feed", "--x", mx, "--y", y, "--z", sz, "--item", "minecraft:cobblestone", "--run", "--timeout", 30)
+        check(ran.get("run", {}).get("finished") is True, f"a whole recipe runs on a server ({ran.get('run')})")
 
     if args.quit:
         must("quit")

@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.Json;
 
@@ -43,10 +44,8 @@ final class Connection implements Closeable {
         request.put("timeoutMs", timeoutMs);
         out.write((Json.write(request) + "\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
-        long ownTimeout = 0;
-        Object own = args.get("timeout");
-        if (own instanceof Number) ownTimeout = (long) (((Number) own).doubleValue() * 1000);
-        socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, Math.max(timeoutMs, ownTimeout) + 15_000));
+        long wait = Math.max(timeoutMs, CommandTable.ownWaitMs(args));
+        socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, wait + 15_000));
         String line = in.readLine();
         if (line == null) throw new IOException("the game closed the connection");
         return (Map<String, Object>) Json.parse(line);

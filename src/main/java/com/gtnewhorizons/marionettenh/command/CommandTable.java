@@ -408,6 +408,31 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette gt-place --id 301 --x 10 --y 4 --z 10 --facing 2")
                 .build(),
+            CommandSpec.of(
+                "gt-feed",
+                GREGTECH,
+                "Give a GT machine power, items, fluid or maintenance, and optionally wait for a recipe to run. Items and fluid go in the way a conveyor or pipe would, so the machine can refuse them.")
+                .arg(integer("x", "Block x. Default is what the crosshair is on."))
+                .arg(integer("y", "Block y."))
+                .arg(integer("z", "Block z."))
+                .arg(integer("dim", "Dimension. Default is the player's."))
+                .arg(bool("power", "Fill its energy buffer, or the energy hatches on a multiblock.").def(Boolean.FALSE))
+                .arg(string("item", "Item to put in, modid:name or modid:name@meta, as items prints it."))
+                .arg(
+                    integer("count", "How many of the item.").def(1L)
+                        .range(1, 4096))
+                .arg(string("fluid", "Fluid name to pump in."))
+                .arg(
+                    integer("amount", "Millibuckets of the fluid.").def(1000L)
+                        .range(1, Integer.MAX_VALUE))
+                .arg(bool("fix", "Clear every maintenance problem on a multiblock.").def(Boolean.FALSE))
+                .arg(bool("run", "Keep it powered and wait for one recipe to start and finish.").def(Boolean.FALSE))
+                .arg(TIMEOUT_30)
+                .returns(
+                    "What went in (item inserted, fluid filled, power), inventory, the same machine view as gt-machine, and with run: started, finished, recipeTicks and ticksWaited.")
+                .onDedicated()
+                .example("marionette gt-feed --x 10 --y 4 --z 10 --item minecraft:cobblestone --run")
+                .build(),
             CommandSpec.of("mods", CODE, "List the loaded mods with versions and jars.")
                 .arg(string("filter", "Only mods whose id or name matches this regex."))
                 .returns("count and mods with modid, name, version and jar.")
@@ -520,6 +545,20 @@ public final class CommandTable {
     }
 
     private CommandTable() {}
+
+    /**
+     * How long a command says it will take, beyond the default wait for a reply. perf and profile run for seconds,
+     * others
+     * have a timeout.
+     */
+    public static long ownWaitMs(Map<String, Object> args) {
+        long wait = 0;
+        for (String name : new String[] { "timeout", "seconds" }) {
+            Object value = args.get(name);
+            if (value instanceof Number) wait = Math.max(wait, (long) (((Number) value).doubleValue() * 1000));
+        }
+        return wait;
+    }
 
     public static CommandSpec get(String name) {
         return BY_NAME.get(name);

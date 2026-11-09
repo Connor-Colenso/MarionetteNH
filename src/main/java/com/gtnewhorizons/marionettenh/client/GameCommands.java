@@ -112,7 +112,7 @@ public final class GameCommands {
             throw new CommandException("no_server", name + " needs a singleplayer world or a dedicated server");
         }
         CompletableFuture<Object> future = runtime.onServerThread(name, args);
-        long deadline = System.currentTimeMillis() + SERVER_REPLY_MS;
+        long deadline = System.currentTimeMillis() + SERVER_REPLY_MS + CommandTable.ownWaitMs(args);
         return phase -> {
             if (!future.isDone()) {
                 if (System.currentTimeMillis() > deadline) {
@@ -588,10 +588,14 @@ public final class GameCommands {
         private final TooltipCapture capture = new TooltipCapture();
         private static final long CHROMATIC_WAIT_MS = 1500;
         private static final long WIDGET_WAIT_MS = 400;
+        private static final int WIDGET_WAIT_FRAMES = 10;
+        private static final int POSITION_SETTLE_FRAMES = 4;
+        private static final long NOT_LANDED_WAIT_MS = 2000;
 
         private boolean started;
         private long startedMs;
         private long landedMs;
+        private int landedFrame;
         private int frames;
 
         HoverTask(GuiContainer gui, Slot wanted, int guiX, int guiY, int maxFrames) {
@@ -630,15 +634,23 @@ public final class GameCommands {
             }
             if (seen == null && ChromaticTooltips.available()) {
                 // Only trust a draw that happened after the mouse arrived, or it can be the previous hover's text.
-                if (landedMs == 0 && (wanted == null || ReflectNames.THE_SLOT.get(gui) == wanted)) {
+                // A hover by position has no slot to check, so it gives the move a few frames to reach the widget.
+                if (landedMs == 0
+                    && (wanted == null ? frames >= POSITION_SETTLE_FRAMES : ReflectNames.THE_SLOT.get(gui) == wanted)) {
                     landedMs = System.currentTimeMillis();
+                    landedFrame = frames;
                 }
                 if (landedMs != 0) {
                     List<String> drawn = ChromaticTooltips.drawnSince(landedMs);
                     if (drawn != null && !drawn.isEmpty()) return finish(drawn, "chromatictooltips");
                 }
-                long waitFrom = landedMs != 0 ? landedMs : startedMs;
-                if (System.currentTimeMillis() - waitFrom < WIDGET_WAIT_MS) return null;
+                // A stutter can use up the whole wait, so it counts frames as well as time.
+                long now = System.currentTimeMillis();
+                if (landedMs == 0) {
+                    if (now - startedMs < NOT_LANDED_WAIT_MS) return null;
+                } else if (now - landedMs < WIDGET_WAIT_MS || frames - landedFrame < WIDGET_WAIT_FRAMES) {
+                    return null;
+                }
             }
             if (!capture.hasTooltip() && frames < maxFrames) return null;
             return finish(null, "nei");

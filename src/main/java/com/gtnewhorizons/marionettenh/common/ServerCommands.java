@@ -9,6 +9,7 @@ import java.util.TreeMap;
 
 import net.minecraft.block.Block;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
@@ -43,6 +44,7 @@ public final class ServerCommands {
         h.put("gt-machine", this::gtMachine);
         h.put("gt-build", this::gtBuild);
         h.put("gt-place", this::gtPlace);
+        h.put("gt-feed", this::gtFeed);
         return h;
     }
 
@@ -296,6 +298,13 @@ public final class ServerCommands {
         return GtMachines.build(tile, ((Long) args.get("size")).intValue(), new ItemStack(Items.stick));
     }
 
+    private Object gtFeed(Map<String, Object> args) throws ReflectiveOperationException {
+        requireGt();
+        TileEntity tile = world(args)
+            .getTileEntity(coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+        return GtFeed.start(tile, args);
+    }
+
     private Object gtPlace(Map<String, Object> args) throws ReflectiveOperationException {
         requireGt();
         WorldServer world = world(args);
@@ -305,6 +314,8 @@ public final class ServerCommands {
         Block block = GameRegistry.findBlock("gregtech", "gt.blockmachines");
         if (block == null) throw new CommandException("needs_gt", "no gt.blockmachines block");
         int id = ((Long) args.get("id")).intValue();
+        // Placing onto the same block type changes nothing and leaves the old machine there.
+        world.setBlock(x, y, z, Blocks.air, 0, 2);
         ItemStack stack = new ItemStack(block, 1, id);
         if (!(stack.getItem() instanceof ItemBlock))
             throw new CommandException("needs_gt", "the machine item isn't a block item");

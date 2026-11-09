@@ -65,7 +65,7 @@ def main():
     parser.add_argument("--load-timeout", type=int, default=900)
     parser.add_argument("--quit", action="store_true")
     parser.add_argument("--gt", action="store_true", help="also place and open a real GregTech machine")
-    parser.add_argument("--gt-machine", type=int, default=1120, help="metadata of a gregtech:gt.blockmachines item")
+    parser.add_argument("--gt-machine", type=int, default=301, help="metadata of a gregtech:gt.blockmachines item")
     args = parser.parse_args()
 
     hello = must("hello")
@@ -315,6 +315,26 @@ def verify_multiblock():
     check(len(machine.get("scanner", [])) > 0, "gt-machine returns the scanner text")
     bad = mar("gt-machine", "--x", x + 30, "--y", y, "--z", z)
     check(not bad.get("ok") and bad["error"]["code"] == "not_gt", "gt-machine on nothing is a clean error")
+    no_hatch = mar("gt-feed", "--x", x, "--y", y, "--z", z, "--fix", "--fluid", "water")
+    check(not no_hatch.get("ok") and no_hatch["error"]["code"] == "no_input", "gt-feed says when a hatch is missing")
+    untouched = must("gt-machine", "--x", x, "--y", y, "--z", z)
+    check(len(untouched["maintenance"]["needs"]) > 0, "a refused gt-feed changes nothing")
+    fed = must("gt-feed", "--x", x, "--y", y, "--z", z, "--power", "--fix", "--item", "minecraft:cobblestone", "--count", 4)
+    check(fed.get("power", {}).get("storedEU", 0) > 0, f"gt-feed fills the energy hatch ({fed.get('power')})")
+    check(fed.get("fixed") is True and fed["machine"]["maintenance"]["needs"] == [], "gt-feed clears maintenance")
+    check(fed["item"]["inserted"] == 4, "gt-feed fills the input bus")
+    mx = x + 6
+    must("gt-place", "--id", 301, "--x", mx, "--y", y, "--z", z, "--facing", 2)
+    must("wait-for", "--ticks", 10, "--timeout", 30)
+    ran = must("gt-feed", "--x", mx, "--y", y, "--z", z, "--item", "minecraft:cobblestone", "--run", "--timeout", 30)
+    check(ran["item"]["inserted"] == 1, "gt-feed puts the item in")
+    check(ran.get("run", {}).get("finished") is True, f"gt-feed runs a whole recipe ({ran.get('run')})")
+    outputs = [v for v in ran.get("inventory", {}).values() if "cobblestone" not in v]
+    check(len(outputs) > 0 and not any("cobblestone" in v for v in ran["inventory"].values()), f"the recipe used the input and made something ({ran.get('inventory')})")
+    bad_item = mar("gt-feed", "--x", mx, "--y", y, "--z", z, "--item", "minecraft:nosuchitem")
+    check(not bad_item.get("ok") and bad_item["error"]["code"] == "bad_args", "gt-feed on an unknown item is a clean error")
+    nothing = mar("gt-feed", "--x", mx, "--y", y, "--z", z)
+    check(not nothing.get("ok") and nothing["error"]["code"] == "bad_args", "gt-feed with nothing to do is a clean error")
 
 
 def verify_world_interaction():
@@ -394,6 +414,7 @@ def verify_gregtech_machine():
         tip = must("tooltip", "--slot", slot["slot"], "--frames", 3)
         if tip.get("landed") is not True:
             stale += 1
+            print("did not land", json.dumps(tip)[:400])
         if tip.get("lines"):
             found += 1
             seen_text.append(tip["plain"][0])
@@ -405,10 +426,16 @@ def verify_gregtech_machine():
     toggles = [w for w in must("ui").get("widgets", []) if w.get("type") == "ToggleButton"]
     check(len(toggles) >= 2, f"ui lists ModularUI widgets ({len(toggles)} toggle buttons)")
     power = None
-    for toggle in toggles:
-        tip = must("tooltip", "--x", toggle["x"] + toggle["w"] // 2, "--y", toggle["y"] + toggle["h"] // 2, "--frames", 3)
-        if tip.get("plain") and tip["plain"][0] == "Power Switch":
-            power = toggle
+    # Round and round on purpose, a hover that returns the last widget's text shows up as two answers for one button.
+    answers = {}
+    for _ in range(3):
+        for toggle in toggles:
+            tip = must("tooltip", "--x", toggle["x"] + toggle["w"] // 2, "--y", toggle["y"] + toggle["h"] // 2, "--frames", 3)
+            text = (tip.get("plain") or [""])[0]
+            answers.setdefault((toggle["x"], toggle["y"]), set()).add(text)
+            if text == "Power Switch":
+                power = toggle
+    check(all(len(texts) == 1 for texts in answers.values()), f"hovering by position never returns the last widget's text ({answers})")
     check(power is not None, "the power switch is found by its tooltip")
     if power:
         before_power = must("gt-machine", "--x", east, "--y", feet, "--z", south).get("allowedToWork")

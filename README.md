@@ -66,6 +66,7 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | a throwaway class to read a tile entity or field | `block`, `peek` |
 | `setBlock` loops to build a test multiblock | `gt-place`, `gt-build`, `gt-machine` |
 | reading a save's NBT to see why a machine stopped | `gt-machine --check` in the loaded world |
+| powering and filling a machine by hand to test a recipe | `gt-feed --item ... --fluid ... --fix --run` |
 | `javap` on pack jars | `class-info`, mixins included |
 | grep the log in a loop | `wait-for --log REGEX` |
 | wondering if the client got the NBT | `block` shows both sides and the keys that differ |

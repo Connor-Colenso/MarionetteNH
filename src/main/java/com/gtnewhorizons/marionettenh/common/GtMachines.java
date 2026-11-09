@@ -19,8 +19,8 @@ import com.gtnewhorizons.marionettenh.server.CommandException;
  */
 final class GtMachines {
 
-    private static final String[] MAINTENANCE = { "mWrench", "mScrewdriver", "mSoftMallet", "mHardHammer",
-        "mSolderingTool", "mCrowbar" };
+    static final String[] MAINTENANCE = { "mWrench", "mScrewdriver", "mSoftMallet", "mHardHammer", "mSolderingTool",
+        "mCrowbar" };
     private static final String[] HATCHES = { "mInputBusses", "mOutputBusses", "mInputHatches", "mOutputHatches",
         "mEnergyHatches", "mDynamoHatches", "mMaintenanceHatches", "mMufflerHatches" };
 
@@ -61,7 +61,7 @@ final class GtMachines {
         return Reflect.method(target, name, arguments);
     }
 
-    private static Object call(Object target, String name, Object... arguments) throws ReflectiveOperationException {
+    static Object call(Object target, String name, Object... arguments) throws ReflectiveOperationException {
         Method method = find(target, name, arguments.length);
         if (method == null) throw new NoSuchMethodException(
             target.getClass()
@@ -70,12 +70,12 @@ final class GtMachines {
         return method.invoke(target, arguments);
     }
 
-    private static Object field(Object target, String name) throws IllegalAccessException {
+    static Object field(Object target, String name) throws IllegalAccessException {
         return Reflect.field(target.getClass(), name)
             .get(target);
     }
 
-    private static boolean hasField(Object target, String name) {
+    static boolean hasField(Object target, String name) {
         try {
             Reflect.field(target.getClass(), name);
             return true;
@@ -171,7 +171,7 @@ final class GtMachines {
         put(out, problems, "hatches", () -> hatches(meta, problems));
     }
 
-    private static boolean forceCheck(Object meta, TileEntity tile) throws ReflectiveOperationException {
+    static boolean forceCheck(Object meta, TileEntity tile) throws ReflectiveOperationException {
         for (Method method : Reflect.methods(meta.getClass())) {
             if (method.getName()
                 .equals("checkStructure") && method.getParameterCount() == 2) {
@@ -182,7 +182,7 @@ final class GtMachines {
         throw new NoSuchMethodException("checkStructure(boolean, IGregTechTileEntity)");
     }
 
-    private static List<Object> structureErrors(Object meta) throws Exception {
+    static List<Object> structureErrors(Object meta) throws IllegalAccessException {
         List<Object> out = new ArrayList<>();
         for (Object error : (Iterable<?>) field(meta, "structureErrors")) {
             out.add(display(error));
