@@ -109,7 +109,7 @@ def main():
 
     tip = must("tooltip", "--slot", sword_slot)
     print(json.dumps(tip))
-    check(tip.get("source") == "nei", "tooltip came through NEI")
+    check(tip.get("source") in ("nei", "chromatictooltips"), f"tooltip came from the real draw path ({tip.get('source')})")
     check(tip.get("landed") is True and tip.get("hoveredSlot") == sword_slot, "the real hover landed on the slot")
     check(any("Diamond Sword" in line for line in tip.get("plain", [])), "tooltip has the item name")
     check(any("Attack Damage" in line for line in tip.get("plain", [])), "tooltip has the real extra lines")

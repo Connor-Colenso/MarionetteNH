@@ -381,7 +381,10 @@ public final class GameCommands {
         private final int guiY;
         private final int maxFrames;
         private final TooltipCapture capture = new TooltipCapture();
+        private static final long CHROMATIC_WAIT_MS = 1500;
+
         private boolean started;
+        private long startedMs;
         private int frames;
 
         HoverTask(GuiContainer gui, Slot wanted, int guiX, int guiY, int maxFrames) {
@@ -398,18 +401,27 @@ public final class GameCommands {
                 if (phase != Phase.RENDER_START || !runtime.input.acquire(this)) return null;
                 if (mc.currentScreen != gui) throw new CommandException("screen_changed", "the screen closed");
                 started = true;
+                startedMs = System.currentTimeMillis();
                 capture.install(gui);
                 runtime.input.pin(rawX(guiX), rawY(guiY));
                 return null;
             }
             if (phase != Phase.RENDER_END) return null;
             frames++;
+            ItemStack seen = capture.stack();
+            if (seen != null && ChromaticTooltips.available()) {
+                // It throttles itself and can have a show-up delay, so give the real draw a moment to happen.
+                List<String> drawn = ChromaticTooltips.current(seen);
+                if (drawn != null && !drawn.isEmpty()) return finish(drawn, "chromatictooltips");
+                if (System.currentTimeMillis() - startedMs < CHROMATIC_WAIT_MS) return null;
+                return finish(ChromaticTooltips.build(seen), "chromatictooltips-direct");
+            }
             if (!capture.hasTooltip() && frames < maxFrames) return null;
-            return finish();
+            return finish(null, "nei");
         }
 
-        private Object finish() throws IllegalAccessException {
-            List<String> lines = capture.lines();
+        private Object finish(List<String> text, String source) throws IllegalAccessException {
+            List<String> lines = text != null ? text : capture.lines();
             ItemStack stack = capture.stack();
             boolean direct = lines.isEmpty() && stack != null;
             if (direct) lines = TooltipCapture.neiTooltip(stack, gui);
@@ -428,7 +440,7 @@ public final class GameCommands {
             out.put("item", item(stack));
             out.put("lines", lines);
             out.put("plain", TooltipCapture.plain(lines));
-            out.put("source", direct ? "nei-direct" : "nei");
+            out.put("source", direct ? "nei-direct" : source);
             out.put("mouseX", (long) capture.seenX);
             out.put("mouseY", (long) capture.seenY);
             return out;
@@ -1052,7 +1064,9 @@ public final class GameCommands {
                 }
                 if (phase == Phase.RENDER_END && current != null) {
                     List<String> lines = capture.lines();
-                    if (lines.isEmpty()) {
+                    if (ChromaticTooltips.available()) {
+                        lines = ChromaticTooltips.build(current);
+                    } else if (lines.isEmpty()) {
                         directFallbacks++;
                         lines = TooltipCapture.neiTooltip(current, gui);
                     }
@@ -1067,7 +1081,7 @@ public final class GameCommands {
                 if (index >= items.size() || rows.size() >= limit) return finish();
                 ItemStack stack = items.get(index++);
                 try {
-                    row(stack, TooltipCapture.neiTooltip(stack, gui), null);
+                    row(stack, ChromaticTooltips.available() ? ChromaticTooltips.build(stack) : TooltipCapture.neiTooltip(stack, gui), null);
                 } catch (Throwable t) {
                     errors++;
                     row(stack, new ArrayList<String>(), t.toString());
