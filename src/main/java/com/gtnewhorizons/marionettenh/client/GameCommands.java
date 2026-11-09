@@ -386,6 +386,7 @@ public final class GameCommands {
 
         private boolean started;
         private long startedMs;
+        private long landedMs;
         private int frames;
 
         HoverTask(GuiContainer gui, Slot wanted, int guiX, int guiY, int maxFrames) {
@@ -418,9 +419,16 @@ public final class GameCommands {
                 return finish(ChromaticTooltips.build(seen), "chromatictooltips-direct");
             }
             if (seen == null && ChromaticTooltips.available()) {
-                List<String> drawn = ChromaticTooltips.drawnSince(startedMs);
-                if (drawn != null && !drawn.isEmpty()) return finish(drawn, "chromatictooltips");
-                if (System.currentTimeMillis() - startedMs < WIDGET_WAIT_MS) return null;
+                // Only trust a draw that happened after the mouse arrived, or it can be the previous hover's text.
+                if (landedMs == 0 && (wanted == null || ReflectNames.THE_SLOT.get(gui) == wanted)) {
+                    landedMs = System.currentTimeMillis();
+                }
+                if (landedMs != 0) {
+                    List<String> drawn = ChromaticTooltips.drawnSince(landedMs);
+                    if (drawn != null && !drawn.isEmpty()) return finish(drawn, "chromatictooltips");
+                }
+                long waitFrom = landedMs != 0 ? landedMs : startedMs;
+                if (System.currentTimeMillis() - waitFrom < WIDGET_WAIT_MS) return null;
             }
             if (!capture.hasTooltip() && frames < maxFrames) return null;
             return finish(null, "nei");
@@ -443,7 +451,7 @@ public final class GameCommands {
                 // An empty tooltip means nothing unless the mouse really got there.
                 out.put("landed", hovered == wanted);
             }
-            out.put("item", item(stack));
+            out.put("item", item(stack != null || wanted == null ? stack : wanted.getStack()));
             out.put("lines", lines);
             out.put("plain", TooltipCapture.plain(lines));
             out.put("source", direct ? "nei-direct" : source);

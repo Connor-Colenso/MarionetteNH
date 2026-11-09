@@ -291,14 +291,20 @@ def verify_gregtech_machine():
     must("screenshot", "--name", "verify-gt")
     # Slots are spread over the whole GUI, so some of them sit under widgets that have tooltips.
     found = 0
+    stale = 0
+    seen_text = []
     for slot in ui["container"]["slots"][:40]:
         tip = must("tooltip", "--slot", slot["slot"], "--frames", 3)
+        if tip.get("landed") is not True:
+            stale += 1
         if tip.get("lines"):
             found += 1
+            seen_text.append(tip["plain"][0])
             if found <= 3:
                 print(json.dumps(tip)[:600])
-    print("gt tooltips found", found)
+    print("gt tooltips found", found, seen_text[:12])
     check(found > 0, "tooltip reads text inside the GT GUI")
+    check(stale == 0, f"every GT hover landed before reading text ({stale} did not)")
     must("key", "--key", "ESCAPE")
     must("wait-for", "--screen", "none", "--timeout", 10)
 
