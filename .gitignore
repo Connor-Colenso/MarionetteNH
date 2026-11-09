@@ -67,6 +67,8 @@ build/
 ## Gradle ##
 run/
 bin/*
+!/bin/marionette
+!/bin/marionette.cmd
 out/
 
 # OS-Specific #

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec java -jar "$(dirname "$0")/../build/cli/marionette.jar" "$@"
