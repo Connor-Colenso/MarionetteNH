@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,7 +130,9 @@ final class McpServer {
         try {
             Map<String, Object> reply = call(spec, args);
             boolean ok = Boolean.TRUE.equals(reply.get("ok"));
-            return toolResult(Json.write(ok ? reply.get("result") : reply.get("error")), !ok);
+            Map<String, Object> out = toolResult(Json.write(ok ? reply.get("result") : reply.get("error")), !ok);
+            if (ok && "screenshot".equals(spec.name)) attachImage(out, (Map<String, Object>) reply.get("result"));
+            return out;
         } catch (IOException e) {
             dropConnection();
             if (spec.offline) {
@@ -141,6 +145,23 @@ final class McpServer {
                 }
             }
             return toolResult("game not reachable: " + e.getMessage(), true);
+        }
+    }
+
+    /** Hands the PNG back inline so an MCP client can look at it without reading the game folder. */
+    @SuppressWarnings("unchecked")
+    private static void attachImage(Map<String, Object> toolResult, Map<String, Object> result) {
+        try {
+            byte[] png = Files.readAllBytes(new File((String) result.get("path")).toPath());
+            Map<String, Object> image = new LinkedHashMap<>();
+            image.put("type", "image");
+            image.put("data", Base64.getEncoder().encodeToString(png));
+            image.put("mimeType", "image/png");
+            List<Object> content = new ArrayList<>((List<Object>) toolResult.get("content"));
+            content.add(image);
+            toolResult.put("content", content);
+        } catch (IOException | RuntimeException e) {
+            // the text result still says where the file is
         }
     }
 

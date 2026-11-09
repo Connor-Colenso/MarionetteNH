@@ -59,6 +59,8 @@ def main():
     parser.add_argument("--world", default=f"verify-{int(time.time())}")
     parser.add_argument("--load-timeout", type=int, default=900)
     parser.add_argument("--quit", action="store_true")
+    parser.add_argument("--gt", action="store_true", help="also place and open a real GregTech machine")
+    parser.add_argument("--gt-machine", type=int, default=1120, help="metadata of a gregtech:gt.blockmachines item")
     args = parser.parse_args()
 
     hello = must("hello")
@@ -197,6 +199,10 @@ def main():
     must("wait-for", "--screen", "none", "--timeout", 10)
     check(True, "escape closed the inventory")
 
+    verify_world_interaction()
+    if args.gt:
+        verify_gregtech_machine()
+
     bad = mar("click-slot", "--slot", 9999)
     check(not bad.get("ok") and bad["error"]["code"] in ("no_container", "bad_slot"), "bad slot is a clean error")
     bad = mar("tooltip")
@@ -207,6 +213,80 @@ def main():
     if args.quit:
         must("quit")
     return finish()
+
+
+def verify_world_interaction():
+    must("chat", "--text", "/setblock ~ ~-1 ~ minecraft:crafting_table")
+    must("wait-for", "--ticks", 10, "--timeout", 30)
+    looked = must("look", "--pitch", 90)
+    print(json.dumps(looked))
+    target = looked.get("target") or {}
+    check(target.get("block") == "minecraft:crafting_table", "look puts the crosshair on the placed block")
+    used = must("use")
+    print(json.dumps(used))
+    must("wait-for", "--screen", "GuiCrafting", "--timeout", 10)
+    check(True, "use opened the crafting table through the real mouse path")
+    must("key", "--key", "ESCAPE")
+    must("wait-for", "--screen", "none", "--timeout", 10)
+
+    must("chat", "--text", "/setblock ~ ~-1 ~ minecraft:dirt")
+    must("wait-for", "--ticks", 10, "--timeout", 30)
+    before = must("look", "--pitch", 90).get("target") or {}
+    check(before.get("block") == "minecraft:dirt", "the dirt is there to break")
+    attacked = must("attack", "--ticks", 60)
+    print(json.dumps(attacked))
+    after = attacked.get("targetAfter") or {}
+    check(after.get("y") != before.get("y") or after.get("block") != "minecraft:dirt", "attack broke the block")
+    state = must("state")
+    check(state.get("player", {}).get("target") is not None, "state reports the crosshair target")
+    inventory = must("inventory")
+    check(any(i["item"]["id"] == "minecraft:stone" for i in inventory.get("main", [])), "inventory works with no screen open")
+
+
+def verify_gregtech_machine():
+    """Places a real GT machine with the real right-click path and opens its GUI."""
+    machine = args.gt_machine
+    must("chat", "--text", f"/give @p gregtech:gt.blockmachines 1 {machine}")
+    must("wait-for", "--ticks", 10, "--timeout", 30)
+    held_slot = None
+    for entry in must("inventory").get("main", []):
+        if entry["item"]["id"] == "gregtech:gt.blockmachines" and entry["index"] < 9:
+            held_slot = entry["index"]
+    check(held_slot is not None, "the machine is on the hotbar")
+    if held_slot is None:
+        return
+    must("key", "--key", str(held_slot + 1))
+    state = must("state")
+    print(json.dumps(state))
+    check(state["player"]["held"] is not None and state["player"]["held"]["id"] == "gregtech:gt.blockmachines",
+          "the machine is in hand")
+    px, py, pz = state["player"]["x"], state["player"]["y"], state["player"]["z"]
+    feet = int(py - 1.62)
+    east = int(px // 1) + 2
+    south = int(pz // 1)
+    aim = must("look", "--x", east + 0.5, "--y", feet - 0.1, "--z", south + 0.5)
+    print(json.dumps(aim))
+    used = must("use")
+    print(json.dumps(used))
+    must("wait-for", "--ticks", 10, "--timeout", 30)
+    aim = must("look", "--x", east + 0.5, "--y", feet + 0.5, "--z", south + 0.5)
+    print(json.dumps(aim))
+    target = aim.get("target") or {}
+    check(target.get("block") == "gregtech:gt.blockmachines", "the machine is placed and under the crosshair")
+    must("use")
+    must("wait-for", "--screen", "GuiContainer", "--timeout", 15)
+    ui = must("ui", "--empty-slots")
+    print(json.dumps({k: ui.get(k) for k in ("screen", "width", "height")}))
+    print("slots", ui.get("container", {}).get("slotCount"), "buttons", len(ui.get("buttons", [])))
+    check(ui.get("container", {}).get("slotCount", 0) > 0, "the GT machine GUI opened with slots")
+    must("screenshot", "--name", "verify-gt")
+    empty = [s for s in ui["container"]["slots"] if s["item"] is None]
+    if empty:
+        tip = must("tooltip", "--slot", empty[0]["slot"], "--frames", 3)
+        print(json.dumps(tip)[:600])
+        check("lines" in tip, "tooltip works inside the GT GUI")
+    must("key", "--key", "ESCAPE")
+    must("wait-for", "--screen", "none", "--timeout", 10)
 
 
 def finish():

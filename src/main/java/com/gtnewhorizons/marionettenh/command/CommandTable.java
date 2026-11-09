@@ -41,8 +41,12 @@ public final class CommandTable {
                 .build(),
 
             CommandSpec.of("state", OBSERVE, "Snapshot of the client: screen, world, player, ticks, fps, event cursor.")
-                .returns("Everything an agent usually needs to decide what to do next, in one small object.")
+                .returns("Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor.")
                 .example("marionette state")
+                .build(),
+            CommandSpec.of("inventory", OBSERVE, "The player's inventory, without needing a screen open.")
+                .returns("hotbar slot, armor, and every occupied inventory slot.")
+                .example("marionette inventory")
                 .build(),
             CommandSpec.of("ui", OBSERVE, "Widgets of the open screen: buttons, text fields, container slots.")
                 .arg(bool("empty-slots", "Include empty container slots.").def(Boolean.FALSE))
@@ -138,6 +142,25 @@ public final class CommandTable {
                 .arg(string("text", "ASCII letters, digits, space and common punctuation.").required())
                 .returns("typed count.")
                 .example("marionette type --text iron")
+                .build(),
+            CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
+                .arg(number("yaw", "Yaw in degrees."))
+                .arg(number("pitch", "Pitch in degrees, 90 is straight down."))
+                .arg(number("x", "World x to look at, with y and z."))
+                .arg(number("y", "World y to look at, with x and z."))
+                .arg(number("z", "World z to look at, with x and y."))
+                .returns("yaw, pitch and what the crosshair is on afterwards.")
+                .example("marionette look --pitch 90")
+                .build(),
+            CommandSpec.of("use", ACT, "Right click in the world with a real mouse event. Places blocks, opens machines.")
+                .arg(integer("ticks", "Client ticks to hold the button.").def(1L).range(1, 12000))
+                .returns("What the crosshair was on and the screen afterwards.")
+                .example("marionette use")
+                .build(),
+            CommandSpec.of("attack", ACT, "Left click in the world with a real mouse event, held long enough to break things.")
+                .arg(integer("ticks", "Client ticks to hold the button.").def(1L).range(1, 12000))
+                .returns("What the crosshair was on before and after.")
+                .example("marionette attack --ticks 40")
                 .build(),
             CommandSpec.of("chat", ACT, "Send a chat message or /command as the player would.")
                 .arg(string("text", "Message, or a command with its leading slash.").required())

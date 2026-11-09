@@ -17,9 +17,12 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
@@ -67,6 +70,10 @@ public final class GameCommands {
         h.put("click-at", this::clickAt);
         h.put("key", this::key);
         h.put("type", this::type);
+        h.put("look", this::look);
+        h.put("use", args -> new WorldClickTask(1, intArg(args, "ticks")));
+        h.put("attack", args -> new WorldClickTask(0, intArg(args, "ticks")));
+        h.put("inventory", this::inventory);
         h.put("chat", this::chat);
         h.put("world", this::world);
         h.put("tick-freeze", this::tickFreeze);
@@ -196,7 +203,54 @@ public final class GameCommands {
             if (mc.playerController != null) {
                 player.put("gameMode", mc.playerController.isInCreativeMode() ? "creative" : "survival");
             }
+            player.put("target", target());
             out.put("player", player);
+        }
+        return out;
+    }
+
+    /** What the crosshair is on, from the game's own raytrace. */
+    private Map<String, Object> target() {
+        MovingObjectPosition hit = mc.objectMouseOver;
+        if (hit == null || mc.theWorld == null) return null;
+        Map<String, Object> out = map();
+        if (hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+            out.put("type", "block");
+            out.put("x", (long) hit.blockX);
+            out.put("y", (long) hit.blockY);
+            out.put("z", (long) hit.blockZ);
+            out.put("side", (long) hit.sideHit);
+            out.put("block", GameData.getBlockRegistry().getNameForObject(mc.theWorld.getBlock(hit.blockX, hit.blockY, hit.blockZ)));
+            out.put("meta", (long) mc.theWorld.getBlockMetadata(hit.blockX, hit.blockY, hit.blockZ));
+            TileEntity tile = mc.theWorld.getTileEntity(hit.blockX, hit.blockY, hit.blockZ);
+            if (tile != null) out.put("tile", tile.getClass().getName());
+        } else if (hit.typeOfHit == MovingObjectPosition.MovingObjectType.ENTITY && hit.entityHit != null) {
+            out.put("type", "entity");
+            out.put("entity", hit.entityHit.getClass().getName());
+            out.put("name", hit.entityHit.getCommandSenderName());
+        } else {
+            return null;
+        }
+        return out;
+    }
+
+    private Object inventory(Map<String, Object> args) {
+        if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+        InventoryPlayer inventory = mc.thePlayer.inventory;
+        Map<String, Object> out = map("hotbarSlot", (long) inventory.currentItem);
+        out.put("held", item(inventory.getItemStack()));
+        out.put("armor", slotList(inventory.armorInventory));
+        out.put("main", slotList(inventory.mainInventory));
+        return out;
+    }
+
+    private static List<Object> slotList(ItemStack[] stacks) {
+        List<Object> out = new ArrayList<>();
+        for (int i = 0; i < stacks.length; i++) {
+            if (stacks[i] == null) continue;
+            Map<String, Object> json = map("index", (long) i);
+            json.put("item", item(stacks[i]));
+            out.add(json);
         }
         return out;
     }
@@ -369,6 +423,10 @@ public final class GameCommands {
             out.put("lines", lines);
             out.put("plain", TooltipCapture.plain(lines));
             out.put("source", "nei");
+            out.put("neiMouseX", (long) capture.seenX);
+            out.put("neiMouseY", (long) capture.seenY);
+            out.put("mouseRawX", (long) org.lwjgl.input.Mouse.getX());
+            out.put("mouseRawY", (long) org.lwjgl.input.Mouse.getY());
             return out;
         }
 
@@ -750,6 +808,98 @@ public final class GameCommands {
                 return Keyboard.KEY_COLON;
             default:
                 return Keyboard.KEY_NONE;
+        }
+    }
+
+    private Object look(Map<String, Object> args) {
+        if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+        float yaw = mc.thePlayer.rotationYaw;
+        float pitch = mc.thePlayer.rotationPitch;
+        if (args.containsKey("x") || args.containsKey("y") || args.containsKey("z")) {
+            if (!args.containsKey("x") || !args.containsKey("y") || !args.containsKey("z")) {
+                throw new CommandException("bad_args", "x, y and z go together");
+            }
+            double dx = (Double) args.get("x") - mc.thePlayer.posX;
+            double dy = (Double) args.get("y") - (mc.thePlayer.posY + mc.thePlayer.getEyeHeight());
+            double dz = (Double) args.get("z") - mc.thePlayer.posZ;
+            yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
+            pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        }
+        if (args.containsKey("yaw")) yaw = ((Double) args.get("yaw")).floatValue();
+        if (args.containsKey("pitch")) pitch = ((Double) args.get("pitch")).floatValue();
+        mc.thePlayer.rotationYaw = yaw;
+        mc.thePlayer.prevRotationYaw = yaw;
+        mc.thePlayer.rotationPitch = pitch;
+        mc.thePlayer.prevRotationPitch = pitch;
+        long waitUntil = runtime.clientTicks() + 2;
+        float finalYaw = yaw;
+        float finalPitch = pitch;
+        return (Deferred) phase -> {
+            if (phase != Phase.RENDER_END || runtime.clientTicks() < waitUntil) return null;
+            Map<String, Object> out = map("yaw", (double) finalYaw);
+            out.put("pitch", (double) finalPitch);
+            out.put("target", target());
+            return out;
+        };
+    }
+
+    private final class WorldClickTask implements Deferred {
+
+        private final int button;
+        private final int holdTicks;
+        private int stage;
+        private long waitUntil;
+        private boolean forcedFocus;
+        private Map<String, Object> targetBefore;
+
+        WorldClickTask(int button, int holdTicks) {
+            if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+            if (mc.currentScreen != null) throw new CommandException("screen_open", "close " + screenName() + " first");
+            this.button = button;
+            this.holdTicks = holdTicks;
+        }
+
+        @Override
+        public Object poll(Phase phase) {
+            if (phase != Phase.RENDER_START) return null;
+            long tick = runtime.clientTicks();
+            switch (stage) {
+                case 0:
+                    if (!runtime.input.acquire(this)) return null;
+                    targetBefore = target();
+                    // Holding attack only counts while the game thinks it has focus, and an agent's window often doesn't.
+                    if (!mc.inGameHasFocus) {
+                        forcedFocus = true;
+                        mc.inGameHasFocus = true;
+                    }
+                    runtime.input.button(button, true);
+                    waitUntil = tick + holdTicks;
+                    stage = 1;
+                    return null;
+                case 1:
+                    if (tick < waitUntil) return null;
+                    runtime.input.button(button, false);
+                    waitUntil = tick + 2;
+                    stage = 2;
+                    return null;
+                default:
+                    if (tick < waitUntil) return null;
+                    cancel();
+                    Map<String, Object> out = map("targetBefore", targetBefore);
+                    out.put("targetAfter", target());
+                    out.put("screen", screenName());
+                    runtime.event(button == 1 ? "use" : "attack", out);
+                    return out;
+            }
+        }
+
+        @Override
+        public void cancel() {
+            if (forcedFocus) {
+                mc.inGameHasFocus = false;
+                forcedFocus = false;
+            }
+            runtime.input.release(this);
         }
     }
 

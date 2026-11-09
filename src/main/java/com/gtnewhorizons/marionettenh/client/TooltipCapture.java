@@ -23,6 +23,9 @@ final class TooltipCapture implements IContainerTooltipHandler {
     private List<String> captured;
     private ItemStack stack;
     private GuiContainerManager manager;
+    /** Where NEI thinks the mouse is, for telling a failed hover apart from an empty slot. */
+    int seenX = -1;
+    int seenY = -1;
 
     void install(GuiContainer gui) {
         GuiContainerManager.tooltipHandlers.add(this);
@@ -74,6 +77,8 @@ final class TooltipCapture implements IContainerTooltipHandler {
     public List<String> handleTooltip(GuiContainer gui, int mousex, int mousey, List<String> currenttip) {
         captured = currenttip;
         stack = null;
+        seenX = mousex;
+        seenY = mousey;
         return currenttip;
     }
 

@@ -34,10 +34,22 @@ Snapshot of the client: screen, world, player, ticks, fps, event cursor.
 
 MCP tool: `state`
 
-Returns: Everything an agent usually needs to decide what to do next, in one small object.
+Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor.
 
 ```bash
 marionette state
+```
+
+### `inventory`
+
+The player's inventory, without needing a screen open.
+
+MCP tool: `inventory`
+
+Returns: hotbar slot, armor, and every occupied inventory slot.
+
+```bash
+marionette inventory
 ```
 
 ### `ui`
@@ -228,6 +240,58 @@ Returns: typed count.
 
 ```bash
 marionette type --text iron
+```
+
+### `look`
+
+Turn the player, by angles or towards a world position.
+
+MCP tool: `look`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--yaw` | number | no |  | Yaw in degrees. |
+| `--pitch` | number | no |  | Pitch in degrees, 90 is straight down. |
+| `--x` | number | no |  | World x to look at, with y and z. |
+| `--y` | number | no |  | World y to look at, with x and z. |
+| `--z` | number | no |  | World z to look at, with x and y. |
+
+Returns: yaw, pitch and what the crosshair is on afterwards.
+
+```bash
+marionette look --pitch 90
+```
+
+### `use`
+
+Right click in the world with a real mouse event. Places blocks, opens machines.
+
+MCP tool: `use`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ticks` | integer | no | `1` | Client ticks to hold the button. |
+
+Returns: What the crosshair was on and the screen afterwards.
+
+```bash
+marionette use
+```
+
+### `attack`
+
+Left click in the world with a real mouse event, held long enough to break things.
+
+MCP tool: `attack`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ticks` | integer | no | `1` | Client ticks to hold the button. |
+
+Returns: What the crosshair was on before and after.
+
+```bash
+marionette attack --ticks 40
 ```
 
 ### `chat`

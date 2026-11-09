@@ -311,6 +311,7 @@ fun registerFullPackSide(side: String, assetPattern: String): TaskProvider<Prepa
 
 val prepareFullPackClient = registerFullPackSide("Client", "-mmcprism-java8\\.zip$")
 val prepareFullPackServer = registerFullPackSide("Server", "-server-java17-\\d+\\.zip$")
+val prepareFullPackClient17 = registerFullPackSide("Client17", "-mmcprism-java17-\\d+\\.zip$")
 
 tasks.register<RunMinecraftTask>("runFullPackClient", Distribution.CLIENT).configure {
     setup(project)

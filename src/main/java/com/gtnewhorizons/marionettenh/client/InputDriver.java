@@ -24,7 +24,8 @@ public final class InputDriver {
 
         void setMouse(int rawX, int rawY) throws Exception;
 
-        void button(int button, boolean down, int rawX, int rawY) throws Exception;
+        /** When not pinned the event carries no position, for clicks in the world with the mouse grabbed. */
+        void button(int button, boolean down, boolean pinned, int rawX, int rawY) throws Exception;
 
         void key(int key, char character, boolean down) throws Exception;
 
@@ -110,7 +111,7 @@ public final class InputDriver {
 
     public void button(int button, boolean down) {
         try {
-            backend.button(button, down, pinX, pinY);
+            backend.button(button, down, pinned, pinX, pinY);
         } catch (Exception e) {
             throw new IllegalStateException("could not inject mouse event", e);
         }
@@ -175,12 +176,15 @@ public final class InputDriver {
         }
 
         @Override
-        public void button(int button, boolean down, int rawX, int rawY) throws Exception {
+        public void button(int button, boolean down, boolean pinned, int rawX, int rawY) throws Exception {
+            // A grabbed mouse reads these as deltas and an ungrabbed one as a position, so leave it where it is.
+            int eventX = pinned ? rawX : Mouse.isGrabbed() ? 0 : Mouse.getX();
+            int eventY = pinned ? rawY : Mouse.isGrabbed() ? 0 : Mouse.getY();
             append((ByteBuffer) mouseBuffer.get(null), MOUSE_EVENT_SIZE, b -> {
                 b.put((byte) button);
                 b.put((byte) (down ? 1 : 0));
-                b.putInt(rawX);
-                b.putInt(rawY);
+                b.putInt(eventX);
+                b.putInt(eventY);
                 b.putInt(0);
                 b.putLong(System.nanoTime());
             });
@@ -258,9 +262,9 @@ public final class InputDriver {
         }
 
         @Override
-        public void button(int button, boolean down, int rawX, int rawY) throws Exception {
+        public void button(int button, boolean down, boolean pinned, int rawX, int rawY) throws Exception {
             // addButtonEvent stamps the event with latestX and latestY, so those have to be right first.
-            setMouse(rawX, rawY);
+            if (pinned) setMouse(rawX, rawY);
             addButton.invoke(null, button, down);
         }
 
