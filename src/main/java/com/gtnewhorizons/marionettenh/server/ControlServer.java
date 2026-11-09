@@ -197,6 +197,9 @@ public final class ControlServer {
         } catch (ArgException e) {
             return new Reply(error(id, "bad_args", e.getMessage()), false);
         }
+        if (spec.cliOnly) {
+            return new Reply(error(id, "cli_only", spec.name + " is answered by the CLI, not the game"), false);
+        }
         if (spec.socketThread) {
             return new Reply(ok(id, hello.get()), false);
         }
@@ -205,7 +208,8 @@ public final class ControlServer {
 
     private Map<String, Object> runOnClientThread(Object id, CommandSpec spec, Map<String, Object> args,
         Object requestedTimeout) {
-        long timeout = requestedTimeout instanceof Number ? ((Number) requestedTimeout).longValue() : DEFAULT_TIMEOUT_MS;
+        long timeout = requestedTimeout instanceof Number ? ((Number) requestedTimeout).longValue()
+            : DEFAULT_TIMEOUT_MS;
         Object own = args.get("timeout");
         if (own instanceof Number) {
             timeout = Math.max(timeout, (long) (((Number) own).doubleValue() * 1000) + TIMEOUT_GRACE_MS);
@@ -237,7 +241,9 @@ public final class ControlServer {
         List<StackTraceElement> frames = Arrays.asList(t.getStackTrace());
         ((Map<String, Object>) out.get("error")).put(
             "stack",
-            Arrays.toString(frames.subList(0, Math.min(8, frames.size())).toArray()));
+            Arrays.toString(
+                frames.subList(0, Math.min(8, frames.size()))
+                    .toArray()));
         return out;
     }
 

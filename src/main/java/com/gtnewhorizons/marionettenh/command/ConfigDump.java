@@ -103,8 +103,10 @@ public final class ConfigDump {
             key.append(category)
                 .append('.');
         }
-        row.put("key", key.append(name)
-            .toString());
+        row.put(
+            "key",
+            key.append(name)
+                .toString());
         row.put("value", value);
         return row;
     }

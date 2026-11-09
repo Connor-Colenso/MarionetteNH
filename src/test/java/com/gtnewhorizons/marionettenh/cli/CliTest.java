@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.File;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -39,13 +38,16 @@ class CliTest {
 
     @Test
     void tokenizerHandlesQuotes() {
-        assertEquals(Arrays.asList("chat", "--text", "/give @p stone"), Main.tokenize("chat --text \"/give @p stone\""));
+        assertEquals(
+            Arrays.asList("chat", "--text", "/give @p stone"),
+            Main.tokenize("chat --text \"/give @p stone\""));
         assertEquals(Arrays.asList("a", ""), Main.tokenize("a \"\""));
     }
 
     @Test
     void mcpListsEveryCommand() {
-        List<?> tools = (List<?>) McpServer.toolsList().get("tools");
+        List<?> tools = (List<?>) McpServer.toolsList()
+            .get("tools");
         assertEquals(CommandTable.ALL.size(), tools.size());
         for (Object tool : tools) {
             String name = (String) ((Map<?, ?>) tool).get("name");
@@ -56,8 +58,9 @@ class CliTest {
 
     @Test
     void mcpSpeaksJsonRpc() throws Exception {
-        McpServer server = new McpServer(new File("does-not-exist"), 100);
-        Map<String, Object> init = server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+        McpServer server = new McpServer("does-not-exist", 100);
+        Map<String, Object> init = server
+            .handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
         assertNotNull(((Map<?, ?>) init.get("result")).get("protocolVersion"));
         assertNull(server.handleLine("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
         Map<String, Object> unknown = server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"nope\"}");

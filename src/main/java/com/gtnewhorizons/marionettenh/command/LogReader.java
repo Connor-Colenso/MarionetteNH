@@ -28,6 +28,20 @@ public final class LogReader {
 
     private LogReader() {}
 
+    private static String fmlLogName(File gameDir) {
+        return new File(new File(gameDir, "logs"), "fml-server-latest.log").isFile()
+            && !new File(new File(gameDir, "logs"), "fml-client-latest.log").isFile() ? "fml-server-latest.log"
+                : "fml-client-latest.log";
+    }
+
+    /**
+     * Neither log has everything. Mods' debug lines only reach the FML one, a server's chat only reaches latest.log.
+     */
+    public static List<File> liveLogs(File gameDir) {
+        File logs = new File(gameDir, "logs");
+        return Arrays.asList(new File(logs, fmlLogName(gameDir)), new File(logs, "latest.log"));
+    }
+
     public static Map<String, Object> read(File gameDir, Map<String, Object> args) throws IOException {
         String source = (String) args.get("source");
         int limit = ((Long) args.get("lines")).intValue();
@@ -44,7 +58,7 @@ public final class LogReader {
             }
             return result(source, newest, limit, grep, true);
         }
-        String name = "fml".equals(source) ? "fml-client-latest.log" : "latest.log";
+        String name = "fml".equals(source) ? fmlLogName(gameDir) : "latest.log";
         File file = new File(new File(gameDir, "logs"), name);
         if (!file.isFile()) {
             throw new IOException("no such log: " + file);
@@ -130,7 +144,8 @@ public final class LogReader {
     }
 
     /**
-     * Log files are written in whatever file.encoding the game ran with, and that is not recorded anywhere. Strict UTF-8
+     * Log files are written in whatever file.encoding the game ran with, and that is not recorded anywhere. Strict
+     * UTF-8
      * almost never passes by accident on Cp1252 text with accents or section signs, so try that first and otherwise use
      * Cp1252, the encoding Windows dev launches actually fall back to.
      */

@@ -9,6 +9,8 @@ import net.minecraft.nbt.NBTTagList;
 
 import org.junit.jupiter.api.Test;
 
+import com.gtnewhorizons.marionettenh.common.Dumps;
+
 class ClientHelpersTest {
 
     /** The maths GuiScreen.handleMouseInput does, so the test checks against the game's own rounding. */
@@ -58,7 +60,11 @@ class ClientHelpersTest {
         NBTTagCompound outerB = new NBTTagCompound();
         outerB.setTag("list", listB);
         assertEquals(Dumps.canonicalNbt(outer), Dumps.canonicalNbt(outerB));
-        assertTrue(Dumps.canonicalNbt(a).indexOf("alpha") < Dumps.canonicalNbt(a).indexOf("zeta"));
+        assertTrue(
+            Dumps.canonicalNbt(a)
+                .indexOf("alpha")
+                < Dumps.canonicalNbt(a)
+                    .indexOf("zeta"));
         assertEquals(1, list.tagCount(), "the original list must not be consumed");
     }
 

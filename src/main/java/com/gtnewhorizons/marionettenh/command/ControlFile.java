@@ -44,11 +44,11 @@ public final class ControlFile {
         temp.setWritable(false, false);
         temp.setReadable(true, true);
         temp.setWritable(true, true);
-        Files.write(temp.toPath(), Json.write(json).getBytes(StandardCharsets.UTF_8));
-        Files.move(
+        Files.write(
             temp.toPath(),
-            file.toPath(),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Json.write(json)
+                .getBytes(StandardCharsets.UTF_8));
+        Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     @SuppressWarnings("unchecked")

@@ -12,17 +12,63 @@ MCP tool: `hello`
 
 Answered on the socket thread, it never touches game state.
 
+Also works on a dedicated server.
+
 Returns: Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is pumping, how long since its last frame, and its stack when it looks stuck.
 
 ```bash
 marionette hello
 ```
 
+### `launch`
+
+Start the game from a Gradle task and block until it has loaded. Fails straight away if the launch dies.
+
+MCP tool: `launch`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--task` | string | no | `runClient` | Gradle task to run. |
+| `--command` | string | no |  | Run this shell command instead of Gradle. Needs --dir. |
+| `--project` | string | no |  | Folder with gradlew in it. Default is the current folder. |
+| `--world` | string | no |  | Also load or create this world and wait until you are in it. |
+| `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
+| `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
+| `--timeout` | number | no | `600` | Give up after this many seconds. The game is left running. |
+
+Returns: ready, seconds, gameDir, log and the hello reply. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.
+
+```bash
+marionette launch --task runFullPackClient --world mytest --restart
+```
+
+### `stop`
+
+Quit the game and wait until it has gone. Kills it if it won't quit.
+
+MCP tool: `stop`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--timeout` | number | no | `30` | Seconds to wait before killing it. |
+
+Returns: stopped, forced and seconds.
+
+```bash
+marionette stop
+```
+
 ### `quit`
 
-Close the game cleanly through mc.shutdown().
+Close the game cleanly, through mc.shutdown() or the server's own shutdown.
 
 MCP tool: `quit`
+
+Also works on a dedicated server.
 
 Returns: {stopping:true}. The socket closes shortly after.
 
@@ -34,7 +80,9 @@ Snapshot of the client: screen, world, player, ticks, fps, event cursor.
 
 MCP tool: `state`
 
-Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor.
+Also works on a dedicated server.
+
+Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. On a dedicated server: players and worlds.
 
 ```bash
 marionette state
@@ -62,7 +110,7 @@ MCP tool: `ui`
 | --- | --- | --- | --- | --- |
 | `--empty-slots` | boolean | no | `false` | Include empty container slots. |
 
-Returns: Screen class and size. Buttons and fields with GUI coordinates, slots with their contents.
+Returns: Screen class and size. Buttons and fields with GUI coordinates, slots with their contents, ModularUI widgets as well.
 
 ```bash
 marionette ui
@@ -115,6 +163,8 @@ MCP tool: `logs`
 
 The CLI can answer this from the game folder when the game is not reachable.
 
+Also works on a dedicated server.
+
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--source` | latest \| fml \| crash | no | `latest` | Which log to read. |
@@ -133,6 +183,8 @@ Block until a condition holds. Time passes in the game while this waits, other c
 
 MCP tool: `wait_for`
 
+Also works on a dedicated server.
+
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--ready` | boolean | no |  | Wait until the game has finished loading. Works before the socket is up, and with any pack's menu. |
@@ -141,11 +193,13 @@ MCP tool: `wait_for`
 | `--ticks` | integer | no |  | Wait this many client ticks. |
 | `--event` | string | no |  | Wait for an event of this type after since. |
 | `--item` | string | no |  | Wait for this registry name in the slot given by slot. |
+| `--log` | string | no |  | Wait for a new log line matching this regex. |
+| `--log-from-start` | boolean | no | `false` | With log, also search what is already in the log. |
 | `--slot` | integer | no |  | Container slot index for item. |
 | `--since` | integer | no |  | Event cursor for event. Default is the current cursor. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
-Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`.
+Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`.
 
 Returns: matched:true, waitedMs and the screen now open. Fails with code timeout when the condition never held, and says which screen is open.
 
@@ -162,6 +216,7 @@ MCP tool: `screenshot`
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--name` | string | no |  | File name without .png. Letters, digits, dot, dash and underscore. |
+| `--clean` | boolean | no | `false` | Hide the HUD and chat for this shot, like F1. |
 
 Returns: path, width, height and bytes.
 
@@ -304,8 +359,9 @@ MCP tool: `chat`
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--text` | string | yes |  | Message, or a command with its leading slash. |
+| `--reply-ticks` | integer | no | `3` | Client ticks to collect the answer for. |
 
-Returns: {sent:true}. Read the answer from events.
+Returns: {sent:true} and replies, the chat lines that arrived in those ticks.
 
 ```bash
 marionette chat --text "/give @p minecraft:stone 64"
@@ -370,6 +426,290 @@ Returns: The integrated server's world time before and after.
 marionette tick-step --ticks 20
 ```
 
+## World
+
+### `command`
+
+Run a server command as the console and get its output back directly. No player needed.
+
+MCP tool: `command`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--text` | string | yes |  | Command, with or without the leading slash. |
+
+Returns: result (0 means it failed or doesn't exist) and output, the lines it printed.
+
+```bash
+marionette command --text "/setblock 10 4 10 minecraft:stone"
+```
+
+### `block`
+
+Read a block and its tile entity from the server, and in a client compare it with what the client has.
+
+MCP tool: `block`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--nbt` | boolean | no | `true` | Include tile entity NBT. |
+
+Returns: block, meta, tile class, nbt and a gt summary when it's a GT machine. In a client also client and sync, the NBT keys that differ between the two sides.
+
+```bash
+marionette block --x 10 --y 4 --z 10
+```
+
+### `scan`
+
+Count the blocks in a cube and list its tile entities. Doesn't load chunks.
+
+MCP tool: `scan`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Centre x. Default is the player. |
+| `--y` | integer | no |  | Centre y. |
+| `--z` | integer | no |  | Centre z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--radius` | integer | no | `8` | Half the side of the cube. |
+| `--limit` | integer | no | `60` | Most block types and most tile entities to list. |
+
+Returns: counts by block@meta, tiles with positions, and how many columns were in unloaded chunks.
+
+```bash
+marionette scan --radius 16
+```
+
+### `peek`
+
+Read any field or call a getter on a live object by path. Replaces writing a one-off probe class.
+
+MCP tool: `peek`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--path` | string | no |  | Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Empty shows the root. |
+| `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
+| `--class` | string | no |  | For root class, the class whose static members to read. |
+| `--side` | server \| client | no | `server` | Which thread and world to read. |
+| `--depth` | integer | no | `1` | How many levels of object fields to expand. |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+
+Returns: value and its class. In the pack vanilla members have SRG names like field_71439_g, mod members keep theirs.
+
+```bash
+marionette peek --path mMetaTileEntity.mEfficiency
+```
+
+### `items`
+
+Find items by display name or registry id, including every GT meta item.
+
+MCP tool: `items`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--search` | string | no |  | Regex on the display name, case insensitive. |
+| `--id` | string | no |  | Regex on the registry name. |
+| `--limit` | integer | no | `30` | Most items to return. |
+
+Give at most one of `search`, `id`.
+
+Returns: key (id@meta, which is what recipes matches on), id, meta and name.
+
+```bash
+marionette items --search "Electric Piston"
+```
+
+### `recipes`
+
+Look recipes up in the live game and return them directly.
+
+MCP tool: `recipes`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--output` | string | no |  | Regex on the outputs, matched against id@meta and fluid names. |
+| `--input` | string | no |  | Regex on the inputs. |
+| `--map` | string | no |  | Regex on the GT recipe map name. |
+| `--source` | fast \| all \| vanilla \| furnace \| gt \| nei | no | `fast` | Which recipes. fast is everything except NEI's handlers. |
+| `--limit` | integer | no | `30` | Most recipes to return. |
+
+Returns: recipes, matched (the total before limit) and problems.
+
+```bash
+marionette recipes --output gt.metaitem.01@32642
+```
+
+## GregTech
+
+### `gt-machine`
+
+Everything about a GT machine: scanner text, power, progress, why it isn't running, and for a multiblock its structure errors and hatches.
+
+MCP tool: `gt_machine`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--check` | boolean | no | `false` | Force a structure check first. |
+
+Returns: class, name, power and progress, scanner lines, and for a multiblock formed, structureErrors, checkRecipeResult, efficiency, maintenance and hatches with their contents.
+
+```bash
+marionette gt-machine --check
+```
+
+### `gt-build`
+
+Build a GT multiblock's casings around its controller through StructureLib, the same as a creative hologram projector.
+
+MCP tool: `gt_build`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--size` | integer | no | `1` | Stack size given to the projector, which sets tier or length on most machines. |
+
+Returns: formed and structureErrors after a forced check. Hatches are not placed, use gt-place for those.
+
+```bash
+marionette gt-build
+```
+
+### `gt-place`
+
+Place a GT machine or hatch at a position through the item's own placement code, replacing what's there.
+
+MCP tool: `gt_place`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--id` | integer | yes |  | MetaTileEntity id, the meta of gregtech:gt.blockmachines. |
+| `--x` | integer | yes |  | Block x. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--facing` | integer | no |  | Front facing, 0 down, 1 up, 2 north, 3 south, 4 west, 5 east. |
+
+Returns: placed, the block and the machine's class and name.
+
+```bash
+marionette gt-place --id 301 --x 10 --y 4 --z 10 --facing 2
+```
+
+## Code
+
+### `mods`
+
+List the loaded mods with versions and jars.
+
+MCP tool: `mods`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--filter` | string | no |  | Only mods whose id or name matches this regex. |
+
+Returns: count and mods with modid, name, version and jar.
+
+```bash
+marionette mods --filter gregtech
+```
+
+### `class-info`
+
+Show a class as it really is at runtime, mixins included, and which jar it came from. Replaces javap on pack jars.
+
+MCP tool: `class_info`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--name` | string | yes |  | Fully qualified class name. |
+| `--member` | string | no |  | Only members whose name matches this regex. |
+| `--inherited` | boolean | no | `false` | Include members from superclasses. |
+| `--limit` | integer | no | `300` | Most members to return. |
+
+Returns: jar, superclass chain, interfaces, fields and methods.
+
+```bash
+marionette class-info --name gregtech.api.util.GTRecipe --member ^m
+```
+
+## Profile
+
+### `perf`
+
+Measure the running game for a few seconds: frame times, server tick times, GC, allocation and what's loaded.
+
+MCP tool: `perf`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--seconds` | number | no | `5` | How long to measure. |
+
+Returns: frames with fps and percentile ms, server mspt and tps, gc, allocation rate, heap, and the top entity and tile entity classes.
+
+```bash
+marionette perf --seconds 10
+```
+
+### `profile`
+
+Run a JFR recording and return the hottest methods. The file is kept for anything deeper.
+
+MCP tool: `profile`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--seconds` | number | no | `15` | How long to record. |
+| `--thread` | string | no |  | Only samples from this thread. Default is the main game thread, use all for every thread. |
+| `--top` | integer | no | `25` | How many methods to list. |
+| `--timeout` | number | no | `180` | Give up after this many seconds, counting parsing the file. |
+
+Returns: path to the .jfr, samples, self (hottest top frames) and inclusive (methods anywhere on the stack).
+
+```bash
+marionette profile --seconds 20
+```
+
 ## Dump
 
 ### `dump-tooltips`
@@ -399,6 +739,8 @@ Write recipes to a file: crafting, furnace, GregTech maps and NEI handlers. The 
 
 MCP tool: `dump_recipes`
 
+Also works on a dedicated server.
+
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--source` | all \| vanilla \| furnace \| gt \| nei | no | `all` | Which recipes. |
@@ -417,6 +759,8 @@ Write the ore dictionary to a file.
 
 MCP tool: `dump_ores`
 
+Also works on a dedicated server.
+
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--filter` | string | no |  | Only ore names matching this regex. |
@@ -434,6 +778,8 @@ marionette dump-ores --filter ^ingot
 Write every file in the config folder to a file, with each Forge .cfg setting as its own row.
 
 MCP tool: `dump_config`
+
+Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

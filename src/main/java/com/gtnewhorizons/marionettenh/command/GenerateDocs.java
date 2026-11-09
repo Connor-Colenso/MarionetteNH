@@ -12,6 +12,9 @@ public final class GenerateDocs {
 
     public static void main(String[] args) throws IOException {
         File target = new File(args[0]);
-        Files.write(target.toPath(), Docs.markdown().getBytes(StandardCharsets.UTF_8));
+        Files.write(
+            target.toPath(),
+            Docs.markdown()
+                .getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -1,2 +1,4 @@
 #!/bin/sh
+# Git Bash would otherwise turn a leading slash, as in /give, into a Windows path.
+export MSYS_NO_PATHCONV=1
 exec java -jar "$(dirname "$0")/../build/cli/marionette.jar" "$@"

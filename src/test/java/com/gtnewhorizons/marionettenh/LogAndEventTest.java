@@ -33,11 +33,13 @@ class LogAndEventTest {
         raw.put("source", source);
         raw.put("lines", lines);
         if (grep != null) raw.put("grep", grep);
-        return CommandTable.get("logs").validate(raw);
+        return CommandTable.get("logs")
+            .validate(raw);
     }
 
     private File log(String name) {
-        File dir = temp.resolve("logs").toFile();
+        File dir = temp.resolve("logs")
+            .toFile();
         dir.mkdirs();
         return new File(dir, name);
     }
@@ -71,7 +73,8 @@ class LogAndEventTest {
 
     @Test
     void newestCrashReportWinsAndIsReadFromTheTop() throws Exception {
-        File dir = temp.resolve("crash-reports").toFile();
+        File dir = temp.resolve("crash-reports")
+            .toFile();
         dir.mkdirs();
         File older = new File(dir, "crash-1-client.txt");
         File newer = new File(dir, "crash-2-client.txt");
@@ -92,7 +95,8 @@ class LogAndEventTest {
 
     @Test
     void configDumpFlattensForgeConfigs() throws Exception {
-        File config = temp.resolve("config").toFile();
+        File config = temp.resolve("config")
+            .toFile();
         config.mkdirs();
         Files.write(
             new File(config, "mod.cfg").toPath(),
@@ -150,7 +154,12 @@ class LogAndEventTest {
     void overrunCursorSaysEventsWereDropped() {
         EventLog log = new EventLog();
         for (int i = 0; i < 5000; i++) log.add("a", new LinkedHashMap<>());
-        assertEquals(Boolean.TRUE, log.read(0, 10, null).get("dropped"));
-        assertFalse((Boolean) log.read(log.head(), 10, null).get("dropped"));
+        assertEquals(
+            Boolean.TRUE,
+            log.read(0, 10, null)
+                .get("dropped"));
+        assertFalse(
+            (Boolean) log.read(log.head(), 10, null)
+                .get("dropped"));
     }
 }

@@ -118,7 +118,10 @@ class ControlServerTest {
 
     @Test
     void socketIsLoopbackOnly() {
-        assertTrue(server.boundAddress().isLoopbackAddress(), "bound to " + server.boundAddress());
+        assertTrue(
+            server.boundAddress()
+                .isLoopbackAddress(),
+            "bound to " + server.boundAddress());
     }
 
     @Test
@@ -136,7 +139,10 @@ class ControlServerTest {
     void oneConnectionServesManyCommands() throws Exception {
         try (Client client = new Client()) {
             for (int i = 0; i < 20; i++) {
-                assertEquals(Boolean.TRUE, client.call("state", new LinkedHashMap<>(), control.token).get("ok"));
+                assertEquals(
+                    Boolean.TRUE,
+                    client.call("state", new LinkedHashMap<>(), control.token)
+                        .get("ok"));
             }
         }
     }
@@ -193,7 +199,10 @@ class ControlServerTest {
             Map<String, Object> bad = new LinkedHashMap<>();
             bad.put("limit", "many");
             assertEquals("bad_args", code(client.call("events", bad, control.token)));
-            assertEquals(Boolean.TRUE, client.call("state", new LinkedHashMap<>(), control.token).get("ok"));
+            assertEquals(
+                Boolean.TRUE,
+                client.call("state", new LinkedHashMap<>(), control.token)
+                    .get("ok"));
         }
     }
 
@@ -211,7 +220,10 @@ class ControlServerTest {
         pumping = false;
         pump.join();
         try (Client client = new Client()) {
-            assertEquals(Boolean.TRUE, client.call("hello", new LinkedHashMap<>(), control.token).get("ok"));
+            assertEquals(
+                Boolean.TRUE,
+                client.call("hello", new LinkedHashMap<>(), control.token)
+                    .get("ok"));
         }
     }
 

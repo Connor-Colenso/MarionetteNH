@@ -7,20 +7,23 @@ import java.util.Map;
 
 import net.minecraft.item.ItemStack;
 
+import com.gtnewhorizons.marionettenh.common.Dumps;
+
 import codechicken.nei.PositionedStack;
 import codechicken.nei.recipe.GuiCraftingRecipe;
 import codechicken.nei.recipe.ICraftingHandler;
 
 /** Recipes as NEI's own handlers present them. Only loaded when NEI is installed. */
-final class NeiRecipeDump {
+public final class NeiRecipeDump {
 
     private NeiRecipeDump() {}
 
-    static void dump(List<Map<String, Object>> rows, List<String> problems) {
+    public static void dump(List<Map<String, Object>> rows, List<String> problems) {
         List<ICraftingHandler> handlers = new ArrayList<>(GuiCraftingRecipe.craftinghandlers);
         handlers.addAll(GuiCraftingRecipe.serialCraftingHandlers);
         for (ICraftingHandler handler : handlers) {
-            String name = handler.getClass().getName();
+            String name = handler.getClass()
+                .getName();
             try {
                 dumpHandler(handler, name, rows);
             } catch (Throwable t) {

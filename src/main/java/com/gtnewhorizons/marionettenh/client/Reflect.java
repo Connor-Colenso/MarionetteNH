@@ -1,6 +1,11 @@
 package com.gtnewhorizons.marionettenh.client;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Field lookup that works in dev (MCP names) and in a real pack (SRG names). Every game-class name used with this is
@@ -9,6 +14,51 @@ import java.lang.reflect.Field;
 public final class Reflect {
 
     private Reflect() {}
+
+    /**
+     * Every method of a class, its superclasses and interfaces, a class at a time. Class.getMethods throws if any one
+     * signature names a class that isn't installed, and optional dependencies make that common in a pack. Asking each
+     * class separately only loses the class with the bad signature, and interfaces usually still cover what it
+     * declared.
+     */
+    public static List<Method> methods(Class<?> type) {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        collect(type, types);
+        List<Method> out = new ArrayList<>();
+        for (Class<?> c : types) {
+            try {
+                for (Method method : c.getDeclaredMethods()) {
+                    out.add(method);
+                }
+            } catch (LinkageError e) {
+                // the comment above is why this is fine
+            }
+        }
+        return out;
+    }
+
+    private static void collect(Class<?> type, Set<Class<?>> types) {
+        if (type == null || !types.add(type)) return;
+        collect(type.getSuperclass(), types);
+        for (Class<?> c : type.getInterfaces()) {
+            collect(c, types);
+        }
+    }
+
+    /** The first method with this name and argument count, made callable. Null when there is none. */
+    public static Method method(Object target, String name, int arguments) {
+        for (Method method : methods(target.getClass())) {
+            if (!method.getName()
+                .equals(name) || method.getParameterCount() != arguments) continue;
+            try {
+                method.setAccessible(true);
+                return method;
+            } catch (RuntimeException e) {
+                // a JDK internal on Java 17, keep looking for a public way in
+            }
+        }
+        return null;
+    }
 
     public static Field field(Class<?> owner, String... names) {
         for (Class<?> c = owner; c != null; c = c.getSuperclass()) {

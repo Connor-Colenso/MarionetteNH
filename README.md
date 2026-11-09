@@ -28,6 +28,17 @@ bin/marionette state
 bin/marionette --dir run/fullpack/Client help
 ```
 
+`bin/marionette launch` starts the game from a Gradle task and blocks until it has loaded, in any GTNH repo that has this
+mod on its runtime classpath:
+
+```bash
+bin/marionette launch --task runFullPackClient --world mytest --restart
+```
+
+It fails straight away with the end of the log and the newest crash report if the launch dies. `bin/marionette stop` quits
+and waits for the process to end, and kills it if it hangs. Both also work on a dedicated server (`--task runServer` or
+`runFullPackServer`, EULA accepted for you).
+
 `bin/marionette help` lists everything, `docs/commands.md` is the full reference (generated, don't edit it). Each
 command prints one JSON object and exits non-zero if it says `"ok":false`.
 
@@ -37,9 +48,7 @@ stay attached. `bin/marionette mcp` serves the same commands as MCP tools on std
 A typical run:
 
 ```bash
-bin/marionette wait-for --ready --timeout 900
-bin/marionette world --name mytest
-bin/marionette wait-for --world true --timeout 600
+bin/marionette launch --task runFullPackClient --world mytest
 bin/marionette chat --text "/give @p minecraft:diamond_sword"
 bin/marionette key --key E
 bin/marionette ui
@@ -47,8 +56,21 @@ bin/marionette tooltip --slot 36
 bin/marionette click-slot --slot 36
 ```
 
-`python scripts/verify.py --dir run/client` runs through every v1 command against a live game and checks the answers.
-Use it after changing anything in `client/`.
+`python scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers.
+Use it after changing anything in `client/` or `common/`, with `--gt` when GregTech is there.
+
+### What replaces what
+
+| Instead of | Use |
+| --- | --- |
+| a throwaway class to read a tile entity or field | `block`, `peek` |
+| `setBlock` loops to build a test multiblock | `gt-place`, `gt-build`, `gt-machine` |
+| reading a save's NBT to see why a machine stopped | `gt-machine --check` in the loaded world |
+| `javap` on pack jars | `class-info`, mixins included |
+| grep the log in a loop | `wait-for --log REGEX` |
+| wondering if the client got the NBT | `block` shows both sides and the keys that differ |
+| Flyby plus hand-parsing JFR | `perf`, `profile` |
+| grepping source for a recipe | `items`, then `recipes` |
 
 ## How it works
 
@@ -60,6 +82,9 @@ Use it after changing anything in `client/`.
 - `client/` is the game side. Handlers run on the client thread, pumped from the tick and render events. Anything that
   spans frames (a click, a hover, a wait) is a `Deferred` polled each frame. Only `hello` is answered on the socket
   thread, so you can tell a hung client from a dead one.
+- `common/` is what also runs on a dedicated server. Commands that touch the world run on the server thread, pumped
+  between ticks, and from a client they go to the integrated server's thread the same way. They still answer while the
+  world is frozen.
 
 ### Real input
 

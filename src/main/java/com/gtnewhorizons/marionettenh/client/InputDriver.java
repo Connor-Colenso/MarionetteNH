@@ -199,27 +199,29 @@ public final class InputDriver {
 
         /**
          * Setting Mouse.x only lasts until the next poll, and packs can poll in the middle of a frame (Angelica's
-         * MainThreadPump does). Wrapping LWJGL's input implementation pins the position for every poll, whoever makes it.
+         * MainThreadPump does). Wrapping LWJGL's input implementation pins the position for every poll, whoever makes
+         * it.
          */
         private void installPollProxy() throws Exception {
             if (proxied) return;
             Object real = implementation.get(null);
             Class<?> type = implementation.getType();
-            Object proxy = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (self, method, args) -> {
-                Object result;
-                try {
-                    method.setAccessible(true);
-                    result = method.invoke(real, args);
-                } catch (InvocationTargetException e) {
-                    throw e.getCause();
-                }
-                if (pollPinned && "pollMouse".equals(method.getName()) && !Mouse.isGrabbed()) {
-                    IntBuffer coords = (IntBuffer) args[0];
-                    coords.put(0, pollX);
-                    coords.put(1, pollY);
-                }
-                return result;
-            });
+            Object proxy = Proxy
+                .newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (self, method, args) -> {
+                    Object result;
+                    try {
+                        method.setAccessible(true);
+                        result = method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                    if (pollPinned && "pollMouse".equals(method.getName()) && !Mouse.isGrabbed()) {
+                        IntBuffer coords = (IntBuffer) args[0];
+                        coords.put(0, pollX);
+                        coords.put(1, pollY);
+                    }
+                    return result;
+                });
             implementation.set(null, proxy);
             proxied = true;
         }
@@ -324,7 +326,9 @@ public final class InputDriver {
 
         @Override
         public void key(int key, char character, boolean down) throws Exception {
-            addKey.invoke(null, keyEvent.newInstance(key, key, (int) character, down ? press : release, System.nanoTime()));
+            addKey.invoke(
+                null,
+                keyEvent.newInstance(key, key, (int) character, down ? press : release, System.nanoTime()));
         }
 
         @Override

@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -70,6 +71,9 @@ def main():
     hello = must("hello")
     print(json.dumps(hello))
     check(bool(hello), "hello answers")
+    if not hello:
+        # Nothing to test, and waiting out the load timeout on a game that isn't there helps nobody.
+        return finish()
 
     must("wait-for", "--ready", "--timeout", args.load_timeout, timeout=args.load_timeout + 30)
     state = must("state")
@@ -84,6 +88,9 @@ def main():
     must("wait-for", "--world", "true", "--timeout", 600, timeout=630)
     must("wait-for", "--screen", "none", "--timeout", 120, timeout=150)
     must("wait-for", "--ticks", 40, "--timeout", 60)
+    # The pack's superflat spawns slimes that kill an idle survival player in the middle of a run.
+    must("command", "--text", "difficulty 0")
+    must("command", "--text", "gamerule doMobSpawning false")
     state = must("state")
     check(state.get("world") is not None, "in a world")
     print(json.dumps(state))
@@ -204,8 +211,10 @@ def main():
     check(True, "escape closed the inventory")
 
     verify_world_interaction()
+    verify_world_tools()
     if args.gt:
         verify_gregtech_machine()
+        verify_multiblock()
 
     bad = mar("click-slot", "--slot", 9999)
     check(not bad.get("ok") and bad["error"]["code"] in ("no_container", "bad_slot"), "bad slot is a clean error")
@@ -217,6 +226,95 @@ def main():
     if args.quit:
         must("quit")
     return finish()
+
+
+def verify_world_tools():
+    """Commands that read the server side, tested from a client."""
+    # Back on flat, undug ground, because the earlier checks dig.
+    must("chat", "--text", "/tp @p ~5 4 ~")
+    must("wait-for", "--ticks", 20, "--timeout", 30)
+    hello = must("hello")
+    check(hello.get("side") == "client" and hello.get("pid", 0) > 0, "hello reports side and pid")
+
+    done = must("command", "--text", "/time set 6000")
+    check(done.get("result") == 1 and any("6000" in line for line in done.get("output", [])), "command returns its output")
+    missing = must("command", "--text", "/thisisnotacommand")
+    check(missing.get("result") == 0, "command reports an unknown command")
+    said = must("chat", "--text", "/time set 6001")
+    check(any("6001" in line for line in said.get("replies", [])), "chat returns the replies")
+
+    state = must("state")
+    x, y, z = int(state["player"]["x"] // 1), int(state["player"]["y"] - 1.62), int(state["player"]["z"] // 1)
+    must("command", "--text", f"/setblock {x + 3} {y} {z} minecraft:furnace")
+    must("wait-for", "--ticks", 5, "--timeout", 10)
+    block = must("block", "--x", x + 3, "--y", y, "--z", z)
+    check(block.get("block") == "minecraft:furnace" and "tile" in block, "block reads a tile entity from the server")
+    check(block.get("client", {}).get("block") == "minecraft:furnace", "block also reads the client side")
+    check("sync" in block and "differing" in block["sync"], f"block compares the two sides ({block.get('sync')})")
+    must("look", "--x", x + 3.5, "--y", y + 0.5, "--z", z + 0.5)
+    aimed = must("block")
+    check(aimed.get("x") == x + 3, "block defaults to the crosshair")
+
+    scan = must("scan", "--radius", 6)
+    check(scan.get("counts", {}).get("minecraft:furnace@0", 0) >= 1 or scan.get("tileCount", 0) >= 1, "scan finds the furnace")
+    missing_tile = mar("peek", "--x", x + 3, "--y", y + 10, "--z", z)
+    check(not missing_tile.get("ok"), "peek on nothing is a clean error")
+    furnace = must("peek", "--x", x + 3, "--y", y, "--z", z, "--depth", 1)
+    check(furnace.get("value", {}).get("class", "").endswith("TileEntityFurnace"), "peek reads a live tile entity")
+    client_player = must("peek", "--root", "player", "--side", "client", "--depth", 0)
+    check(client_player.get("class", "").endswith("EntityClientPlayerMP"), "peek reads the client side")
+    statics = must("peek", "--root", "class", "--class", "cpw.mods.fml.common.Loader", "--path", "MC_VERSION")
+    check(statics.get("value") == "1.7.10", "peek reads static fields")
+
+    must("tick-freeze")
+    frozen = must("block", "--x", x + 3, "--y", y, "--z", z, "--nbt", "false")
+    check(frozen.get("block") == "minecraft:furnace", "server commands still answer while frozen")
+    must("tick-unfreeze")
+
+    result = {}
+    waiter = threading.Thread(target=lambda: result.update(mar("wait-for", "--log", "marionette-log-check", "--timeout", 15)))
+    waiter.start()
+    time.sleep(1)
+    must("command", "--text", "/say marionette-log-check")
+    waiter.join()
+    check(result.get("ok") and "marionette-log-check" in result["result"].get("line", ""), "wait-for sees a new log line")
+
+    mods = must("mods", "--filter", "marionettenh")
+    check(mods.get("count") == 1 and mods["mods"][0]["version"], "mods lists this mod")
+    info = must("class-info", "--name", "com.gtnewhorizons.marionettenh.MarionetteNH", "--member", "preInit")
+    check(info.get("jar") and any("preInit" in m for m in info.get("methods", [])), "class-info reads a loaded class")
+    found = must("items", "--search", "^Stick$")
+    check(found.get("matched", 0) >= 1 and found["items"][0]["id"] == "minecraft:stick", "items finds an item by name")
+    recipes = must("recipes", "--source", "vanilla", "--output", "minecraft:stick", "--limit", 3)
+    check(recipes.get("matched", 0) >= 1 and recipes.get("recipes"), "recipes finds a vanilla recipe")
+
+    perf = must("perf", "--seconds", 2)
+    check(perf.get("frames", {}).get("count", 0) > 0 and perf.get("gc") is not None, "perf measures frames")
+    profile = must("profile", "--seconds", 3, "--top", 5, "--timeout", 60)
+    check(profile.get("samples", 0) > 0 and profile.get("self") and os.path.isfile(profile.get("path", "")), f"profile records with JFR ({profile.get('samples')} samples)")
+    clean = must("screenshot", "--name", "verify-clean", "--clean")
+    check(clean.get("bytes", 0) > 0, "screenshot --clean saves a file")
+    check(must("state").get("hudHidden") is False, "screenshot --clean puts the HUD back")
+
+
+def verify_multiblock():
+    """Builds a real Electric Blast Furnace with no player interaction and checks it forms."""
+    state = must("state")
+    x = int(state["player"]["x"] // 1) + 12
+    y = int(state["player"]["y"] - 1.62)
+    z = int(state["player"]["z"] // 1) + 12
+    placed = must("gt-place", "--id", 1000, "--x", x, "--y", y, "--z", z, "--facing", 2)
+    check(placed.get("placed") is True, "gt-place puts down a controller")
+    built = must("gt-build", "--x", x, "--y", y, "--z", z)
+    check(built.get("formed") is False and len(built.get("structureErrors", [])) > 0, f"gt-build reports what's missing ({built.get('structureErrors')})")
+    for machine, dx, dy, dz in ((41, -1, 0, 1), (71, 1, 0, 1), (81, 0, 0, 2), (90, -1, 0, 2), (91, 0, 3, 1)):
+        must("gt-place", "--id", machine, "--x", x + dx, "--y", y + dy, "--z", z + dz, "--facing", 4)
+    machine = must("gt-machine", "--x", x, "--y", y, "--z", z, "--check")
+    check(machine.get("formed") is True, f"the furnace forms ({machine.get('structureErrors')})")
+    check(len(machine.get("hatches", {}).get("EnergyHatches", [])) == 1, "gt-machine lists the hatches")
+    check(len(machine.get("scanner", [])) > 0, "gt-machine returns the scanner text")
+    bad = mar("gt-machine", "--x", x + 30, "--y", y, "--z", z)
+    check(not bad.get("ok") and bad["error"]["code"] == "not_gt", "gt-machine on nothing is a clean error")
 
 
 def verify_world_interaction():
@@ -304,6 +402,23 @@ def verify_gregtech_machine():
     print("gt tooltips found", found, seen_text[:12])
     check(found > 0, "tooltip reads text inside the GT GUI")
     check(stale == 0, f"every GT hover landed before reading text ({stale} did not)")
+    toggles = [w for w in must("ui").get("widgets", []) if w.get("type") == "ToggleButton"]
+    check(len(toggles) >= 2, f"ui lists ModularUI widgets ({len(toggles)} toggle buttons)")
+    power = None
+    for toggle in toggles:
+        tip = must("tooltip", "--x", toggle["x"] + toggle["w"] // 2, "--y", toggle["y"] + toggle["h"] // 2, "--frames", 3)
+        if tip.get("plain") and tip["plain"][0] == "Power Switch":
+            power = toggle
+    check(power is not None, "the power switch is found by its tooltip")
+    if power:
+        before_power = must("gt-machine", "--x", east, "--y", feet, "--z", south).get("allowedToWork")
+        cx, cy = power["x"] + power["w"] // 2, power["y"] + power["h"] // 2
+        must("click-at", "--x", cx, "--y", cy, "--settle-ticks", 6)
+        must("wait-for", "--ticks", 8, "--timeout", 10)
+        after_power = must("gt-machine", "--x", east, "--y", feet, "--z", south).get("allowedToWork")
+        check(before_power is True and after_power is False, "clicking the ModularUI power button turned the machine off")
+        must("click-at", "--x", cx, "--y", cy, "--settle-ticks", 6)
+        must("wait-for", "--ticks", 8, "--timeout", 10)
     must("key", "--key", "ESCAPE")
     must("wait-for", "--screen", "none", "--timeout", 10)
 

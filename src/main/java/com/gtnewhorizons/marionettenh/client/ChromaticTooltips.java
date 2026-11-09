@@ -40,10 +40,14 @@ final class ChromaticTooltips {
 
     /** The text of the tooltip it last prepared to draw, if that was for this stack. Null when it hasn't yet. */
     static List<String> current(ItemStack expected) throws ReflectiveOperationException {
-        Object cache = Reflect.field(HANDLER, "tooltipCache").get(null);
-        Object context = Reflect.field(cache.getClass(), "context").get(cache);
+        Object cache = Reflect.field(HANDLER, "tooltipCache")
+            .get(null);
+        Object context = Reflect.field(cache.getClass(), "context")
+            .get(cache);
         if (context == null) return null;
-        ItemStack item = (ItemStack) context.getClass().getMethod("getItem").invoke(context);
+        ItemStack item = (ItemStack) context.getClass()
+            .getMethod("getItem")
+            .invoke(context);
         if (!ItemStack.areItemStacksEqual(item, expected)) return null;
         return flatten(context);
     }
@@ -53,9 +57,12 @@ final class ChromaticTooltips {
      * Null when it has drawn nothing since then.
      */
     static List<String> drawnSince(long sinceMs) throws ReflectiveOperationException {
-        Object cache = Reflect.field(HANDLER, "tooltipCache").get(null);
-        if (Reflect.field(cache.getClass(), "lastFrameTime").getLong(cache) < sinceMs) return null;
-        Object context = Reflect.field(cache.getClass(), "context").get(cache);
+        Object cache = Reflect.field(HANDLER, "tooltipCache")
+            .get(null);
+        if (Reflect.field(cache.getClass(), "lastFrameTime")
+            .getLong(cache) < sinceMs) return null;
+        Object context = Reflect.field(cache.getClass(), "context")
+            .get(cache);
         return context == null ? null : flatten(context);
     }
 
@@ -66,8 +73,10 @@ final class ChromaticTooltips {
         Class<?> linesClass = Class.forName("com.slprime.chromatictooltips.api.TooltipLines", true, loader);
         Class<?> requestClass = Class.forName("com.slprime.chromatictooltips.api.TooltipRequest", true, loader);
         Class<?> contextClass = Class.forName("com.slprime.chromatictooltips.api.TooltipContext", true, loader);
-        Object target = targetClass.getMethod("ofItem", ItemStack.class).invoke(null, stack);
-        Object lines = linesClass.getConstructor(List.class).newInstance(Collections.emptyList());
+        Object target = targetClass.getMethod("ofItem", ItemStack.class)
+            .invoke(null, stack);
+        Object lines = linesClass.getConstructor(List.class)
+            .newInstance(Collections.emptyList());
         Object request = null;
         for (Constructor<?> constructor : requestClass.getConstructors()) {
             Class<?>[] types = constructor.getParameterTypes();
@@ -77,14 +86,21 @@ final class ChromaticTooltips {
             }
         }
         if (request == null) throw new NoSuchMethodException("TooltipRequest(?, TooltipTarget, TooltipLines, ?)");
-        Object context = HANDLER.getMethod("createTooltipContext", requestClass, contextClass).invoke(null, request, null);
+        Object context = HANDLER.getMethod("createTooltipContext", requestClass, contextClass)
+            .invoke(null, request, null);
         return context == null ? new ArrayList<String>() : flatten(context);
     }
 
     private static List<String> flatten(Object context) throws ReflectiveOperationException {
         List<String> out = new ArrayList<>();
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        walk(context.getClass().getMethod("getSections").invoke(context), out, seen, 0);
+        walk(
+            context.getClass()
+                .getMethod("getSections")
+                .invoke(context),
+            out,
+            seen,
+            0);
         return out;
     }
 
@@ -101,7 +117,9 @@ final class ChromaticTooltips {
             }
             return;
         }
-        if (!seen.add(node) || !node.getClass().getName().startsWith("com.slprime.")) return;
+        if (!seen.add(node) || !node.getClass()
+            .getName()
+            .startsWith("com.slprime.")) return;
         for (String accessor : new String[] { "getLines", "getComponents" }) {
             Method method = publicMethod(node, accessor);
             if (method != null) {
@@ -128,7 +146,8 @@ final class ChromaticTooltips {
 
     private static Method publicMethod(Object node, String name) {
         try {
-            Method method = node.getClass().getMethod(name);
+            Method method = node.getClass()
+                .getMethod(name);
             method.setAccessible(true);
             return method;
         } catch (NoSuchMethodException e) {

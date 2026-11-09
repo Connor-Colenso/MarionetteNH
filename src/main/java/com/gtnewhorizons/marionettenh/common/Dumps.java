@@ -1,4 +1,4 @@
-package com.gtnewhorizons.marionettenh.client;
+package com.gtnewhorizons.marionettenh.common;
 
 import java.io.File;
 import java.io.IOException;
@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.FurnaceRecipes;
@@ -31,6 +30,7 @@ import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.ShapedOreRecipe;
 import net.minecraftforge.oredict.ShapelessOreRecipe;
 
+import com.gtnewhorizons.marionettenh.client.NeiRecipeDump;
 import com.gtnewhorizons.marionettenh.command.ConfigDump;
 import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.server.CommandException;
@@ -43,15 +43,24 @@ import cpw.mods.fml.common.registry.GameData;
  * compared with scripts/dump_diff.py. GregTech goes through reflection and NEI through its own class, so both stay
  * optional at runtime.
  */
-final class Dumps {
+public final class Dumps {
 
     private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,120}");
 
-    private final Minecraft mc = Minecraft.getMinecraft();
+    private final File gameDir;
+    private final boolean client;
 
-    static String stackKey(ItemStack stack) {
+    Dumps(File gameDir, boolean client) {
+        this.gameDir = gameDir;
+        this.client = client;
+    }
+
+    public static String stackKey(ItemStack stack) {
         if (stack == null || stack.getItem() == null) return "";
-        StringBuilder key = new StringBuilder(String.valueOf(GameData.getItemRegistry().getNameForObject(stack.getItem())));
+        StringBuilder key = new StringBuilder(
+            String.valueOf(
+                GameData.getItemRegistry()
+                    .getNameForObject(stack.getItem())));
         key.append('@')
             .append(stack.getItemDamage());
         if (stack.stackSize != 1) key.append('x')
@@ -64,7 +73,7 @@ final class Dumps {
      * NBT with compound keys sorted. NBTTagCompound.toString follows HashMap order, which differs between Java 8 and
      * Java 17+, so the plain string makes the same stack look different across launches.
      */
-    static String canonicalNbt(NBTBase tag) {
+    public static String canonicalNbt(NBTBase tag) {
         if (tag instanceof NBTTagCompound) {
             NBTTagCompound compound = (NBTTagCompound) tag;
             List<String> keys = new ArrayList<>();
@@ -100,7 +109,8 @@ final class Dumps {
     private static String fluidKey(FluidStack fluid) {
         if (fluid == null || fluid.getFluid() == null) return "";
         return fluid.getFluid()
-            .getName() + "*" + fluid.amount;
+            .getName() + "*"
+            + fluid.amount;
     }
 
     /** A recipe input can be a stack, an ore dictionary list, or nothing. */
@@ -124,19 +134,62 @@ final class Dumps {
             for (Object input : (Collection<?>) inputs) {
                 out.add(ingredient(input));
             }
-        } else if (inputs != null && inputs.getClass().isArray()) {
-            for (int i = 0; i < Array.getLength(inputs); i++) {
-                out.add(ingredient(Array.get(inputs, i)));
+        } else if (inputs != null && inputs.getClass()
+            .isArray()) {
+                for (int i = 0; i < Array.getLength(inputs); i++) {
+                    out.add(ingredient(Array.get(inputs, i)));
+                }
             }
-        }
         return out;
     }
 
     Map<String, Object> recipes(String source, String out) throws IOException {
         List<Map<String, Object>> rows = new ArrayList<>();
         List<String> problems = new ArrayList<>();
+        Map<String, Object> counts = collect(source, rows, problems);
+        Map<String, Object> result = write(rows, out, "recipes");
+        result.put("sources", counts);
+        result.put("problems", problems);
+        return result;
+    }
+
+    /** The same rows as a dump, filtered and returned directly. */
+    Map<String, Object> query(String source, Pattern output, Pattern input, Pattern map, int limit) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        collect(source, rows, problems);
+        List<Object> matches = new ArrayList<>();
+        long matched = 0;
+        for (Map<String, Object> row : rows) {
+            if (output != null && !output.matcher(side(row, "output", "outputs", "fluidOutputs"))
+                .find()) continue;
+            if (input != null && !input.matcher(side(row, "input", "inputs", "fluidInputs"))
+                .find()) continue;
+            if (map != null && !map.matcher(String.valueOf(row.get("map")))
+                .find()) continue;
+            matched++;
+            if (matches.size() < limit) matches.add(row);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("matched", matched);
+        result.put("recipes", matches);
+        result.put("problems", problems);
+        return result;
+    }
+
+    private static String side(Map<String, Object> row, String... keys) {
+        StringBuilder out = new StringBuilder();
+        for (String key : keys) {
+            Object value = row.get(key);
+            if (value != null) out.append(value)
+                .append(' ');
+        }
+        return out.toString();
+    }
+
+    private Map<String, Object> collect(String source, List<Map<String, Object>> rows, List<String> problems) {
         Map<String, Object> counts = new LinkedHashMap<>();
-        boolean all = "all".equals(source);
+        boolean all = "all".equals(source) || "fast".equals(source);
         if (all || "vanilla".equals(source)) count(counts, "vanilla", rows, () -> crafting(rows));
         if (all || "furnace".equals(source)) count(counts, "furnace", rows, () -> furnace(rows));
         if (all || "gt".equals(source)) {
@@ -146,17 +199,14 @@ final class Dumps {
                 throw new CommandException("needs_gt", "GregTech is not loaded");
             }
         }
-        if (all || "nei".equals(source)) {
-            if (Loader.isModLoaded("NotEnoughItems")) {
+        if ("all".equals(source) || "nei".equals(source)) {
+            if (client && Loader.isModLoaded("NotEnoughItems")) {
                 count(counts, "nei", rows, () -> NeiRecipeDump.dump(rows, problems));
-            } else if (!all) {
-                throw new CommandException("needs_nei", "NotEnoughItems is not loaded");
+            } else if (!"all".equals(source)) {
+                throw new CommandException("needs_nei", "NEI's handlers only exist in a client with NEI");
             }
         }
-        Map<String, Object> result = write(rows, out, "recipes");
-        result.put("sources", counts);
-        result.put("problems", problems);
-        return result;
+        return counts;
     }
 
     private static void count(Map<String, Object> counts, String name, List<?> rows, Runnable source) {
@@ -166,7 +216,8 @@ final class Dumps {
     }
 
     private void crafting(List<Map<String, Object>> rows) {
-        for (Object raw : CraftingManager.getInstance().getRecipeList()) {
+        for (Object raw : CraftingManager.getInstance()
+            .getRecipeList()) {
             IRecipe recipe = (IRecipe) raw;
             String kind;
             Object inputs;
@@ -183,7 +234,8 @@ final class Dumps {
                 kind = "shapeless-ore";
                 inputs = ((ShapelessOreRecipe) recipe).getInput();
             } else {
-                kind = recipe.getClass().getName();
+                kind = recipe.getClass()
+                    .getName();
                 inputs = null;
             }
             String output = stackKey(recipe.getRecipeOutput());
@@ -199,7 +251,8 @@ final class Dumps {
     }
 
     private void furnace(List<Map<String, Object>> rows) {
-        Map<?, ?> smelting = FurnaceRecipes.smelting().getSmeltingList();
+        Map<?, ?> smelting = FurnaceRecipes.smelting()
+            .getSmeltingList();
         for (Map.Entry<?, ?> entry : smelting.entrySet()) {
             String input = stackKey((ItemStack) entry.getKey());
             String output = stackKey((ItemStack) entry.getValue());
@@ -215,8 +268,10 @@ final class Dumps {
     private void gregtech(List<Map<String, Object>> rows, List<String> problems) {
         Map<?, ?> maps;
         try {
-            Class<?> recipeMap = Class.forName("gregtech.api.recipe.RecipeMap", true, Minecraft.class.getClassLoader());
-            maps = new TreeMap<>((Map<?, ?>) recipeMap.getField("ALL_RECIPE_MAPS").get(null));
+            Class<?> recipeMap = Class.forName("gregtech.api.recipe.RecipeMap", true, Dumps.class.getClassLoader());
+            maps = new TreeMap<>(
+                (Map<?, ?>) recipeMap.getField("ALL_RECIPE_MAPS")
+                    .get(null));
         } catch (ReflectiveOperationException | LinkageError e) {
             problems.add("gregtech: " + e);
             return;
@@ -224,8 +279,10 @@ final class Dumps {
         for (Map.Entry<?, ?> entry : maps.entrySet()) {
             String mapName = String.valueOf(entry.getKey());
             try {
-                Collection<?> recipes = (Collection<?>) entry.getValue().getClass()
-                    .getMethod("getAllRecipes").invoke(entry.getValue());
+                Collection<?> recipes = (Collection<?>) entry.getValue()
+                    .getClass()
+                    .getMethod("getAllRecipes")
+                    .invoke(entry.getValue());
                 for (Object recipe : recipes) {
                     rows.add(gregtechRow(mapName, recipe));
                 }
@@ -236,7 +293,9 @@ final class Dumps {
     }
 
     private static Object gt(Object recipe, String field) throws ReflectiveOperationException {
-        return recipe.getClass().getField(field).get(recipe);
+        return recipe.getClass()
+            .getField(field)
+            .get(recipe);
     }
 
     private static Map<String, Object> gregtechRow(String map, Object recipe) throws ReflectiveOperationException {
@@ -277,7 +336,8 @@ final class Dumps {
         String[] names = OreDictionary.getOreNames();
         Arrays.sort(names);
         for (String name : names) {
-            if (filter != null && !filter.matcher(name).find()) continue;
+            if (filter != null && !filter.matcher(name)
+                .find()) continue;
             List<String> items = new ArrayList<>();
             for (ItemStack stack : OreDictionary.getOres(name)) {
                 items.add(stackKey(stack));
@@ -292,14 +352,15 @@ final class Dumps {
     }
 
     Map<String, Object> config(Pattern filter, String out) throws IOException {
-        List<Map<String, Object>> rows = ConfigDump.dump(new File(mc.mcDataDir, "config"), filter);
+        List<Map<String, Object>> rows = ConfigDump.dump(new File(gameDir, "config"), filter);
         return write(rows, out, "config");
     }
 
     /** Sorts by key, makes duplicate keys unique, and writes one JSON object per line. */
     Map<String, Object> write(List<Map<String, Object>> rows, String out, String kind) throws IOException {
         String name = out == null ? kind + "-" + System.currentTimeMillis() + ".jsonl" : out;
-        if (!SAFE_NAME.matcher(name).matches()) throw new CommandException("bad_args", "bad file name: " + name);
+        if (!SAFE_NAME.matcher(name)
+            .matches()) throw new CommandException("bad_args", "bad file name: " + name);
         rows.sort(Comparator.comparing(row -> String.valueOf(row.get("key"))));
         Map<String, Integer> seen = new HashMap<>();
         List<String> lines = new ArrayList<>(rows.size());
@@ -309,8 +370,9 @@ final class Dumps {
             if (index > 1) row.put("key", key + "#" + index);
             lines.add(Json.write(row));
         }
-        File file = new File(new File(new File(mc.mcDataDir, "marionette"), "dumps"), name);
-        file.getParentFile().mkdirs();
+        File file = new File(new File(new File(gameDir, "marionette"), "dumps"), name);
+        file.getParentFile()
+            .mkdirs();
         Files.write(file.toPath(), lines, StandardCharsets.UTF_8);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("path", file.getAbsolutePath());

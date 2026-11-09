@@ -30,7 +30,10 @@ class JsonTest {
     @Test
     void outputIsAsciiEvenForSectionSignsAndCjk() {
         String written = Json.write("\u00a7cHot \u6e29\u5ea6");
-        assertTrue(written.chars().allMatch(c -> c < 128), written);
+        assertTrue(
+            written.chars()
+                .allMatch(c -> c < 128),
+            written);
         assertEquals("\u00a7cHot \u6e29\u5ea6", Json.parse(written));
     }
 

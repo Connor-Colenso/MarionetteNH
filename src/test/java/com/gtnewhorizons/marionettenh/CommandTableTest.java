@@ -36,19 +36,19 @@ class CommandTableTest {
     void generatedDocsAreUpToDate() throws Exception {
         String onDisk = new String(Files.readAllBytes(projectFile("docs/commands.md").toPath()), StandardCharsets.UTF_8)
             .replace("\r\n", "\n");
-        assertEquals(
-            Docs.markdown(),
-            onDisk,
-            "docs/commands.md is stale, run gradlew generateDocs");
+        assertEquals(Docs.markdown(), onDisk, "docs/commands.md is stale, run gradlew generateDocs");
     }
 
     @Test
     void everyGameCommandHasAHandlerAndNoHandlerIsOrphaned() {
         Set<String> expected = new HashSet<>();
         for (CommandSpec spec : CommandTable.ALL) {
-            if (!spec.socketThread) expected.add(spec.name);
+            if (!spec.socketThread && !spec.cliOnly) expected.add(spec.name);
         }
-        assertEquals(expected, new GameCommands(null).handlers().keySet());
+        assertEquals(
+            expected,
+            new GameCommands(null).handlers()
+                .keySet());
     }
 
     @Test
@@ -99,8 +99,12 @@ class CommandTableTest {
 
     @Test
     void schemaComesFromTheTable() {
-        Map<String, Object> schema = CommandTable.get("click-slot").inputSchema();
+        Map<String, Object> schema = CommandTable.get("click-slot")
+            .inputSchema();
         assertNotNull(((Map<?, ?>) schema.get("properties")).get("slot"));
-        assertTrue(schema.get("required").toString().contains("slot"));
+        assertTrue(
+            schema.get("required")
+                .toString()
+                .contains("slot"));
     }
 }

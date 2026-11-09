@@ -107,7 +107,10 @@ public final class Dispatcher {
         if (job.future.isDone()) return;
         Handler handler = handlers.get(job.spec.name);
         if (handler == null) {
-            job.future.completeExceptionally(new CommandException("unknown_command", "no handler for " + job.spec.name));
+            job.future.completeExceptionally(
+                new CommandException(
+                    "not_on_this_side",
+                    job.spec.name + " needs a client, this is a dedicated server"));
             return;
         }
         try {

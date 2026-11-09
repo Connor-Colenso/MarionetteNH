@@ -26,7 +26,6 @@ import com.gtnewhorizons.marionettenh.command.LogReader;
 public final class Main {
 
     private static final long DEFAULT_TIMEOUT_MS = 30_000;
-    private static final long ATTACH_POLL_MS = 50;
 
     private final PrintStream out;
     private String dir;
@@ -66,7 +65,7 @@ public final class Main {
             case "session":
                 return session();
             case "mcp":
-                return new McpServer(Connection.findGameDir(dir), timeoutMs).run();
+                return new McpServer(dir, timeoutMs).run();
             default:
                 return runOne(command, args);
         }
@@ -120,28 +119,6 @@ public final class Main {
         return raw;
     }
 
-    /** Keeps trying until the game answers, since it may not have opened its socket yet or may have left a stale file. */
-    private int waitForGame(CommandSpec spec, Map<String, Object> args, File gameDir)
-        throws IOException, InterruptedException {
-        long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
-        long deadline = System.currentTimeMillis() + limitMs;
-        while (true) {
-            String why;
-            ControlFile control = readControl(gameDir);
-            if (control == null) {
-                why = "no control file in " + gameDir;
-            } else {
-                try (Connection connection = new Connection(control)) {
-                    return print(connection.call(spec.name, args, Math.max(timeoutMs, limitMs)));
-                } catch (ConnectException e) {
-                    why = "the game is not listening on port " + control.port;
-                }
-            }
-            if (System.currentTimeMillis() > deadline) return printFailure("not_running", why);
-            Thread.sleep(ATTACH_POLL_MS);
-        }
-    }
-
     private int runOne(String command, List<String> tokens) throws IOException, InterruptedException {
         CommandSpec spec = CommandTable.get(command);
         if (spec == null) return usage("unknown command " + command);
@@ -151,8 +128,12 @@ public final class Main {
         } catch (ArgException e) {
             return printFailure("bad_args", e.getMessage());
         }
+        if (spec.cliOnly) return print(Launcher.run(spec, args, dir));
         File gameDir = Connection.findGameDir(dir);
-        if (Boolean.TRUE.equals(args.get("ready"))) return waitForGame(spec, args, gameDir);
+        if (Boolean.TRUE.equals(args.get("ready"))) {
+            long limit = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+            return print(Launcher.waitReady(gameDir, System.currentTimeMillis() + limit, null));
+        }
         ControlFile control = readControl(gameDir);
         if (control == null) return offlineOrFail(spec, args, gameDir, "no control file in " + gameDir);
         try (Connection connection = new Connection(control)) {

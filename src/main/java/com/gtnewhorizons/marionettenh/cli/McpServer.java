@@ -26,13 +26,15 @@ final class McpServer {
 
     private static final String PROTOCOL = "2025-06-18";
 
+    private final String explicitDir;
     private final File gameDir;
     private final long timeoutMs;
     private final PrintStream stdout;
     private Connection connection;
 
-    McpServer(File gameDir, long timeoutMs) throws IOException {
-        this.gameDir = gameDir;
+    McpServer(String explicitDir, long timeoutMs) throws IOException {
+        this.explicitDir = explicitDir;
+        this.gameDir = Connection.findGameDir(explicitDir);
         this.timeoutMs = timeoutMs;
         this.stdout = new PrintStream(System.out, true, "UTF-8");
     }
@@ -128,7 +130,7 @@ final class McpServer {
             return toolResult(e.getMessage(), true);
         }
         try {
-            Map<String, Object> reply = call(spec, args);
+            Map<String, Object> reply = spec.cliOnly ? cliOnly(spec, args) : call(spec, args);
             boolean ok = Boolean.TRUE.equals(reply.get("ok"));
             Map<String, Object> out = toolResult(Json.write(ok ? reply.get("result") : reply.get("error")), !ok);
             if (ok && "screenshot".equals(spec.name)) attachImage(out, (Map<String, Object>) reply.get("result"));
@@ -148,6 +150,17 @@ final class McpServer {
         }
     }
 
+    private Map<String, Object> cliOnly(CommandSpec spec, Map<String, Object> args) throws IOException {
+        dropConnection();
+        try {
+            return Launcher.run(spec, args, explicitDir);
+        } catch (InterruptedException e) {
+            Thread.currentThread()
+                .interrupt();
+            throw new IOException("interrupted");
+        }
+    }
+
     /** Hands the PNG back inline so an MCP client can look at it without reading the game folder. */
     @SuppressWarnings("unchecked")
     private static void attachImage(Map<String, Object> toolResult, Map<String, Object> result) {
@@ -155,7 +168,10 @@ final class McpServer {
             byte[] png = Files.readAllBytes(new File((String) result.get("path")).toPath());
             Map<String, Object> image = new LinkedHashMap<>();
             image.put("type", "image");
-            image.put("data", Base64.getEncoder().encodeToString(png));
+            image.put(
+                "data",
+                Base64.getEncoder()
+                    .encodeToString(png));
             image.put("mimeType", "image/png");
             List<Object> content = new ArrayList<>((List<Object>) toolResult.get("content"));
             content.add(image);
@@ -167,6 +183,7 @@ final class McpServer {
 
     /** Reconnects on demand, so the server can be started before the game and survive a relaunch. */
     private Map<String, Object> call(CommandSpec spec, Map<String, Object> args) throws IOException {
+        if (Boolean.TRUE.equals(args.get("ready"))) return waitReady(args);
         for (int attempt = 0;; attempt++) {
             if (connection == null) {
                 File file = ControlFile.location(gameDir);
@@ -181,6 +198,18 @@ final class McpServer {
                 dropConnection();
                 if (attempt > 0) throw e;
             }
+        }
+    }
+
+    private Map<String, Object> waitReady(Map<String, Object> args) throws IOException {
+        dropConnection();
+        try {
+            long limit = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+            return Launcher.waitReady(gameDir, System.currentTimeMillis() + limit, null);
+        } catch (InterruptedException e) {
+            Thread.currentThread()
+                .interrupt();
+            throw new IOException("interrupted");
         }
     }
 

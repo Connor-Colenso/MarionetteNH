@@ -24,6 +24,10 @@ public final class CommandSpec {
     public final boolean socketThread;
     /** The CLI can answer this by reading the game folder when the game is gone or hung. */
     public final boolean offline;
+    /** Answered by the CLI alone, for when the game isn't up yet or is about to go away. */
+    public final boolean cliOnly;
+    /** Also works on a dedicated server, not just in a client. */
+    public final boolean onDedicated;
     public final String example;
 
     private CommandSpec(Builder b) {
@@ -36,6 +40,8 @@ public final class CommandSpec {
         oneOfRequired = b.oneOfRequired;
         socketThread = b.socketThread;
         offline = b.offline;
+        cliOnly = b.cliOnly;
+        onDedicated = b.onDedicated;
         example = b.example;
     }
 
@@ -122,6 +128,8 @@ public final class CommandSpec {
         private boolean oneOfRequired;
         private boolean socketThread;
         private boolean offline;
+        private boolean cliOnly;
+        private boolean onDedicated;
 
         private Builder(String name, String group, String summary) {
             this.name = name;
@@ -162,6 +170,16 @@ public final class CommandSpec {
 
         public Builder offline() {
             offline = true;
+            return this;
+        }
+
+        public Builder cliOnly() {
+            cliOnly = true;
+            return this;
+        }
+
+        public Builder onDedicated() {
+            onDedicated = true;
             return this;
         }
 

@@ -7,6 +7,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.EnumChatFormatting;
@@ -19,6 +20,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.gtnewhorizons.marionettenh.Tags;
+import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.common.ServerCommands;
+import com.gtnewhorizons.marionettenh.common.ServerRuntime;
 import com.gtnewhorizons.marionettenh.server.ControlServer;
 import com.gtnewhorizons.marionettenh.server.Dispatcher;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
@@ -37,9 +41,10 @@ public final class ClientRuntime {
 
     private final Minecraft mc = Minecraft.getMinecraft();
     final EventLog events = new EventLog();
-    final TickControl ticks = new TickControl();
+    final TickControl ticks = new TickControl(this::pumpServerSide);
     final InputDriver input = new InputDriver();
     private final Dispatcher dispatcher;
+    private final Dispatcher serverSide = new Dispatcher(new ServerCommands().handlers());
     private final ControlServer server;
     private final Deque<Runnable> nextTick = new ArrayDeque<>();
     private volatile Thread clientThread;
@@ -73,6 +78,24 @@ public final class ClientRuntime {
         return clientTicks;
     }
 
+    /** Runs a command on the integrated server's thread. */
+    CompletableFuture<Object> onServerThread(String command, Map<String, Object> args) {
+        return serverSide.submit(CommandTable.get(command), args);
+    }
+
+    private void pumpServerSide() {
+        try {
+            serverSide.pump(Phase.CLIENT_END);
+        } catch (Throwable t) {
+            LOG.error("Marionette server pump failed", t);
+        }
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) pumpServerSide();
+    }
+
     long fps() {
         return fps;
     }
@@ -89,6 +112,8 @@ public final class ClientRuntime {
     private Map<String, Object> hello() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("mod", Tags.VERSION);
+        out.put("side", "client");
+        out.put("pid", ServerRuntime.pid());
         out.put("minecraft", "1.7.10");
         out.put("java", System.getProperty("java.version"));
         out.put("fileEncoding", System.getProperty("file.encoding"));
@@ -169,7 +194,13 @@ public final class ClientRuntime {
 
     @SubscribeEvent
     public void onGuiOpen(GuiOpenEvent event) {
-        event("gui_open", data("screen", event.gui == null ? null : event.gui.getClass().getName()));
+        event(
+            "gui_open",
+            data(
+                "screen",
+                event.gui == null ? null
+                    : event.gui.getClass()
+                        .getName()));
     }
 
     @SubscribeEvent

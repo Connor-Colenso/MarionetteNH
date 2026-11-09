@@ -76,7 +76,8 @@ public final class Docs {
     public static String markdown() {
         StringBuilder out = new StringBuilder();
         out.append("# marionette commands\n\n");
-        out.append("Generated from `CommandTable`. Do not edit by hand. Run `gradlew generateDocs` after changing it.\n");
+        out.append(
+            "Generated from `CommandTable`. Do not edit by hand. Run `gradlew generateDocs` after changing it.\n");
         for (String group : CommandTable.groups()) {
             out.append("\n## ")
                 .append(group)
@@ -97,7 +98,10 @@ public final class Docs {
             .append(spec.toolName())
             .append("`\n");
         if (spec.socketThread) out.append("\nAnswered on the socket thread, it never touches game state.\n");
-        if (spec.offline) out.append("\nThe CLI can answer this from the game folder when the game is not reachable.\n");
+        if (spec.offline)
+            out.append("\nThe CLI can answer this from the game folder when the game is not reachable.\n");
+        if (spec.cliOnly) out.append("\nAnswered by the CLI itself, no running game needed.\n");
+        if (spec.onDedicated) out.append("\nAlso works on a dedicated server.\n");
         if (!spec.args.isEmpty()) {
             out.append("\n| Argument | Type | Required | Default | Description |\n");
             out.append("| --- | --- | --- | --- | --- |\n");
