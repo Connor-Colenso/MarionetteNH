@@ -34,9 +34,12 @@ Answered by the CLI itself, no running game needed.
 | `--command` | string | no |  | Run this shell command instead of Gradle. Needs --dir. |
 | `--project` | string | no |  | Folder with gradlew in it. Default is the current folder. |
 | `--world` | string | no |  | Also load or create this world and wait until you are in it. |
+| `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
 | `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
 | `--timeout` | number | no | `600` | Give up after this many seconds. The game is left running. |
+
+Give at most one of `world`, `server`.
 
 Returns: ready, seconds, gameDir, log and the hello reply. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.
 
@@ -46,7 +49,7 @@ marionette launch --task runFullPackClient --world mytest --restart
 
 ### `stop`
 
-Quit the game and wait until it has gone. Kills it if it won't quit.
+Quit the game and wait until it has gone. Kills it if it won't quit or answer.
 
 MCP tool: `stop`
 
@@ -88,6 +91,27 @@ Returns: Screen, world, player, what the crosshair is on, tick counters, fps and
 marionette state
 ```
 
+### `threads`
+
+Show what the game's threads are doing. Still answers when the game is hung.
+
+MCP tool: `threads`
+
+Answered on the socket thread, it never touches game state.
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--filter` | string | no |  | Only threads whose name matches this regex. |
+| `--frames` | integer | no | `20` | Most stack frames per thread. |
+
+Returns: count, and threads with name, state and stack, sorted by name.
+
+```bash
+marionette threads --filter "Server thread"
+```
+
 ### `inventory`
 
 The player's inventory, without needing a screen open.
@@ -102,7 +126,7 @@ marionette inventory
 
 ### `ui`
 
-Widgets of the open screen: buttons, text fields, container slots.
+Widgets of the open screen: buttons, text fields, container slots, lists.
 
 MCP tool: `ui`
 
@@ -110,7 +134,7 @@ MCP tool: `ui`
 | --- | --- | --- | --- | --- |
 | `--empty-slots` | boolean | no | `false` | Include empty container slots. |
 
-Returns: Screen class and size. Buttons and fields with GUI coordinates, slots with their contents, ModularUI widgets as well.
+Returns: Screen class and size. Buttons and fields with GUI coordinates, slots with their contents, ModularUI widgets as well. Scrolling lists (GuiSlot, like languages, worlds and servers) with size, selection, scroll and where each visible row is.
 
 ```bash
 marionette ui
@@ -247,7 +271,7 @@ marionette click-slot --slot 36 --button right
 
 ### `click-at`
 
-Click a GUI point with a real mouse event. For buttons and NEI panels.
+Click a GUI point with a real mouse event. For buttons, NEI panels and lists. The button stays down for a tick, as a real one does.
 
 MCP tool: `click_at`
 
@@ -257,12 +281,51 @@ MCP tool: `click_at`
 | `--y` | integer | yes |  | GUI y, as listed by ui. |
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
+| `--double` | boolean | no | `false` | Double click, which joins a server or opens a world in a list. |
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
 
 Returns: The screen before and after.
 
 ```bash
 marionette click-at --x 200 --y 120
+```
+
+### `click-list`
+
+Click a row of a scrolling list (GuiSlot) by index with a real mouse click, scrolling it into view first.
+
+MCP tool: `click_list`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--index` | integer | yes |  | Row, as listed by ui under lists. |
+| `--list` | integer | no | `0` | Which list when the screen has more than one. |
+| `--double` | boolean | no | `false` | Double click, which joins a server or opens a world. |
+| `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
+
+Returns: The row, where it clicked, the selected row before and after, and the screen before and after.
+
+```bash
+marionette click-list --index 3
+```
+
+### `scroll`
+
+Turn the mouse wheel with real events. Scrolls lists, NEI and chat, or the hotbar with no screen open.
+
+MCP tool: `scroll`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--amount` | integer | yes |  | Notches, positive scrolls up (away from you), negative down. |
+| `--x` | integer | no |  | GUI x to scroll at, with y. Default is where the mouse is. |
+| `--y` | integer | no |  | GUI y to scroll at, with x. |
+| `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
+
+Returns: The screen, the hotbar slot before and after with no screen, and each list's scroll before and after.
+
+```bash
+marionette scroll --amount -3 --x 200 --y 100
 ```
 
 ### `key`
@@ -296,6 +359,25 @@ Returns: typed count.
 
 ```bash
 marionette type --text iron
+```
+
+### `chat-click`
+
+Click a piece of chat text with a real mouse event, the way a player would.
+
+MCP tool: `chat_click`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--text` | string | yes |  | Regex on the clickable chat text. |
+| `--nth` | integer | no | `0` | Which match to click, 0 is the newest. |
+| `--button` | left \| right \| middle | no | `left` | Mouse button. |
+| `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
+
+Returns: The text, its click action and value if vanilla can see one, where it clicked, and the screen before and after. Leaves chat open, as a real click does.
+
+```bash
+marionette chat-click --text "-605"
 ```
 
 ### `look`
@@ -387,6 +469,40 @@ Returns: {starting:true}. Follow with wait-for --world true.
 marionette world --name mytest
 ```
 
+### `connect`
+
+Join a multiplayer server from the menus, the same way Direct Connect does, and wait until in the world.
+
+MCP tool: `connect`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--address` | string | yes |  | host or host:port. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: connected, address, seconds and the screen. Fails with code disconnected and the server's reason when it won't let you in.
+
+```bash
+marionette connect --address localhost:25565
+```
+
+### `language`
+
+Switch the game's language and reload resources, the same as picking it in the language screen.
+
+MCP tool: `language`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--code` | string | no |  | Language code such as ru_RU or zh_CN. Leave out to list them. |
+| `--timeout` | number | no | `600` | Give up after this many seconds, a full pack reload is slow. |
+
+Returns: current, previous, unicode, bidirectional and seconds the reload took. Without code: current and every available language.
+
+```bash
+marionette language --code ru_RU
+```
+
 ## Time
 
 ### `tick-freeze`
@@ -440,10 +556,30 @@ Also works on a dedicated server.
 | --- | --- | --- | --- | --- |
 | `--text` | string | yes |  | Command, with or without the leading slash. |
 
-Returns: result (0 means it failed or doesn't exist) and output, the lines it printed.
+Returns: result (0 means it failed or doesn't exist) and output, the lines it printed. A warning when op or deop would pick the wrong UUID on an offline server.
 
 ```bash
 marionette command --text "/setblock 10 4 10 minecraft:stone"
+```
+
+### `op`
+
+Op or deop a player with the UUID they really join with, which on an offline server is not the one vanilla op looks up.
+
+MCP tool: `op`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--player` | string | yes |  | Player name. |
+| `--remove` | boolean | no | `false` | Deop instead. |
+| `--timeout` | number | no | `0` | Wait this many seconds for the player to join first. 0 does it now. |
+
+Returns: player, uuid, online, onlineMode, op, and removed, older entries for that name with another UUID.
+
+```bash
+marionette op --player Developer --timeout 120
 ```
 
 ### `block`

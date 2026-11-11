@@ -1,20 +1,27 @@
 package com.gtnewhorizons.marionettenh.common;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import net.minecraft.block.Block;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.management.ServerConfigurationManager;
+import net.minecraft.server.management.UserListOps;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.IChatComponent;
@@ -24,7 +31,9 @@ import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.FakePlayerFactory;
 
 import com.gtnewhorizons.marionettenh.server.CommandException;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
+import com.mojang.authlib.GameProfile;
 
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.registry.GameData;
@@ -38,6 +47,7 @@ public final class ServerCommands {
     public Map<String, Handler> handlers() {
         Map<String, Handler> h = new LinkedHashMap<>();
         h.put("command", this::command);
+        h.put("op", this::op);
         h.put("block", this::block);
         h.put("scan", this::scan);
         h.put("peek", this::peek);
@@ -117,12 +127,99 @@ public final class ServerCommands {
     }
 
     private Object command(Map<String, Object> args) {
+        String text = (String) args.get("text");
+        String warning = opWarning(text);
         Capture capture = new Capture(server().worldServers[0]);
         int result = server().getCommandManager()
-            .executeCommand(capture, (String) args.get("text"));
+            .executeCommand(capture, text);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("result", (long) result);
         out.put("output", capture.lines);
+        if (warning != null) out.put("warning", warning);
+        return out;
+    }
+
+    private static final Pattern OP_COMMAND = Pattern.compile("^/?(op|deop)\\s+(\\S+)\\s*$", Pattern.CASE_INSENSITIVE);
+
+    /** Vanilla op asks Mojang for the name's UUID, an offline player joins with a made-up one. */
+    private static String opWarning(String text) {
+        Matcher m = OP_COMMAND.matcher(text.trim());
+        if (!m.matches() || server().isServerInOnlineMode()) return null;
+        if (server().getConfigurationManager()
+            .func_152612_a(m.group(2)) != null) return null;
+        return "this server is offline and " + m.group(2)
+            + " isn't on, so vanilla "
+            + m.group(1)
+                .toLowerCase()
+            + " uses their online UUID and won't match when they join. Use marionette op --player "
+            + m.group(2)
+            + ("deop".equalsIgnoreCase(m.group(1)) ? " --remove" : "")
+            + " instead";
+    }
+
+    // ---- op ----
+
+    private Object op(Map<String, Object> args) {
+        String name = (String) args.get("player");
+        boolean remove = Boolean.TRUE.equals(args.get("remove"));
+        long waitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        if (waitMs <= 0 || online(name) != null) return applyOp(name, remove);
+        long deadline = System.currentTimeMillis() + waitMs;
+        return (Deferred) phase -> {
+            if (online(name) != null) return applyOp(name, remove);
+            if (System.currentTimeMillis() > deadline) {
+                throw new CommandException("timeout", name + " did not join in " + waitMs / 1000 + "s");
+            }
+            return null;
+        };
+    }
+
+    private static EntityPlayerMP online(String name) {
+        return server().getConfigurationManager()
+            .func_152612_a(name);
+    }
+
+    private static Map<String, Object> applyOp(String name, boolean remove) {
+        MinecraftServer server = server();
+        ServerConfigurationManager players = server.getConfigurationManager();
+        EntityPlayerMP player = players.func_152612_a(name);
+        GameProfile profile;
+        if (player != null) {
+            profile = player.getGameProfile();
+        } else if (!server.isServerInOnlineMode()) {
+            // Same sum as NetHandlerLoginServer for a player an offline server lets in
+            profile = new GameProfile(
+                UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)),
+                name);
+        } else {
+            profile = server.func_152358_ax()
+                .func_152655_a(name);
+            if (profile == null) throw new CommandException("not_found", "no Mojang account called " + name);
+        }
+        // Clear every entry for the name first, a stale online UUID from vanilla op would stay behind otherwise
+        List<Object> removed = new ArrayList<>();
+        UserListOps ops = players.func_152603_m();
+        for (int i = 0; i < 100; i++) {
+            GameProfile old = ops.func_152700_a(profile.getName());
+            if (old == null) break;
+            players.func_152610_b(old);
+            if (!old.getId()
+                .equals(profile.getId()))
+                removed.add(
+                    old.getId()
+                        .toString());
+        }
+        if (!remove) players.func_152605_a(profile);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("player", profile.getName());
+        out.put(
+            "uuid",
+            profile.getId()
+                .toString());
+        out.put("online", player != null);
+        out.put("onlineMode", server.isServerInOnlineMode());
+        out.put("op", players.func_152596_g(profile));
+        out.put("removed", removed);
         return out;
     }
 

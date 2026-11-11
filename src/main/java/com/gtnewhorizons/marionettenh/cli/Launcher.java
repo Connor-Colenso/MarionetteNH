@@ -65,6 +65,7 @@ final class Launcher {
         builder.redirectOutput(log);
         builder.redirectInput(new File(WINDOWS ? "NUL" : "/dev/null"));
         Map<String, String> env = builder.environment();
+        env.remove(Utf8Args.ENV);
         if (command == null) {
             File jdk = jdkForGradle(env.get("JAVA_HOME"));
             if (jdk != null) env.put("JAVA_HOME", jdk.getPath());
@@ -91,14 +92,26 @@ final class Launcher {
         try (Connection connection = open(gameDir)) {
             Map<String, Object> hello = connection.call("hello", new LinkedHashMap<String, Object>(), 5_000);
             result.put("hello", hello.get("result"));
+            boolean dedicated = "server".equals(((Map<?, ?>) hello.get("result")).get("side"));
             Object world = args.get("world");
             if (world != null) {
-                if ("server".equals(((Map<?, ?>) hello.get("result")).get("side"))) {
+                if (dedicated) {
                     result.put("world", "ignored, a dedicated server already has its world");
                 } else {
                     Map<String, Object> entered = enterWorld(connection, (String) world, deadline);
                     if (!Boolean.TRUE.equals(entered.get("ok"))) return describeFailure(entered, process, log, gameDir);
                     result.put("world", world);
+                    result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
+                }
+            }
+            Object server = args.get("server");
+            if (server != null) {
+                if (dedicated) {
+                    result.put("server", "ignored, this is the server");
+                } else {
+                    Map<String, Object> joined = joinServer(connection, (String) server, deadline);
+                    if (!Boolean.TRUE.equals(joined.get("ok"))) return describeFailure(joined, process, log, gameDir);
+                    result.put("server", server);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
                 }
             }
@@ -127,6 +140,27 @@ final class Launcher {
             "wait-for",
             CommandTable.get("wait-for")
                 .validate(inWorld),
+            30_000);
+        if (!Boolean.TRUE.equals(reply.get("ok"))) return reply;
+        Map<String, Object> noScreen = new LinkedHashMap<>();
+        noScreen.put("screen", "none");
+        noScreen.put("timeout", Math.max(1L, (deadline - System.currentTimeMillis()) / 1000));
+        return connection.call(
+            "wait-for",
+            CommandTable.get("wait-for")
+                .validate(noScreen),
+            30_000);
+    }
+
+    private static Map<String, Object> joinServer(Connection connection, String address, long deadline)
+        throws IOException {
+        Map<String, Object> connectArgs = new LinkedHashMap<>();
+        connectArgs.put("address", address);
+        connectArgs.put("timeout", Math.max(1L, (deadline - System.currentTimeMillis()) / 1000));
+        Map<String, Object> reply = connection.call(
+            "connect",
+            CommandTable.get("connect")
+                .validate(connectArgs),
             30_000);
         if (!Boolean.TRUE.equals(reply.get("ok"))) return reply;
         Map<String, Object> noScreen = new LinkedHashMap<>();
@@ -303,12 +337,29 @@ final class Launcher {
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("gameDir", gameDir.getPath());
-        if (!isUp(gameDir)) {
-            result.put("stopped", Boolean.FALSE);
-            result.put("reason", "nothing is listening in that folder");
-            return success(result);
-        }
         long started = System.currentTimeMillis();
+        if (!isUp(gameDir)) {
+            // Not answering but still there, so hung. Give it the timeout in case it's only slow
+            long hungPid = recordedPid(gameDir);
+            if (!isJavaProcess(hungPid)) {
+                result.put("stopped", Boolean.FALSE);
+                result.put("reason", "nothing is listening in that folder");
+                return success(result);
+            }
+            while (!isUp(gameDir)) {
+                boolean alive = isJavaProcess(hungPid);
+                if (alive && System.currentTimeMillis() - started <= limitMs) {
+                    Thread.sleep(POLL_MS);
+                    continue;
+                }
+                if (alive) kill(hungPid);
+                result.put("stopped", Boolean.TRUE);
+                result.put("forced", alive);
+                if (alive) result.put("reason", "it stopped answering");
+                result.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+                return success(result);
+            }
+        }
         Long pid = null;
         try (Connection connection = open(gameDir)) {
             Object raw = ((Map<?, ?>) connection.call("hello", new LinkedHashMap<String, Object>(), 3_000)
@@ -342,6 +393,35 @@ final class Launcher {
         result.put("forced", forced);
         result.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
         return success(result);
+    }
+
+    private static long recordedPid(File gameDir) {
+        File file = ControlFile.location(gameDir);
+        if (!file.isFile()) return -1;
+        try {
+            return ControlFile.read(file).pid;
+        } catch (IOException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    // A stale control file's pid can belong to something else by now, so only ever touch a JVM
+    private static boolean isJavaProcess(long pid) throws IOException, InterruptedException {
+        if (pid <= 0) return false;
+        ProcessBuilder builder = WINDOWS ? new ProcessBuilder("tasklist", "/FI", "PID eq " + pid, "/NH")
+            : new ProcessBuilder("ps", "-p", Long.toString(pid), "-o", "comm=");
+        Process list = builder.redirectErrorStream(true)
+            .start();
+        StringBuilder text = new StringBuilder();
+        try (java.io.BufferedReader in = new java.io.BufferedReader(
+            new java.io.InputStreamReader(list.getInputStream()))) {
+            String line;
+            while ((line = in.readLine()) != null) text.append(line);
+        }
+        list.waitFor();
+        return text.toString()
+            .toLowerCase()
+            .contains("java");
     }
 
     private static boolean processAlive(long pid) throws IOException, InterruptedException {

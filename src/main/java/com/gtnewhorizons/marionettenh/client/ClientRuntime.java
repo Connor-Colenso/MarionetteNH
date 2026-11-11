@@ -153,9 +153,11 @@ public final class ClientRuntime {
             if (firstTick) {
                 firstTick = false;
                 clientThread = Thread.currentThread();
-                // An agent's game window is rarely the focused one, and a paused world looks like a hang.
-                mc.gameSettings.pauseOnLostFocus = false;
             }
+            // An agent's game window is rarely the focused one, and a paused world looks like a hang. Every tick since
+            // the
+            // options get reloaded later on and would turn it back on
+            mc.gameSettings.pauseOnLostFocus = false;
             ticks.onClientTickStart();
             input.applyPins();
             pump(Phase.CLIENT_START);

@@ -1,14 +1,11 @@
 package com.gtnewhorizons.marionettenh.cli;
 
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
-import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,10 +14,8 @@ import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.Docs;
 import com.gtnewhorizons.marionettenh.command.Json;
-import com.gtnewhorizons.marionettenh.command.LogReader;
 
 /** The marionette command line. Prints one JSON object per command and exits non-zero when it says ok:false. */
 public final class Main {
@@ -29,6 +24,8 @@ public final class Main {
 
     private final PrintStream out;
     private String dir;
+    /** @client, @server or @folder given before the command, null for --dir and the usual search. */
+    private String target;
     private long timeoutMs = DEFAULT_TIMEOUT_MS;
 
     private Main(PrintStream out) {
@@ -37,12 +34,16 @@ public final class Main {
 
     public static void main(String[] argv) throws Exception {
         PrintStream utf8 = new PrintStream(System.out, true, "UTF-8");
-        System.exit(new Main(utf8).run(new ArrayList<>(Arrays.asList(argv))));
+        System.exit(new Main(utf8).run(Utf8Args.recover(argv)));
     }
 
     private int run(List<String> args) throws Exception {
-        while (!args.isEmpty() && args.get(0)
-            .startsWith("--")) {
+        while (!args.isEmpty() && (args.get(0)
+            .startsWith("--") || Targets.isTarget(args.get(0)))) {
+            if (Targets.isTarget(args.get(0))) {
+                target = args.remove(0);
+                continue;
+            }
             String flag = args.remove(0);
             if (args.isEmpty()) return usage("missing value for " + flag);
             String value = args.remove(0);
@@ -65,7 +66,8 @@ public final class Main {
             case "session":
                 return session();
             case "mcp":
-                return new McpServer(dir, timeoutMs).run();
+                return new McpServer(target == null ? dir : new Targets(dir, timeoutMs).dirFor(target), timeoutMs)
+                    .run();
             default:
                 return runOne(command, args);
         }
@@ -119,7 +121,7 @@ public final class Main {
         return raw;
     }
 
-    private int runOne(String command, List<String> tokens) throws IOException, InterruptedException {
+    private int runOne(String command, List<String> tokens) throws InterruptedException {
         CommandSpec spec = CommandTable.get(command);
         if (spec == null) return usage("unknown command " + command);
         Map<String, Object> args;
@@ -128,45 +130,8 @@ public final class Main {
         } catch (ArgException e) {
             return printFailure("bad_args", e.getMessage());
         }
-        if (spec.cliOnly) return print(Launcher.run(spec, args, dir));
-        File gameDir = Connection.findGameDir(dir);
-        if (Boolean.TRUE.equals(args.get("ready"))) {
-            long limit = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
-            return print(Launcher.waitReady(gameDir, System.currentTimeMillis() + limit, null));
-        }
-        ControlFile control = readControl(gameDir);
-        if (control == null) return offlineOrFail(spec, args, gameDir, "no control file in " + gameDir);
-        try (Connection connection = new Connection(control)) {
-            return print(connection.call(spec.name, args, timeoutMs));
-        } catch (ConnectException e) {
-            return offlineOrFail(spec, args, gameDir, "the game is not listening on port " + control.port);
-        } catch (java.net.SocketTimeoutException e) {
-            return offlineOrFail(spec, args, gameDir, "the game did not answer in time");
-        }
-    }
-
-    private static ControlFile readControl(File gameDir) {
-        File file = ControlFile.location(gameDir);
-        if (!file.isFile()) return null;
-        try {
-            return ControlFile.read(file);
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    private int offlineOrFail(CommandSpec spec, Map<String, Object> args, File gameDir, String why) throws IOException {
-        if (!spec.offline) return printFailure("not_running", why);
-        try {
-            Map<String, Object> result = LogReader.read(gameDir, args);
-            result.put("offline", Boolean.TRUE);
-            result.put("offlineReason", why);
-            Map<String, Object> reply = new LinkedHashMap<>();
-            reply.put("ok", Boolean.TRUE);
-            reply.put("result", result);
-            return print(reply);
-        } catch (IOException e) {
-            return printFailure("not_running", why + ", and " + e.getMessage());
+        try (Targets targets = new Targets(dir, timeoutMs)) {
+            return print(targets.call(target, spec, args));
         }
     }
 
@@ -185,29 +150,51 @@ public final class Main {
         return Boolean.TRUE.equals(reply.get("ok")) ? 0 : 1;
     }
 
-    /** One connection, commands on stdin, replies on stdout. Cheap for an agent that wants to stay attached. */
-    private int session() throws IOException {
-        File gameDir = Connection.findGameDir(dir);
-        ControlFile control = readControl(gameDir);
-        if (control == null) return printFailure("not_running", "no control file in " + gameDir);
-        try (Connection connection = new Connection(control);
+    /**
+     * Commands on stdin, replies on stdout, one connection kept open per game. Cheap for an agent that wants to stay
+     * attached. A line can start with @client, @server or @folder to aim at another game, and use @target changes
+     * where unaimed lines go.
+     */
+    private int session() throws IOException, InterruptedException {
+        String current = target;
+        try (Targets targets = new Targets(dir, timeoutMs);
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = stdin.readLine()) != null) {
                 List<String> tokens = tokenize(line);
                 if (tokens.isEmpty()) continue;
+                String target = Targets.isTarget(tokens.get(0)) ? tokens.remove(0) : current;
+                if (tokens.isEmpty()) {
+                    printFailure("bad_args", "no command after " + target);
+                    continue;
+                }
                 String command = tokens.remove(0);
                 if ("exit".equals(command) || "quit-session".equals(command)) return 0;
+                if ("use".equals(command)) {
+                    if (tokens.size() != 1 || !Targets.isTarget(tokens.get(0))) {
+                        printFailure("bad_args", "use @client, use @server or use @<game folder>");
+                        continue;
+                    }
+                    current = tokens.get(0);
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    result.put("target", current);
+                    result.put("dir", String.valueOf(Connection.findGameDir(targets.dirFor(current))));
+                    print(Launcher.success(result));
+                    continue;
+                }
                 CommandSpec spec = CommandTable.get(command);
                 if (spec == null) {
                     printFailure("unknown_command", "unknown command " + command);
                     continue;
                 }
+                Map<String, Object> args;
                 try {
-                    print(connection.call(spec.name, spec.validate(parseArgs(spec, tokens)), timeoutMs));
+                    args = spec.validate(parseArgs(spec, tokens));
                 } catch (ArgException e) {
                     printFailure("bad_args", e.getMessage());
+                    continue;
                 }
+                print(targets.call(target, spec, args));
             }
         }
         return 0;

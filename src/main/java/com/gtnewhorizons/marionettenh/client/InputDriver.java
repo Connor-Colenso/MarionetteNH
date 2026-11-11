@@ -36,6 +36,12 @@ public final class InputDriver {
         void key(int key, char character, boolean down) throws Exception;
 
         void setKeyHeld(int key, boolean held) throws Exception;
+
+        /** What Mouse.isButtonDown says. GuiSlot lists poll that instead of using click events. */
+        void setButtonHeld(int button, boolean held) throws Exception;
+
+        /** One notch of the wheel, up when positive, as an event and in getDWheel like a real wheel. */
+        void wheel(int direction, boolean pinned, int rawX, int rawY) throws Exception;
     }
 
     private final Backend backend;
@@ -44,6 +50,7 @@ public final class InputDriver {
     private int pinX;
     private int pinY;
     private final Set<Integer> held = new HashSet<>();
+    private final Set<Integer> heldButtons = new HashSet<>();
 
     public InputDriver() {
         backend = createBackend();
@@ -82,6 +89,9 @@ public final class InputDriver {
             setHeld(key, false);
         }
         held.clear();
+        for (int button : new HashSet<>(heldButtons)) {
+            releaseButton(button);
+        }
     }
 
     public void pin(int rawX, int rawY) {
@@ -98,6 +108,9 @@ public final class InputDriver {
             for (int key : held) {
                 backend.setKeyHeld(key, true);
             }
+            for (int button : heldButtons) {
+                backend.setButtonHeld(button, true);
+            }
         } catch (Exception e) {
             throw new IllegalStateException("could not set input state", e);
         }
@@ -113,6 +126,33 @@ public final class InputDriver {
             backend.setKeyHeld(key, value);
         } catch (Exception e) {
             throw new IllegalStateException("could not set key state", e);
+        }
+    }
+
+    /** Keeps Mouse.isButtonDown true until releaseButton, the way a finger on the button would. */
+    public void holdButton(int button) {
+        heldButtons.add(button);
+        setButtonHeld(button, true);
+    }
+
+    public void releaseButton(int button) {
+        if (!heldButtons.remove(button)) return;
+        setButtonHeld(button, false);
+    }
+
+    private void setButtonHeld(int button, boolean value) {
+        try {
+            backend.setButtonHeld(button, value);
+        } catch (Exception e) {
+            throw new IllegalStateException("could not set mouse button state", e);
+        }
+    }
+
+    public void wheel(int direction) {
+        try {
+            backend.wheel(direction, pinned, pinX, pinY);
+        } catch (Exception e) {
+            throw new IllegalStateException("could not inject wheel event", e);
         }
     }
 
@@ -163,7 +203,10 @@ public final class InputDriver {
         private final Field keyBuffer;
         private final Field keyDown;
         private final Field implementation;
+        private final Field buttons;
+        private final Field dwheel;
         private boolean proxied;
+        private volatile int heldMask;
         private volatile boolean pollPinned;
         private volatile int pollX;
         private volatile int pollY;
@@ -175,6 +218,8 @@ public final class InputDriver {
             mouseBuffer = Reflect.field(Mouse.class, "readBuffer");
             keyBuffer = Reflect.field(org.lwjgl.input.Keyboard.class, "readBuffer");
             keyDown = Reflect.field(org.lwjgl.input.Keyboard.class, "keyDownBuffer");
+            buttons = Reflect.field(Mouse.class, "buttons");
+            dwheel = Reflect.field(Mouse.class, "dwheel");
         }
 
         @Override
@@ -215,10 +260,15 @@ public final class InputDriver {
                     } catch (InvocationTargetException e) {
                         throw e.getCause();
                     }
-                    if (pollPinned && "pollMouse".equals(method.getName()) && !Mouse.isGrabbed()) {
+                    if (!"pollMouse".equals(method.getName())) return result;
+                    if (pollPinned && !Mouse.isGrabbed()) {
                         IntBuffer coords = (IntBuffer) args[0];
                         coords.put(0, pollX);
                         coords.put(1, pollY);
+                    }
+                    int mask = heldMask;
+                    for (int i = 0; mask != 0; i++, mask >>>= 1) {
+                        if ((mask & 1) != 0) ((ByteBuffer) args[1]).put(i, (byte) 1);
                     }
                     return result;
                 });
@@ -239,6 +289,30 @@ public final class InputDriver {
                 b.putInt(0);
                 b.putLong(System.nanoTime());
             });
+        }
+
+        @Override
+        public void setButtonHeld(int button, boolean held) throws Exception {
+            heldMask = held ? heldMask | (1 << button) : heldMask & ~(1 << button);
+            installPollProxy();
+            ((ByteBuffer) buttons.get(null)).put(button, (byte) (held ? 1 : 0));
+        }
+
+        @Override
+        public void wheel(int direction, boolean pinned, int rawX, int rawY) throws Exception {
+            // 120 a notch is what Windows hands LWJGL2, and the game only ever looks at the sign
+            int delta = direction > 0 ? 120 : -120;
+            int eventX = pinned ? rawX : Mouse.isGrabbed() ? 0 : Mouse.getX();
+            int eventY = pinned ? rawY : Mouse.isGrabbed() ? 0 : Mouse.getY();
+            append((ByteBuffer) mouseBuffer.get(null), MOUSE_EVENT_SIZE, b -> {
+                b.put((byte) -1);
+                b.put((byte) 0);
+                b.putInt(eventX);
+                b.putInt(eventY);
+                b.putInt(delta);
+                b.putLong(System.nanoTime());
+            });
+            dwheel.setInt(null, dwheel.getInt(null) + delta);
         }
 
         @Override
@@ -271,6 +345,10 @@ public final class InputDriver {
         private final Object release;
         private final Field keyArray;
         private final Method toScancode;
+        private final Field buttonFlags;
+        private final Method toSdlButton;
+        private final Method addWheel;
+        private final Class<?> config;
 
         Lwjgl3ifyBackend(Class<?> mouse) throws ReflectiveOperationException {
             ClassLoader loader = mouse.getClassLoader();
@@ -289,6 +367,26 @@ public final class InputDriver {
             keyArray = Reflect.field(keyboard, "sdlKeyPressedArray");
             toScancode = Class.forName("org.lwjglx.input.KeyCodes", false, loader)
                 .getMethod("lwjglToSdlScancode", int.class);
+            buttonFlags = Reflect.field(mouse, "sdlMouseButtonFlags");
+            toSdlButton = mouse.getMethod("lwjglToSdlMouseButton", int.class);
+            addWheel = mouse.getMethod("addWheelEvent", double.class);
+            Class<?> found;
+            try {
+                found = Class.forName("me.eigenraven.lwjgl3ify.core.Config", false, loader);
+            } catch (ClassNotFoundException e) {
+                found = null;
+            }
+            config = found;
+        }
+
+        private Object configValue(String name) {
+            if (config == null) return null;
+            try {
+                return Reflect.field(config, name)
+                    .get(null);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
         }
 
         private static Object enumConstant(Class<?> type, String name) {
@@ -322,6 +420,27 @@ public final class InputDriver {
             // addButtonEvent stamps the event with latestX and latestY, so those have to be right first.
             if (pinned) setMouse(rawX, rawY);
             addButton.invoke(null, button, down);
+        }
+
+        @Override
+        public void setButtonHeld(int button, boolean held) throws Exception {
+            // lwjgl3ify overwrites this from SDL every time it pumps events, which is why applyPins keeps setting it
+            int bit = 1 << (((Number) toSdlButton.invoke(null, button)).intValue() - 1);
+            int flags = buttonFlags.getInt(null);
+            buttonFlags.setInt(null, held ? flags | bit : flags & ~bit);
+        }
+
+        @Override
+        public void wheel(int direction, boolean pinned, int rawX, int rawY) throws Exception {
+            if (pinned) setMouse(rawX, rawY);
+            // addWheelEvent applies the player's invert and speed settings, so undo them to get exactly one notch
+            double delta = direction > 0 ? 1 : -1;
+            if (Boolean.TRUE.equals(configValue("INPUT_INVERT_WHEEL"))) delta = -delta;
+            Object speed = configValue("INPUT_SCROLL_SPEED");
+            if (speed instanceof Number && ((Number) speed).doubleValue() > 0) {
+                delta /= ((Number) speed).doubleValue();
+            }
+            addWheel.invoke(null, delta);
         }
 
         @Override

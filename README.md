@@ -45,6 +45,20 @@ command prints one JSON object and exits non-zero if it says `"ok":false`.
 `bin/marionette session` keeps one connection open and takes commands on stdin, which is the cheap way for an agent to
 stay attached. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
 
+`@client`, `@server` or `@<game folder>` in front of a command picks the game, so a server and its client can be driven
+side by side without juggling `--dir`. In a session it goes at the start of a line, and `use @server` changes where
+lines without one go. MCP tools take it as `target`.
+
+```bash
+bin/marionette @server launch --task runServer
+bin/marionette @client launch --task runClient --server localhost
+bin/marionette @server op --player Developer
+```
+
+Arguments that aren't ASCII (Cyrillic, CJK) get through on Windows too. Java reads its command line in the ANSI code
+page, so `bin/marionette` also hands them over in an environment variable, and from anywhere else the CLI asks Windows
+for its real command line when an argument has a `?` in it.
+
 A typical run:
 
 ```bash
@@ -72,6 +86,11 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | wondering if the client got the NBT | `block` shows both sides and the keys that differ |
 | Flyby plus hand-parsing JFR | `perf`, `profile` |
 | grepping source for a recipe | `items`, then `recipes` |
+| clicking Multiplayer, Direct Connect and Join by coordinates | `connect --address localhost`, or `launch --server` |
+| editing options.txt and restarting for another language | `language --code ru_RU` |
+| `command --text "op Name"` on an offline server | `op --player Name` |
+| clicking a language, world or server list row | `ui` lists the rows, then `click-list --index n` |
+| two `--dir` calls to test a server and its client | `@server` and `@client`, in `session` as well |
 
 ## How it works
 
@@ -90,7 +109,9 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 ### Real input
 
 `click-slot`, `click-at`, `key` and `type` append real events to LWJGL's own input queues, so the game reads them with
-`Mouse.next()` and `Keyboard.next()` like anything else and GuiScreen, NEI and KeyBinding all behave normally.
+`Mouse.next()` and `Keyboard.next()` like anything else and GuiScreen, NEI and KeyBinding all behave normally. Clicks
+also hold `Mouse.isButtonDown` for a tick, since GuiSlot lists (languages, worlds, servers) poll that in `drawScreen`
+and never look at the event. `scroll` sends wheel events the same way.
 `InputDriver` has one backend for LWJGL2 (Java 8) and one for lwjgl3ify (Java 17+), because lwjgl3ify replaces those
 classes' internals.
 

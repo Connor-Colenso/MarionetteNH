@@ -64,7 +64,7 @@ public final class CommonCommands {
     }
 
     private Object mods(Map<String, Object> args) {
-        Pattern filter = pattern(args, "filter", Pattern.CASE_INSENSITIVE);
+        Pattern filter = pattern(args, "filter", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
         List<Object> mods = new ArrayList<>();
         for (ModContainer mod : Loader.instance()
             .getModList()) {

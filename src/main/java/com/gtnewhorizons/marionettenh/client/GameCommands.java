@@ -5,9 +5,11 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Pattern;
@@ -15,15 +17,28 @@ import java.util.regex.PatternSyntaxException;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiChat;
+import net.minecraft.client.gui.GuiDisconnected;
+import net.minecraft.client.gui.GuiDownloadTerrain;
+import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.client.gui.GuiMultiplayer;
+import net.minecraft.client.gui.GuiNewChat;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiSlot;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.resources.Language;
+import net.minecraft.client.resources.LanguageManager;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.event.ClickEvent;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraft.world.WorldSettings;
@@ -46,6 +61,7 @@ import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
 
 import codechicken.nei.ItemList;
+import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.registry.GameData;
 
@@ -77,6 +93,11 @@ public final class GameCommands {
         h.put("screenshot", this::screenshot);
         h.put("click-slot", this::clickSlot);
         h.put("click-at", this::clickAt);
+        h.put("chat-click", this::chatClick);
+        h.put("click-list", this::clickList);
+        h.put("scroll", this::scroll);
+        h.put("connect", this::connect);
+        h.put("language", this::language);
         h.put("key", this::key);
         h.put("type", this::type);
         h.put("look", this::look);
@@ -234,7 +255,7 @@ public final class GameCommands {
 
     private Object items(Map<String, Object> args) {
         requireNei();
-        Pattern byName = CommonCommands.pattern(args, "search", Pattern.CASE_INSENSITIVE);
+        Pattern byName = CommonCommands.pattern(args, "search", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
         Pattern byId = CommonCommands.pattern(args, "id", 0);
         int limit = intArg(args, "limit");
         List<Object> found = new ArrayList<>();
@@ -485,12 +506,143 @@ public final class GameCommands {
         }
         out.put("buttons", buttons);
         out.put("textFields", textFields(screen));
+        List<GuiSlot> lists = guiSlots(screen);
+        if (!lists.isEmpty()) {
+            List<Object> views = new ArrayList<>();
+            for (int i = 0; i < lists.size(); i++) {
+                views.add(listView(lists.get(i), i));
+            }
+            out.put("lists", views);
+        }
         List<Object> widgets = ModularWidgets.of(screen);
         if (widgets != null) out.put("widgets", widgets);
         if (screen instanceof GuiContainer) {
             out.put("container", containerView((GuiContainer) screen, (Boolean) args.get("empty-slots")));
         }
         return out;
+    }
+
+    // ---- GuiSlot lists ----
+
+    /** Scrolling lists held by the screen. They aren't widgets, so they only show up as fields. */
+    private static List<GuiSlot> guiSlots(GuiScreen screen) throws IllegalAccessException {
+        List<GuiSlot> out = new ArrayList<>();
+        for (Class<?> c = screen.getClass(); c != null && c != GuiScreen.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (!GuiSlot.class.isAssignableFrom(f.getType())
+                    || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                f.setAccessible(true);
+                GuiSlot slot = (GuiSlot) f.get(screen);
+                if (slot != null && !out.contains(slot)) out.add(slot);
+            }
+        }
+        return out;
+    }
+
+    /** getSize and isSelected are protected, and SRG named in a pack. */
+    private static Object callSlot(GuiSlot slot, Object[] args, String... names) {
+        for (String name : names) {
+            java.lang.reflect.Method method = Reflect.method(slot, name, args.length);
+            if (method == null) continue;
+            try {
+                return method.invoke(slot, args);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("could not call " + name + " on " + slot.getClass(), e);
+            }
+        }
+        throw new IllegalStateException("no " + String.join("/", names) + " on " + slot.getClass());
+    }
+
+    private static int slotSize(GuiSlot slot) {
+        return ((Number) callSlot(slot, new Object[0], "getSize", "func_148127_b")).intValue();
+    }
+
+    private static Long selectedRow(GuiSlot slot) {
+        int size = slotSize(slot);
+        for (int i = 0; i < Math.min(size, 5000); i++) {
+            if (Boolean.TRUE.equals(callSlot(slot, new Object[] { i }, "isSelected", "func_148131_a"))) return (long) i;
+        }
+        return null;
+    }
+
+    /** Where a click lands on row index in GUI coordinates, using the same sums as GuiSlot.drawScreen. */
+    private static int rowY(GuiSlot slot, int index) {
+        return slot.top + slot.headerPadding
+            - slot.getAmountScrolled()
+            + 4
+            + index * slot.slotHeight
+            + (slot.slotHeight - 4) / 2;
+    }
+
+    private static int rowX(GuiSlot slot) {
+        int x = slot.width / 2;
+        return x > slot.left && x < slot.right ? x : (slot.left + slot.right) / 2;
+    }
+
+    private static boolean rowVisible(GuiSlot slot, int y) {
+        return y > slot.top + 1 && y < slot.bottom - 1;
+    }
+
+    private static Map<String, Object> listView(GuiSlot slot, int index) {
+        Map<String, Object> out = map("list", (long) index);
+        out.put(
+            "class",
+            slot.getClass()
+                .getName());
+        int size = slotSize(slot);
+        out.put("size", (long) size);
+        out.put("selected", selectedRow(slot));
+        out.put("left", (long) slot.left);
+        out.put("right", (long) slot.right);
+        out.put("top", (long) slot.top);
+        out.put("bottom", (long) slot.bottom);
+        out.put("rowHeight", (long) slot.slotHeight);
+        out.put("scrolled", (long) slot.getAmountScrolled());
+        out.put("maxScroll", (long) Math.max(0, slot.func_148135_f()));
+        List<String> labels = rowLabels(slot, size);
+        List<Object> rows = new ArrayList<>();
+        for (int i = 0; i < size; i++) {
+            int y = rowY(slot, i);
+            if (!rowVisible(slot, y)) continue;
+            Map<String, Object> row = map("index", (long) i);
+            row.put("x", (long) rowX(slot));
+            row.put("y", (long) y);
+            if (labels != null) row.put("label", labels.get(i));
+            rows.add(row);
+        }
+        out.put("visibleRows", rows);
+        return out;
+    }
+
+    /**
+     * The row text, when the list keeps its entries in a List field of things that print well, like the language
+     * codes. Lists that only draw their text give null.
+     */
+    private static List<String> rowLabels(GuiSlot slot, int size) {
+        for (Class<?> c = slot.getClass(); c != null && c != GuiSlot.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (!List.class.isAssignableFrom(f.getType())) continue;
+                try {
+                    f.setAccessible(true);
+                    List<?> entries = (List<?>) f.get(slot);
+                    if (entries == null || entries.size() != size) continue;
+                    List<String> out = new ArrayList<>();
+                    for (Object entry : entries) {
+                        if (entry == null || entry.getClass()
+                            .getMethod("toString")
+                            .getDeclaringClass() == Object.class) {
+                            out = null;
+                            break;
+                        }
+                        out.add(entry.toString());
+                    }
+                    if (out != null) return out;
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    // not this one
+                }
+            }
+        }
+        return null;
     }
 
     private static List<Object> textFields(GuiScreen screen) throws IllegalAccessException {
@@ -880,7 +1032,369 @@ public final class GameCommands {
             intArg(args, "y"),
             mouseButton((String) args.get("button")),
             (Boolean) args.get("shift"),
-            intArg(args, "settle-ticks"));
+            intArg(args, "settle-ticks"),
+            Boolean.TRUE.equals(args.get("double")) ? 2 : 1);
+    }
+
+    private Object clickList(Map<String, Object> args) throws IllegalAccessException {
+        GuiScreen screen = mc.currentScreen;
+        if (screen == null) throw new CommandException("no_screen", "click-list needs an open screen");
+        List<GuiSlot> lists = guiSlots(screen);
+        int which = intArg(args, "list");
+        if (which >= lists.size()) {
+            throw new CommandException(
+                "not_found",
+                screenName() + " has " + lists.size() + " scrolling list" + (lists.size() == 1 ? "" : "s"));
+        }
+        GuiSlot slot = lists.get(which);
+        int index = intArg(args, "index");
+        int size = slotSize(slot);
+        if (index >= size)
+            throw new CommandException("bad_args", "row " + index + " is out of range, the list has " + size);
+        int y = rowY(slot, index);
+        if (!rowVisible(slot, y)) {
+            // What the scroll buttons and wheel end up doing, done in one go
+            slot.scrollBy(y - (slot.top + slot.bottom) / 2);
+            y = rowY(slot, index);
+            if (!rowVisible(slot, y))
+                throw new CommandException("failed", "could not scroll row " + index + " into view");
+        }
+        Long selectedBefore = selectedRow(slot);
+        List<String> names = rowLabels(slot, size);
+        ClickTask click = new ClickTask(
+            screen,
+            null,
+            rowX(slot),
+            y,
+            BUTTON_LEFT,
+            false,
+            intArg(args, "settle-ticks"),
+            Boolean.TRUE.equals(args.get("double")) ? 2 : 1);
+        return new Deferred() {
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                Object result = click.poll(phase);
+                if (result == null) return null;
+                Map<String, Object> out = map("index", (long) index);
+                if (names != null) out.put("label", names.get(index));
+                out.put("selectedBefore", selectedBefore);
+                if (mc.currentScreen == screen) out.put("selectedAfter", selectedRow(slot));
+                out.put("click", result);
+                return out;
+            }
+
+            @Override
+            public void cancel() {
+                click.cancel();
+            }
+        };
+    }
+
+    private Object scroll(Map<String, Object> args) throws IllegalAccessException {
+        int amount = intArg(args, "amount");
+        if (amount == 0) throw new CommandException("bad_args", "amount can't be 0");
+        if (args.containsKey("x") != args.containsKey("y"))
+            throw new CommandException("bad_args", "x and y go together");
+        boolean at = args.containsKey("x");
+        GuiScreen screen = mc.currentScreen;
+        if (at && screen == null) throw new CommandException("no_screen", "x and y need an open screen");
+        if (screen == null && mc.thePlayer == null) throw new CommandException("no_screen", "nothing to scroll");
+        int guiX = at ? intArg(args, "x") : 0;
+        int guiY = at ? intArg(args, "y") : 0;
+        int settleTicks = intArg(args, "settle-ticks");
+        List<GuiSlot> lists = screen == null ? new ArrayList<>() : guiSlots(screen);
+        return new Deferred() {
+
+            private int stage;
+            private int frames;
+            private int sent;
+            private long waitUntil;
+            private final List<Object> scrolledBefore = new ArrayList<>();
+            private Long hotbarBefore;
+
+            @Override
+            public Object poll(Phase phase) {
+                if (phase != Phase.RENDER_START) return null;
+                switch (stage) {
+                    case 0:
+                        if (!runtime.input.acquire(this)) return null;
+                        if (mc.currentScreen != screen)
+                            throw new CommandException("screen_changed", "the screen changed");
+                        for (GuiSlot slot : lists) scrolledBefore.add((long) slot.getAmountScrolled());
+                        if (screen == null) hotbarBefore = (long) mc.thePlayer.inventory.currentItem;
+                        if (at) runtime.input.pin(rawX(guiX), rawY(guiY));
+                        stage = 1;
+                        return null;
+                    case 1:
+                        // A frame with the mouse there first, GuiSlot only scrolls when the mouse is over it
+                        if (++frames < 2) return null;
+                        stage = 2;
+                        return null;
+                    case 2:
+                        // One notch a frame, the same as spinning a real wheel
+                        runtime.input.wheel(amount);
+                        if (++sent < Math.abs(amount)) return null;
+                        waitUntil = runtime.clientTicks() + Math.max(1, settleTicks);
+                        stage = 3;
+                        return null;
+                    default:
+                        if (runtime.clientTicks() < waitUntil) return null;
+                        runtime.input.release(this);
+                        Map<String, Object> out = map("amount", (long) amount);
+                        if (at) {
+                            out.put("x", (long) guiX);
+                            out.put("y", (long) guiY);
+                        }
+                        out.put("screen", screenName());
+                        if (hotbarBefore != null && mc.thePlayer != null) {
+                            out.put("hotbarBefore", hotbarBefore);
+                            out.put("hotbarAfter", (long) mc.thePlayer.inventory.currentItem);
+                        }
+                        if (!lists.isEmpty()) {
+                            List<Object> views = new ArrayList<>();
+                            for (int i = 0; i < lists.size(); i++) {
+                                Map<String, Object> view = map("list", (long) i);
+                                view.put("scrolledBefore", scrolledBefore.get(i));
+                                view.put(
+                                    "scrolledAfter",
+                                    (long) lists.get(i)
+                                        .getAmountScrolled());
+                                views.add(view);
+                            }
+                            out.put("lists", views);
+                        }
+                        runtime.event("scroll", out);
+                        return out;
+                }
+            }
+
+            @Override
+            public void cancel() {
+                runtime.input.release(this);
+            }
+        };
+    }
+
+    // ---- multiplayer and language ----
+
+    private Object connect(Map<String, Object> args) {
+        if (mc.theWorld != null) throw new CommandException("already_in_world", "leave the current world first");
+        String address = ((String) args.get("address")).trim();
+        if (address.isEmpty()) throw new CommandException("bad_args", "address is empty");
+        long started = System.currentTimeMillis();
+        long deadline = started + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        GuiScreen menu = mc.currentScreen != null ? mc.currentScreen : new GuiMainMenu();
+        // What GuiMultiplayer's Direct Connect ends up calling. FML's version also sets up its handshake latch
+        FMLClientHandler.instance()
+            .connectToServer(new GuiMultiplayer(menu), new ServerData("Marionette", address));
+        runtime.event("connect", map("address", address));
+        return (Deferred) phase -> {
+            if (phase != Phase.CLIENT_END && phase != Phase.RENDER_START) return null;
+            GuiScreen screen = mc.currentScreen;
+            if (mc.theWorld != null && mc.thePlayer != null && !(screen instanceof GuiDownloadTerrain)) {
+                Map<String, Object> out = map("connected", Boolean.TRUE);
+                out.put("address", address);
+                out.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+                out.put("screen", screenName());
+                return out;
+            }
+            if (screen instanceof GuiDisconnected || screen != null && screen.getClass()
+                .getSimpleName()
+                .contains("AccessDenied")) {
+                throw new CommandException("disconnected", "could not join " + address + ": " + screenText(screen));
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw new CommandException(
+                    "timeout",
+                    "still not in the world after " + (deadline - started) / 1000
+                        + "s, the open screen is "
+                        + screenName());
+            }
+            return null;
+        };
+    }
+
+    /** The reason on a disconnect screen, which only lives in private fields. */
+    private static String screenText(GuiScreen screen) {
+        List<String> parts = new ArrayList<>();
+        for (Class<?> c = screen.getClass(); c != null && c != GuiScreen.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object value = f.get(screen);
+                    if (value instanceof IChatComponent) {
+                        parts.add(
+                            EnumChatFormatting
+                                .getTextWithoutFormattingCodes(((IChatComponent) value).getFormattedText()));
+                    } else if (value instanceof String && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                        parts.add(net.minecraft.client.resources.I18n.format((String) value));
+                    }
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    // nothing readable in that one
+                }
+            }
+        }
+        return parts.isEmpty() ? screen.getClass()
+            .getName()
+            : String.join(", ", parts)
+                .replaceAll("[:,\\s]+$", "");
+    }
+
+    private Object language(Map<String, Object> args) {
+        LanguageManager languages = mc.getLanguageManager();
+        Language current = languages.getCurrentLanguage();
+        String code = (String) args.get("code");
+        if (code == null) {
+            List<Object> all = new ArrayList<>();
+            for (Language language : languages.getLanguages()) {
+                Map<String, Object> row = map("code", language.getLanguageCode());
+                row.put("name", language.toString());
+                all.add(row);
+            }
+            Map<String, Object> out = map("current", current.getLanguageCode());
+            out.put("languages", all);
+            return out;
+        }
+        Language wanted = null;
+        List<String> codes = new ArrayList<>();
+        for (Language language : languages.getLanguages()) {
+            codes.add(language.getLanguageCode());
+            if (language.getLanguageCode()
+                .equalsIgnoreCase(code)) wanted = language;
+        }
+        if (wanted == null) throw new CommandException("not_found", "no language " + code + ", there is " + codes);
+        Map<String, Object> out = map("current", wanted.getLanguageCode());
+        out.put("name", wanted.toString());
+        out.put("previous", current.getLanguageCode());
+        if (wanted.getLanguageCode()
+            .equals(current.getLanguageCode())) {
+            out.put("changed", Boolean.FALSE);
+            return out;
+        }
+        // The same steps as clicking a row in GuiLanguage
+        long started = System.currentTimeMillis();
+        languages.setCurrentLanguage(wanted);
+        mc.gameSettings.language = wanted.getLanguageCode();
+        mc.refreshResources();
+        mc.fontRenderer.setUnicodeFlag(languages.isCurrentLocaleUnicode() || mc.gameSettings.forceUnicodeFont);
+        mc.fontRenderer.setBidiFlag(languages.isCurrentLanguageBidirectional());
+        mc.gameSettings.saveOptions();
+        // An open screen built its buttons in the old language, a real player would be on GuiLanguage anyway
+        if (mc.currentScreen != null) {
+            ScaledResolution scaled = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+            mc.currentScreen.setWorldAndResolution(mc, scaled.getScaledWidth(), scaled.getScaledHeight());
+        }
+        out.put("changed", Boolean.TRUE);
+        out.put("unicode", languages.isCurrentLocaleUnicode());
+        out.put("bidirectional", languages.isCurrentLanguageBidirectional());
+        out.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+        runtime.event("language", out);
+        return out;
+    }
+
+    private Object chatClick(Map<String, Object> args) {
+        if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+        Pattern pattern;
+        try {
+            pattern = Pattern.compile((String) args.get("text"));
+        } catch (PatternSyntaxException e) {
+            throw new CommandException("bad_args", "bad text regex: " + e.getDescription());
+        }
+        // Chat only reports the component under a point while it's open
+        if (!(mc.currentScreen instanceof GuiChat)) mc.displayGuiScreen(new GuiChat());
+        int nth = intArg(args, "nth");
+        int button = mouseButton((String) args.get("button"));
+        int settleTicks = intArg(args, "settle-ticks");
+        return new Deferred() {
+
+            private int frames;
+            private ClickTask click;
+            private Map<String, Object> found;
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (click == null) {
+                    if (phase != Phase.RENDER_START || ++frames < 3) return null;
+                    found = findChatText(pattern, nth);
+                    int scale = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
+                    click = new ClickTask(
+                        mc.currentScreen,
+                        null,
+                        ((Number) found.get("rawX")).intValue() / scale,
+                        (mc.displayHeight - ((Number) found.get("rawY")).intValue()) / scale,
+                        button,
+                        false,
+                        settleTicks);
+                }
+                Object result = click.poll(phase);
+                if (result == null) return null;
+                found.put("click", result);
+                return found;
+            }
+
+            @Override
+            public void cancel() {
+                if (click != null) click.cancel();
+            }
+        };
+    }
+
+    /**
+     * Scans the open chat for clickable text, newest first. The chat box only knows raw window pixels and hands back
+     * one
+     * fragment per bit of formatting, and a wrapped message is split over several lines, so this matches one fragment.
+     */
+    private Map<String, Object> findChatText(Pattern pattern, int nth) {
+        GuiNewChat chat = mc.ingameGUI.getChatGUI();
+        int scale = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
+        // By chat row and text, each hit test hands back a fresh object
+        Set<String> seen = new HashSet<>();
+        int rowHeight = scale * 9;
+        List<String> clickable = new ArrayList<>();
+        int matched = 0;
+        for (int rawY = 0; rawY < mc.displayHeight; rawY += scale) {
+            for (int rawX = 0; rawX < mc.displayWidth; rawX += scale) {
+                IChatComponent component = chat.func_146236_a(rawX, rawY);
+                if (component == null) continue;
+                ClickEvent event = component.getChatStyle()
+                    .getChatClickEvent();
+                if (event == null) continue;
+                String text = EnumChatFormatting.getTextWithoutFormattingCodes(component.getUnformattedTextForChat());
+                if (!seen.add(rawY / rowHeight + "|" + text)) continue;
+                clickable.add(text);
+                if (!pattern.matcher(text)
+                    .find() || matched++ < nth) continue;
+
+                // The first pixel hit is the fragment's bottom left, a pixel lost in the GUI round trip would miss it.
+                // Aim
+                // for the middle
+                int endX = rawX;
+                while (endX + scale < mc.displayWidth && component.equals(chat.func_146236_a(endX + scale, rawY))) {
+                    endX += scale;
+                }
+                int aimX = (rawX + endX) / 2;
+                int topY = rawY;
+                while (topY + scale < mc.displayHeight && component.equals(chat.func_146236_a(aimX, topY + scale))) {
+                    topY += scale;
+                }
+                int aimY = (rawY + topY) / 2;
+
+                Map<String, Object> out = map("text", text);
+                out.put(
+                    "action",
+                    event.getAction() == null ? null
+                        : event.getAction()
+                            .name());
+                out.put("value", event.getValue());
+                out.put("rawX", (long) aimX);
+                out.put("rawY", (long) aimY);
+                return out;
+            }
+        }
+        throw new CommandException(
+            "not_found",
+            "no clickable chat text matching " + pattern + ". Clickable right now: " + clickable);
     }
 
     private final class ClickTask implements Deferred {
@@ -892,6 +1406,8 @@ public final class GameCommands {
         private final int button;
         private final boolean shift;
         private final int settleTicks;
+        private final int clicks;
+        private int clicksDone;
         private int stage;
         private long waitUntilTick;
         private int frames;
@@ -901,6 +1417,11 @@ public final class GameCommands {
         private String screenBefore;
 
         ClickTask(GuiScreen screen, Slot target, int guiX, int guiY, int button, boolean shift, int settleTicks) {
+            this(screen, target, guiX, guiY, button, shift, settleTicks, 1);
+        }
+
+        ClickTask(GuiScreen screen, Slot target, int guiX, int guiY, int button, boolean shift, int settleTicks,
+            int clicks) {
             this.screen = screen;
             this.target = target;
             this.guiX = guiX;
@@ -908,6 +1429,7 @@ public final class GameCommands {
             this.button = button;
             this.shift = shift;
             this.settleTicks = settleTicks;
+            this.clicks = clicks;
         }
 
         @Override
@@ -931,17 +1453,25 @@ public final class GameCommands {
                 case 1:
                     // Let a frame draw with the mouse there first, things like NEI update their hover state in draw.
                     if (++frames < 2) return null;
+                    // Held as well as sent, GuiSlot lists poll Mouse.isButtonDown in drawScreen and ignore the event
                     runtime.input.button(button, true);
+                    runtime.input.holdButton(button);
                     waitUntilTick = tick + 1;
                     stage = 2;
                     return null;
                 case 2:
                     if (tick < waitUntilTick) return null;
                     runtime.input.button(button, false);
+                    runtime.input.releaseButton(button);
                     waitUntilTick = tick + 1;
                     stage = 3;
                     return null;
                 case 3:
+                    // The frame that released already drew with the button up, which is all a double click needs
+                    if (++clicksDone < clicks) {
+                        stage = 1;
+                        return null;
+                    }
                     if (tick < waitUntilTick) return null;
                     waitUntilTick = tick + settleTicks;
                     runtime.input.release(this);
@@ -959,6 +1489,7 @@ public final class GameCommands {
             out.put("y", (long) guiY);
             out.put("button", (long) button);
             out.put("shift", shift);
+            if (clicks > 1) out.put("clicks", (long) clicks);
             out.put("screenBefore", screenBefore);
             out.put("screenAfter", screenName());
             if (target != null && mc.thePlayer != null) {

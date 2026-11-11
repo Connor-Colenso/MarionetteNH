@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.regex.PatternSyntaxException;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -31,6 +32,7 @@ import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.command.ThreadDump;
 
 /**
  * The control socket. Binds to loopback only and wants the token on every request. One JSON request per line in, one
@@ -201,9 +203,18 @@ public final class ControlServer {
             return new Reply(error(id, "cli_only", spec.name + " is answered by the CLI, not the game"), false);
         }
         if (spec.socketThread) {
+            if ("threads".equals(spec.name)) return new Reply(threads(id, args), false);
             return new Reply(ok(id, hello.get()), false);
         }
         return new Reply(runOnClientThread(id, spec, args, request.get("timeoutMs")), false);
+    }
+
+    private static Map<String, Object> threads(Object id, Map<String, Object> args) {
+        try {
+            return ok(id, ThreadDump.dump((String) args.get("filter"), ((Number) args.get("frames")).intValue()));
+        } catch (PatternSyntaxException e) {
+            return error(id, "bad_args", "bad filter regex: " + e.getDescription());
+        }
     }
 
     private Map<String, Object> runOnClientThread(Object id, CommandSpec spec, Map<String, Object> args,

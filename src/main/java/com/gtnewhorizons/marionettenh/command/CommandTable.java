@@ -49,15 +49,18 @@ public final class CommandTable {
                 .arg(string("command", "Run this shell command instead of Gradle. Needs --dir."))
                 .arg(string("project", "Folder with gradlew in it. Default is the current folder."))
                 .arg(string("world", "Also load or create this world and wait until you are in it."))
+                .arg(string("server", "Also join this server, host or host:port, and wait until you are in."))
                 .arg(bool("restart", "Stop a game already running in that folder first.").def(Boolean.FALSE))
                 .arg(string("jvm", "Extra JVM arguments, such as -Duser.language=de."))
                 .arg(number("timeout", "Give up after this many seconds. The game is left running.").def(600L))
+                .atMostOneOf("world", "server")
                 .returns(
                     "ready, seconds, gameDir, log and the hello reply. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.")
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")
                 .build(),
-            CommandSpec.of("stop", SESSION, "Quit the game and wait until it has gone. Kills it if it won't quit.")
+            CommandSpec
+                .of("stop", SESSION, "Quit the game and wait until it has gone. Kills it if it won't quit or answer.")
                 .arg(number("timeout", "Seconds to wait before killing it.").def(30L))
                 .returns("stopped, forced and seconds.")
                 .cliOnly()
@@ -75,14 +78,26 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette state")
                 .build(),
+            CommandSpec
+                .of("threads", OBSERVE, "Show what the game's threads are doing. Still answers when the game is hung.")
+                .arg(string("filter", "Only threads whose name matches this regex."))
+                .arg(
+                    integer("frames", "Most stack frames per thread.").def(20L)
+                        .range(1, 500))
+                .returns("count, and threads with name, state and stack, sorted by name.")
+                .socketThread()
+                .onDedicated()
+                .example("marionette threads --filter \"Server thread\"")
+                .build(),
             CommandSpec.of("inventory", OBSERVE, "The player's inventory, without needing a screen open.")
                 .returns("hotbar slot, armor, and every occupied inventory slot.")
                 .example("marionette inventory")
                 .build(),
-            CommandSpec.of("ui", OBSERVE, "Widgets of the open screen: buttons, text fields, container slots.")
+            CommandSpec.of("ui", OBSERVE, "Widgets of the open screen: buttons, text fields, container slots, lists.")
                 .arg(bool("empty-slots", "Include empty container slots.").def(Boolean.FALSE))
                 .returns(
-                    "Screen class and size. Buttons and fields with GUI coordinates, slots with their contents, ModularUI widgets as well.")
+                    "Screen class and size. Buttons and fields with GUI coordinates, slots with their contents, ModularUI widgets as well."
+                        + " Scrolling lists (GuiSlot, like languages, worlds and servers) with size, selection, scroll and where each visible row is.")
                 .example("marionette ui")
                 .build(),
             CommandSpec
@@ -171,16 +186,55 @@ public final class CommandTable {
                 .returns("The slot and held item before and after, plus every slot that changed.")
                 .example("marionette click-slot --slot 36 --button right")
                 .build(),
-            CommandSpec.of("click-at", ACT, "Click a GUI point with a real mouse event. For buttons and NEI panels.")
+            CommandSpec.of(
+                "click-at",
+                ACT,
+                "Click a GUI point with a real mouse event. For buttons, NEI panels and lists. The button stays down for a tick, as a real one does.")
                 .arg(integer("x", "GUI x, as listed by ui.").required())
                 .arg(integer("y", "GUI y, as listed by ui.").required())
                 .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
                 .arg(bool("shift", "Hold shift during the click.").def(Boolean.FALSE))
                 .arg(
+                    bool("double", "Double click, which joins a server or opens a world in a list.").def(Boolean.FALSE))
+                .arg(
                     integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
                         .range(0, 400))
                 .returns("The screen before and after.")
                 .example("marionette click-at --x 200 --y 120")
+                .build(),
+            CommandSpec.of(
+                "click-list",
+                ACT,
+                "Click a row of a scrolling list (GuiSlot) by index with a real mouse click, scrolling it into view first.")
+                .arg(
+                    integer("index", "Row, as listed by ui under lists.").required()
+                        .range(0, 1000000))
+                .arg(
+                    integer("list", "Which list when the screen has more than one.").def(0L)
+                        .range(0, 20))
+                .arg(bool("double", "Double click, which joins a server or opens a world.").def(Boolean.FALSE))
+                .arg(
+                    integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
+                        .range(0, 400))
+                .returns(
+                    "The row, where it clicked, the selected row before and after, and the screen before and after.")
+                .example("marionette click-list --index 3")
+                .build(),
+            CommandSpec.of(
+                "scroll",
+                ACT,
+                "Turn the mouse wheel with real events. Scrolls lists, NEI and chat, or the hotbar with no screen open.")
+                .arg(
+                    integer("amount", "Notches, positive scrolls up (away from you), negative down.").required()
+                        .range(-200, 200))
+                .arg(integer("x", "GUI x to scroll at, with y. Default is where the mouse is."))
+                .arg(integer("y", "GUI y to scroll at, with x."))
+                .arg(
+                    integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
+                        .range(0, 400))
+                .returns(
+                    "The screen, the hotbar slot before and after with no screen, and each list's scroll before and after.")
+                .example("marionette scroll --amount -3 --x 200 --y 100")
                 .build(),
             CommandSpec.of("key", ACT, "Press a key with a real keyboard event. KeyBindings and GUIs see it normally.")
                 .arg(string("key", "LWJGL key name such as E, ESCAPE or RETURN.").required())
@@ -194,6 +248,20 @@ public final class CommandTable {
                 .arg(string("text", "ASCII letters, digits, space and common punctuation.").required())
                 .returns("typed count.")
                 .example("marionette type --text iron")
+                .build(),
+            CommandSpec
+                .of("chat-click", ACT, "Click a piece of chat text with a real mouse event, the way a player would.")
+                .arg(string("text", "Regex on the clickable chat text.").required())
+                .arg(
+                    integer("nth", "Which match to click, 0 is the newest.").def(0L)
+                        .range(0, 1000))
+                .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
+                .arg(
+                    integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
+                        .range(0, 200))
+                .returns(
+                    "The text, its click action and value if vanilla can see one, where it clicked, and the screen before and after. Leaves chat open, as a real click does.")
+                .example("marionette chat-click --text \"-605\"")
                 .build(),
             CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
                 .arg(number("yaw", "Yaw in degrees."))
@@ -242,6 +310,27 @@ public final class CommandTable {
                 .returns("{starting:true}. Follow with wait-for --world true.")
                 .example("marionette world --name mytest")
                 .build(),
+            CommandSpec.of(
+                "connect",
+                ACT,
+                "Join a multiplayer server from the menus, the same way Direct Connect does, and wait until in the world.")
+                .arg(string("address", "host or host:port.").required())
+                .arg(number("timeout", "Give up after this many seconds.").def(120L))
+                .returns(
+                    "connected, address, seconds and the screen. Fails with code disconnected and the server's reason when it won't let you in.")
+                .example("marionette connect --address localhost:25565")
+                .build(),
+            CommandSpec
+                .of(
+                    "language",
+                    ACT,
+                    "Switch the game's language and reload resources, the same as picking it in the language screen.")
+                .arg(string("code", "Language code such as ru_RU or zh_CN. Leave out to list them."))
+                .arg(number("timeout", "Give up after this many seconds, a full pack reload is slow.").def(600L))
+                .returns(
+                    "current, previous, unicode, bidirectional and seconds the reload took. Without code: current and every available language.")
+                .example("marionette language --code ru_RU")
+                .build(),
 
             CommandSpec.of("tick-freeze", TIME, "Stop the world in singleplayer. GUIs and rendering keep running.")
                 .returns("frozen:true and the world time it stopped at.")
@@ -265,9 +354,22 @@ public final class CommandTable {
                     WORLD,
                     "Run a server command as the console and get its output back directly. No player needed.")
                 .arg(string("text", "Command, with or without the leading slash.").required())
-                .returns("result (0 means it failed or doesn't exist) and output, the lines it printed.")
+                .returns(
+                    "result (0 means it failed or doesn't exist) and output, the lines it printed. A warning when op or deop would pick the wrong UUID on an offline server.")
                 .onDedicated()
                 .example("marionette command --text \"/setblock 10 4 10 minecraft:stone\"")
+                .build(),
+            CommandSpec.of(
+                "op",
+                WORLD,
+                "Op or deop a player with the UUID they really join with, which on an offline server is not the one vanilla op looks up.")
+                .arg(string("player", "Player name.").required())
+                .arg(bool("remove", "Deop instead.").def(Boolean.FALSE))
+                .arg(number("timeout", "Wait this many seconds for the player to join first. 0 does it now.").def(0L))
+                .returns(
+                    "player, uuid, online, onlineMode, op, and removed, older entries for that name with another UUID.")
+                .onDedicated()
+                .example("marionette op --player Developer --timeout 120")
                 .build(),
             CommandSpec.of(
                 "block",
