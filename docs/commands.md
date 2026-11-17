@@ -671,6 +671,32 @@ Returns: value and its class. In the pack vanilla members have SRG names like fi
 marionette peek --path mMetaTileEntity.mEfficiency
 ```
 
+### `use-item`
+
+Right-click a block face with an item as a fake player on the server. Places multiparts like ProjectRed wires and gates, and anything else with its own placement logic, with no player in the world.
+
+MCP tool: `use_item`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--item` | string | yes |  | Item as modid:name or modid:name@meta, as items prints it. |
+| `--x` | integer | yes |  | Clicked block x. |
+| `--y` | integer | yes |  | Clicked block y. |
+| `--z` | integer | yes |  | Clicked block z. |
+| `--side` | down \| up \| north \| south \| west \| east | no | `up` | Face clicked. A wire on the floor is placed by clicking the up face of the block under it. |
+| `--yaw` | number | no | `0` | Player yaw in degrees, for placement that follows the player's facing. 0 faces south. |
+| `--pitch` | number | no | `0` | Player pitch in degrees. |
+| `--sneak` | boolean | no | `false` | Sneak, so the clicked block isn't activated first. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+
+Returns: used, consumed, the clicked block and placedAt, the block next to the clicked face, with block, meta and tile class.
+
+```bash
+marionette use-item --item ProjRed|Transmission:projectred.transmission.wire@9 --x 47 --y 95 --z 16 --dim 180
+```
+
 ### `items`
 
 Find items by display name or registry id, including every GT meta item.

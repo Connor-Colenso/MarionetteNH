@@ -447,6 +447,24 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette peek --path mMetaTileEntity.mEfficiency")
                 .build(),
+            CommandSpec
+                .of(
+                    "use-item",
+                    WORLD,
+                    "Right-click a block face with an item as a fake player on the server. Places multiparts like ProjectRed wires and gates, and anything else with its own placement logic, with no player in the world.")
+                .arg(string("item", "Item as modid:name or modid:name@meta, as items prints it.").required())
+                .arg(integer("x", "Clicked block x.").required())
+                .arg(integer("y", "Clicked block y.").required())
+                .arg(integer("z", "Clicked block z.").required())
+                .arg(choice("side", "Face clicked. A wire on the floor is placed by clicking the up face of the block under it.", "down", "up", "north", "south", "west", "east").def("up"))
+                .arg(number("yaw", "Player yaw in degrees, for placement that follows the player's facing. 0 faces south.").def(0L))
+                .arg(number("pitch", "Player pitch in degrees.").def(0L))
+                .arg(bool("sneak", "Sneak, so the clicked block isn't activated first.").def(Boolean.FALSE))
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .returns("used, consumed, the clicked block and placedAt, the block next to the clicked face, with block, meta and tile class.")
+                .onDedicated()
+                .example("marionette use-item --item ProjRed|Transmission:projectred.transmission.wire@9 --x 47 --y 95 --z 16 --dim 180")
+                .build(),
             CommandSpec.of("items", WORLD, "Find items by display name or registry id, including every GT meta item.")
                 .arg(string("search", "Regex on the display name, case insensitive."))
                 .arg(string("id", "Regex on the registry name."))
