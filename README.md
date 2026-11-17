@@ -91,6 +91,13 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | `command --text "op Name"` on an offline server | `op --player Name` |
 | clicking a language, world or server list row | `ui` lists the rows, then `click-list --index n` |
 | two `--dir` calls to test a server and its client | `@server` and `@client`, in `session` as well |
+| waiting out a slow reactor, crop or long recipe in real time | `tick-warp --speed 0`, which also speeds up AE2, conduits and gates |
+| a client and a player to place ProjectRed wires, gates or covers | `use-item --item ... --x .. --y .. --z ..` as a fake player |
+| a throwaway mod logging a field or redstone every tick | `watch --path heat` or `watch --power`, one line per change |
+| decoding ProjectRed wire and gate NBT by hand | `block`, its `parts` have colours, signals, directions and gate inputs |
+| reflection to see what power a block gets | `redstone`, per side, or `--x2 ..` for a whole box |
+| a hopper or a GUI to reset a machine's contents | `inv`, then `inv-set --slot n --item ... --nbt ...` |
+| relaunching or rebuilding a test area after each run | `snapshot` once, `restore` before every run |
 
 ## How it works
 

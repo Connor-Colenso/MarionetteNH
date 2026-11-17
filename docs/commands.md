@@ -616,7 +616,7 @@ Also works on a dedicated server.
 | `--dim` | integer | no |  | Dimension. Default is the player's. |
 | `--nbt` | boolean | no | `true` | Include tile entity NBT. |
 
-Returns: block, meta, tile class, nbt and a gt summary when it's a GT machine. In a client also client and sync, the NBT keys that differ between the two sides.
+Returns: block, meta, tile class, nbt, a gt summary when it's a GT machine and parts for a multipart, with ProjectRed wires and gates decoded: colour, signal or bundled channels, connections as directions, gate type, front and which inputs and outputs are on. In a client also client and sync, the NBT keys that differ between the two sides.
 
 ```bash
 marionette block --x 10 --y 4 --z 10
@@ -695,6 +695,161 @@ Returns: used, consumed, the clicked block and placedAt, the block next to the c
 
 ```bash
 marionette use-item --item ProjRed|Transmission:projectred.transmission.wire@9 --x 47 --y 95 --z 16 --dim 180
+```
+
+### `redstone`
+
+Redstone power at a block as machines and conduits see it: what reaches it from each side and what it gives out. With a second corner, every powered block in the box.
+
+MCP tool: `redstone`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x, or one corner. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--x2` | integer | no |  | Opposite corner x, to list every powered block in a box. |
+| `--y2` | integer | no |  | Opposite corner y. |
+| `--z2` | integer | no |  | Opposite corner z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+
+Returns: For a block: powered, power (strongest input), strongPower, inputs per side with the block it comes from, and outputs per side. For a box: powered blocks with their power.
+
+```bash
+marionette redstone --x 28 --y 92 --z 11 --dim 180
+```
+
+### `inv`
+
+List the slots of any tile entity's inventory, NBT included.
+
+MCP tool: `inv`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+| `--from` | integer | no |  | First slot to list. |
+| `--to` | integer | no |  | Last slot to list. |
+| `--all` | boolean | no | `false` | Include empty slots. |
+| `--side` | down \| up \| north \| south \| west \| east | no |  | Also list the slots open from this side. |
+
+Returns: tile, size, stackLimit, filled, and slots with their item, count and NBT. sideSlots with --side.
+
+```bash
+marionette inv --x 28 --y 92 --z 9 --dim 180
+```
+
+### `inv-set`
+
+Put an exact stack, NBT included, in one slot of any tile entity's inventory, or empty it. Resets a machine between test runs without a player.
+
+MCP tool: `inv_set`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--slot` | integer | yes |  | Slot number, as inv lists them. |
+| `--item` | string | no |  | Item as modid:name or modid:name@meta. |
+| `--count` | integer | no | `1` | Stack size. The inventory's own limit is not applied. |
+| `--nbt` | string | no |  | Tag as /give writes it, such as {heat:0}. |
+| `--clear` | boolean | no |  | Empty the slot. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+
+Give exactly one of `item`, `clear`.
+
+Returns: slot, before and after.
+
+```bash
+marionette inv-set --x 28 --y 92 --z 9 --dim 180 --slot 0 --item gregtech:gt.540k_Space_Coolantcell --nbt {heat:0}
+```
+
+### `watch`
+
+Record a value every server tick and write a line only when it changes, to read a race between machines tick by tick afterwards. Lines are: server tick, watch name, value. Keeps going through tick-warp's extra ticks.
+
+MCP tool: `watch`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--path` | string | no |  | What to record, a peek path from the root, such as heat or getStackInSlot(4). Empty records the root itself. |
+| `--power` | boolean | no | `false` | Record the redstone power at x y z instead of a path. |
+| `--root` | tile \| world \| server \| player \| class | no | `tile` | Where the path starts, as in peek. |
+| `--class` | string | no |  | For root class, the class whose static members to read. |
+| `--x` | integer | no |  | Block x for root tile or power. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+| `--name` | string | no |  | Name in the log and for --stop. Default w1, w2 and so on. Reusing a name replaces that watch. |
+| `--depth` | integer | no | `0` | How deep to expand an object value, as in peek. |
+| `--every` | integer | no | `1` | Only look every this many ticks. |
+| `--file` | string | no | `marionette/watch.log` | Log file, relative to the game folder. |
+| `--max-lines` | integer | no | `200000` | Stop writing after this many lines. |
+| `--stop` | boolean | no | `false` | Stop the watch called --name, or every watch. |
+
+Returns: Adding: name, file and the first value. --stop: what stopped with its line counts. Neither path nor power: every running watch.
+
+```bash
+marionette watch --name heat --dim 180 --x 28 --y 92 --z 9 --path heat
+```
+
+### `snapshot`
+
+Save a box of blocks and tile entities to a file, to put back with restore. Without a name, lists the saved ones.
+
+MCP tool: `snapshot`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--name` | string | no |  | Snapshot name, letters, digits, dot, dash and underscore. |
+| `--x` | integer | no |  | One corner's x. |
+| `--y` | integer | no |  | One corner's y. |
+| `--z` | integer | no |  | One corner's z. |
+| `--x2` | integer | no |  | The opposite corner's x. |
+| `--y2` | integer | no |  | The opposite corner's y. |
+| `--z2` | integer | no |  | The opposite corner's z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+
+Returns: name, file, dim, from, to, volume, blocks (not air), tiles and bytes. Without a name: dir and snapshots.
+
+```bash
+marionette snapshot --name gates --dim 180 --x 26 --y 90 --z 3 --x2 48 --y2 101 --z2 20
+```
+
+### `restore`
+
+Put a snapshot back: every block, its meta and its tile entity, multipart tiles included. Blocks that hang off a neighbour are placed again until they stay, without dropping items. Neighbours are updated at the end and again two ticks later, once tile entities have set themselves up, and the reply waits for that. Entities are not touched.
+
+MCP tool: `restore`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--name` | string | yes |  | Snapshot name. |
+| `--x` | integer | no |  | Put it here instead, lowest corner x. |
+| `--y` | integer | no |  | Lowest corner y. |
+| `--z` | integer | no |  | Lowest corner z. |
+| `--dim` | integer | no |  | Dimension. Default is the one it was saved in. |
+
+Returns: name, dim, from, to, blocksChanged, tilesRestored, and tilesFailed, missingBlocks or blocksThatWouldNotStay when something couldn't go back.
+
+```bash
+marionette restore --name gates
 ```
 
 ### `items`

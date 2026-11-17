@@ -57,6 +57,12 @@ public final class ServerCommands {
         h.put("gt-feed", this::gtFeed);
         h.put("tick-warp", TickWarp::run);
         h.put("use-item", UseItem::run);
+        h.put("redstone", Redstone::run);
+        h.put("inv", Inventories::list);
+        h.put("inv-set", Inventories::set);
+        h.put("watch", Watch::run);
+        h.put("snapshot", Snapshots::snapshot);
+        h.put("restore", Snapshots::restore);
         return h;
     }
 
@@ -269,6 +275,8 @@ public final class ServerCommands {
         out.putAll(describe(world, x, y, z, Boolean.TRUE.equals(args.get("nbt"))));
         Map<String, Object> gt = GtMachines.brief(world.getTileEntity(x, y, z));
         if (gt != null) out.put("gt", gt);
+        List<Object> parts = Multiparts.describe(world.getTileEntity(x, y, z));
+        if (parts != null) out.put("parts", parts);
         return out;
     }
 
@@ -346,7 +354,7 @@ public final class ServerCommands {
         return Peek.read(root(args), (String) args.get("path"), ((Long) args.get("depth")).intValue());
     }
 
-    private static Object root(Map<String, Object> args) throws ClassNotFoundException {
+    static Object root(Map<String, Object> args) throws ClassNotFoundException {
         String root = (String) args.get("root");
         switch (root) {
             case "tile": {

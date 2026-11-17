@@ -42,6 +42,90 @@ def check(condition, label):
         failures.append(label)
 
 
+def test_tools(sx, sz):
+    """inv, inv-set, redstone, watch, snapshot, restore, and multipart parts in block when ProjectRed is there."""
+    y = 210
+    x = sx + 4
+    setblock = lambda bx, by, bz, block: must("command", "--text", f"/setblock {bx} {by} {bz} {block}")
+    # Only what this test places, so it runs with just the commands in this repo.
+    placed = [(x, y, sz), (x + 1, y, sz), (x + 2, y, sz), (x + 3, y, sz + 2), (x + 4, y, sz + 2), (x + 1, y, sz + 1), (x + 2, y, sz + 1)]
+    clear = lambda: [setblock(bx, by, bz, "minecraft:air") for bx, by, bz in placed]
+    clear()
+    setblock(x + 3, y - 1, sz + 2, "minecraft:stone")
+    setblock(x + 4, y - 1, sz + 2, "minecraft:stone")
+
+    setblock(x, y, sz, "minecraft:chest")
+    put = must("inv-set", "--x", x, "--y", y, "--z", sz, "--slot", 3, "--item", "minecraft:diamond", "--count", 5,
+               "--nbt", '{display:{Name:"marionette"}}')
+    check(put.get("before") is None and (put.get("after") or {}).get("count") == 5, f"inv-set puts an exact stack ({put.get('after')})")
+    listed = must("inv", "--x", x, "--y", y, "--z", sz)
+    slot = (listed.get("slots") or [{}])[0]
+    check(listed.get("size") == 27 and slot.get("slot") == 3 and "marionette" in json.dumps(slot), "inv lists the slot with its NBT")
+    bad = mar("inv-set", "--x", x, "--y", y, "--z", sz, "--slot", 99, "--clear", "true")
+    check(not bad.get("ok") and bad["error"]["code"] == "bad_args", "inv-set refuses a slot that isn't there")
+
+    lamp = (x + 2, y, sz)
+    setblock(*lamp, "minecraft:redstone_lamp")
+    watch = must("watch", "--name", "lamp", "--power", "true", "--x", lamp[0], "--y", lamp[1], "--z", lamp[2])
+    # A pack server only knows vanilla methods by their SRG names.
+    slot_path = "getStackInSlot(3)" if mar("peek", "--x", x, "--y", y, "--z", sz, "--path", "getStackInSlot(3)").get("ok") else "func_70301_a(3)"
+    stack = must("watch", "--name", "diamonds", "--x", x, "--y", y, "--z", sz, "--path", slot_path)
+    count_of = lambda value: json.loads(value).get("count") if value.startswith("{") else None
+    check(watch.get("value") == "0" and count_of(stack.get("value", "")) == 5, f"watch starts with the current values ({watch.get('value')}, {stack.get('value')})")
+    setblock(x + 1, y, sz, "minecraft:redstone_block")
+    must("wait-for", "--ticks", 3, "--timeout", 20)
+    power = must("redstone", "--x", lamp[0], "--y", lamp[1], "--z", lamp[2])
+    check(power.get("powered") is True and power.get("power") == 15 and "west" in power.get("inputs", {}), f"redstone sees the block west of the lamp ({power.get('inputs')})")
+    box = must("redstone", "--x", x, "--y", y, "--z", sz, "--x2", x + 4, "--y2", y, "--z2", sz + 2)
+    check(any(p.get("x") == lamp[0] for p in box.get("powered", [])), "redstone over a box lists the powered lamp")
+    source = must("redstone", "--x", x + 1, "--y", y, "--z", sz)
+    check(source.get("outputs", {}).get("east", {}).get("power") == 15, "redstone shows what a block gives out")
+    must("inv-set", "--x", x, "--y", y, "--z", sz, "--slot", 3, "--item", "minecraft:diamond", "--count", 7)
+    setblock(x + 1, y, sz, "minecraft:air")
+    must("wait-for", "--ticks", 3, "--timeout", 20)
+    stopped = must("watch", "--stop", "true")
+    log_path = watch.get("file", "")
+    lines = [l.split(" ", 2) for l in open(log_path, encoding="utf-8").read().splitlines() if l and not l.startswith("#")] if os.path.isfile(log_path) else []
+    lamp_values = [l[2] for l in lines if l[1] == "lamp"]
+    stack_values = [count_of(l[2]) for l in lines if l[1] == "diamonds"]
+    check(lamp_values[-3:] == ["0", "15", "0"], f"watch logs the power each time it changes ({lamp_values[-3:]})")
+    check(stack_values[-2:] == [5, 7], f"watch logs a path each time it changes ({stack_values[-2:]})")
+    check(len(stopped.get("stopped", [])) == 2 and must("watch").get("watches") == [], "watch --stop stops them all")
+
+    projectred = must("mods", "--filter", "ProjRed").get("count", 0) > 0
+    if projectred:
+        wire = must("use-item", "--item", "ProjRed|Transmission:projectred.transmission.wire@1", "--x", x + 3, "--y", y - 1, "--z", sz + 2)
+        gate = must("use-item", "--item", "ProjRed|Integration:projectred.integration.gate@2", "--x", x + 4, "--y", y - 1, "--z", sz + 2)
+        check(wire.get("used") and gate.get("used"), "use-item places a ProjectRed wire and gate")
+        parts = must("block", "--x", x + 3, "--y", y, "--z", sz + 2, "--nbt", "false").get("parts", [])
+        check(len(parts) == 1 and parts[0].get("colour") == "white" and parts[0].get("on") == "down", f"block decodes a wire ({parts})")
+        gparts = must("block", "--x", x + 4, "--y", y, "--z", sz + 2, "--nbt", "false").get("parts", [])
+        check(len(gparts) == 1 and gparts[0].get("gate") == "NOT" and gparts[0].get("front") in ("north", "south", "east", "west")
+              and len(gparts[0].get("inputs", [])) == 1 and gparts[0].get("inputsOn") == [], f"block decodes a gate ({gparts})")
+
+    # A wall torch on the west face of a stone block. Restore reaches the torch before the stone, so it only stays
+    # if restore places it again once the stone is in.
+    setblock(x + 2, y, sz + 1, "minecraft:stone")
+    setblock(x + 1, y, sz + 1, "minecraft:torch 2")
+    snap = must("snapshot", "--name", "verify-tools", "--x", x, "--y", y - 1, "--z", sz, "--x2", x + 4, "--y2", y + 1, "--z2", sz + 2)
+    check(snap.get("volume") == 45 and snap.get("tiles", 0) >= 1 and os.path.isfile(snap.get("file", "")), f"snapshot saves the box ({snap.get('tiles')} tiles)")
+    check(any(s.get("name") == "verify-tools" for s in must("snapshot").get("snapshots", [])), "snapshot without a name lists it")
+    clear()
+    gone = mar("inv", "--x", x, "--y", y, "--z", sz)
+    check(not gone.get("ok"), "the chest is gone before restore")
+    back = must("restore", "--name", "verify-tools")
+    check(back.get("tilesRestored", 0) == snap.get("tiles") and "tilesFailed" not in back, f"restore puts every tile back ({back})")
+    torch = must("block", "--x", x + 1, "--y", y, "--z", sz + 1, "--nbt", "false")
+    check(torch.get("block") == "minecraft:torch" and torch.get("meta") == 2 and "blocksThatWouldNotStay" not in back,
+          f"restore keeps a torch whose wall comes after it ({torch.get('block')}@{torch.get('meta')})")
+    again = must("inv", "--x", x, "--y", y, "--z", sz)
+    check(((again.get("slots") or [{}])[0].get("item") or {}).get("count") == 7, "the chest has its diamonds again")
+    if projectred:
+        parts = must("block", "--x", x + 3, "--y", y, "--z", sz + 2, "--nbt", "false").get("parts", [])
+        check(len(parts) == 1 and parts[0].get("colour") == "white", f"restore brings a multipart back ({parts})")
+    clear()
+
+
 def main():
     global args
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -113,6 +197,8 @@ def main():
     check(perf.get("ticks", {}).get("count", 0) > 0 and "server" in perf, "perf measures ticks")
     profile = must("profile", "--seconds", 3, "--top", 5, "--timeout", 60)
     check(profile.get("thread") == "Server thread" and os.path.isfile(profile.get("path", "")), f"profile records the server thread ({profile.get('samples')} samples)")
+
+    test_tools(sx, sz)
 
     if args.gt:
         # The world survives between runs, so each run builds somewhere the last one didn't.

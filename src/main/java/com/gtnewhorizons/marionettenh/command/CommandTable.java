@@ -394,7 +394,7 @@ public final class CommandTable {
                 .arg(integer("dim", "Dimension. Default is the player's."))
                 .arg(bool("nbt", "Include tile entity NBT.").def(Boolean.TRUE))
                 .returns(
-                    "block, meta, tile class, nbt and a gt summary when it's a GT machine. In a client also client and sync, the NBT keys that differ between the two sides.")
+                    "block, meta, tile class, nbt, a gt summary when it's a GT machine and parts for a multipart, with ProjectRed wires and gates decoded: colour, signal or bundled channels, connections as directions, gate type, front and which inputs and outputs are on. In a client also client and sync, the NBT keys that differ between the two sides.")
                 .onDedicated()
                 .example("marionette block --x 10 --y 4 --z 10")
                 .build(),
@@ -464,6 +464,110 @@ public final class CommandTable {
                 .returns("used, consumed, the clicked block and placedAt, the block next to the clicked face, with block, meta and tile class.")
                 .onDedicated()
                 .example("marionette use-item --item ProjRed|Transmission:projectred.transmission.wire@9 --x 47 --y 95 --z 16 --dim 180")
+                .build(),
+            CommandSpec
+                .of(
+                    "redstone",
+                    WORLD,
+                    "Redstone power at a block as machines and conduits see it: what reaches it from each side and what it gives out. With a second corner, every powered block in the box.")
+                .arg(integer("x", "Block x, or one corner.").required())
+                .arg(integer("y", "Block y.").required())
+                .arg(integer("z", "Block z.").required())
+                .arg(integer("x2", "Opposite corner x, to list every powered block in a box."))
+                .arg(integer("y2", "Opposite corner y."))
+                .arg(integer("z2", "Opposite corner z."))
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .returns(
+                    "For a block: powered, power (strongest input), strongPower, inputs per side with the block it comes from, and outputs per side. For a box: powered blocks with their power.")
+                .onDedicated()
+                .example("marionette redstone --x 28 --y 92 --z 11 --dim 180")
+                .build(),
+            CommandSpec.of("inv", WORLD, "List the slots of any tile entity's inventory, NBT included.")
+                .arg(integer("x", "Block x.").required())
+                .arg(integer("y", "Block y.").required())
+                .arg(integer("z", "Block z.").required())
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .arg(integer("from", "First slot to list."))
+                .arg(integer("to", "Last slot to list."))
+                .arg(bool("all", "Include empty slots.").def(Boolean.FALSE))
+                .arg(choice("side", "Also list the slots open from this side.", "down", "up", "north", "south", "west", "east"))
+                .returns("tile, size, stackLimit, filled, and slots with their item, count and NBT. sideSlots with --side.")
+                .onDedicated()
+                .example("marionette inv --x 28 --y 92 --z 9 --dim 180")
+                .build(),
+            CommandSpec
+                .of(
+                    "inv-set",
+                    WORLD,
+                    "Put an exact stack, NBT included, in one slot of any tile entity's inventory, or empty it. Resets a machine between test runs without a player.")
+                .arg(integer("x", "Block x.").required())
+                .arg(integer("y", "Block y.").required())
+                .arg(integer("z", "Block z.").required())
+                .arg(integer("slot", "Slot number, as inv lists them.").required())
+                .arg(string("item", "Item as modid:name or modid:name@meta."))
+                .arg(integer("count", "Stack size. The inventory's own limit is not applied.").def(1L).range(1, 1000000))
+                .arg(string("nbt", "Tag as /give writes it, such as {heat:0}."))
+                .arg(bool("clear", "Empty the slot."))
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .exactlyOneOf("item", "clear")
+                .returns("slot, before and after.")
+                .onDedicated()
+                .example("marionette inv-set --x 28 --y 92 --z 9 --dim 180 --slot 0 --item gregtech:gt.540k_Space_Coolantcell --nbt {heat:0}")
+                .build(),
+            CommandSpec
+                .of(
+                    "watch",
+                    WORLD,
+                    "Record a value every server tick and write a line only when it changes, to read a race between machines tick by tick afterwards. Lines are: server tick, watch name, value. Keeps going through tick-warp's extra ticks.")
+                .arg(string("path", "What to record, a peek path from the root, such as heat or getStackInSlot(4). Empty records the root itself."))
+                .arg(bool("power", "Record the redstone power at x y z instead of a path.").def(Boolean.FALSE))
+                .arg(choice("root", "Where the path starts, as in peek.", "tile", "world", "server", "player", "class").def("tile"))
+                .arg(string("class", "For root class, the class whose static members to read."))
+                .arg(integer("x", "Block x for root tile or power."))
+                .arg(integer("y", "Block y."))
+                .arg(integer("z", "Block z."))
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .arg(string("name", "Name in the log and for --stop. Default w1, w2 and so on. Reusing a name replaces that watch."))
+                .arg(integer("depth", "How deep to expand an object value, as in peek.").def(0L).range(0, 4))
+                .arg(integer("every", "Only look every this many ticks.").def(1L).range(1, 72000))
+                .arg(string("file", "Log file, relative to the game folder.").def("marionette/watch.log"))
+                .arg(integer("max-lines", "Stop writing after this many lines.").def(200000L).range(1, 100000000))
+                .arg(bool("stop", "Stop the watch called --name, or every watch.").def(Boolean.FALSE))
+                .returns(
+                    "Adding: name, file and the first value. --stop: what stopped with its line counts. Neither path nor power: every running watch.")
+                .onDedicated()
+                .example("marionette watch --name heat --dim 180 --x 28 --y 92 --z 9 --path heat")
+                .build(),
+            CommandSpec
+                .of(
+                    "snapshot",
+                    WORLD,
+                    "Save a box of blocks and tile entities to a file, to put back with restore. Without a name, lists the saved ones.")
+                .arg(string("name", "Snapshot name, letters, digits, dot, dash and underscore."))
+                .arg(integer("x", "One corner's x."))
+                .arg(integer("y", "One corner's y."))
+                .arg(integer("z", "One corner's z."))
+                .arg(integer("x2", "The opposite corner's x."))
+                .arg(integer("y2", "The opposite corner's y."))
+                .arg(integer("z2", "The opposite corner's z."))
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .returns("name, file, dim, from, to, volume, blocks (not air), tiles and bytes. Without a name: dir and snapshots.")
+                .onDedicated()
+                .example("marionette snapshot --name gates --dim 180 --x 26 --y 90 --z 3 --x2 48 --y2 101 --z2 20")
+                .build(),
+            CommandSpec
+                .of(
+                    "restore",
+                    WORLD,
+                    "Put a snapshot back: every block, its meta and its tile entity, multipart tiles included. Blocks that hang off a neighbour are placed again until they stay, without dropping items. Neighbours are updated at the end and again two ticks later, once tile entities have set themselves up, and the reply waits for that. Entities are not touched.")
+                .arg(string("name", "Snapshot name.").required())
+                .arg(integer("x", "Put it here instead, lowest corner x."))
+                .arg(integer("y", "Lowest corner y."))
+                .arg(integer("z", "Lowest corner z."))
+                .arg(integer("dim", "Dimension. Default is the one it was saved in."))
+                .returns("name, dim, from, to, blocksChanged, tilesRestored, and tilesFailed, missingBlocks or blocksThatWouldNotStay when something couldn't go back.")
+                .onDedicated()
+                .example("marionette restore --name gates")
                 .build(),
             CommandSpec.of("items", WORLD, "Find items by display name or registry id, including every GT meta item.")
                 .arg(string("search", "Regex on the display name, case insensitive."))
