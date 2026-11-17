@@ -55,6 +55,7 @@ public final class ServerCommands {
         h.put("gt-build", this::gtBuild);
         h.put("gt-place", this::gtPlace);
         h.put("gt-feed", this::gtFeed);
+        h.put("tick-warp", TickWarp::run);
         return h;
     }
 

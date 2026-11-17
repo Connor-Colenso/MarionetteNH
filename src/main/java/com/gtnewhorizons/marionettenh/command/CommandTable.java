@@ -347,6 +347,19 @@ public final class CommandTable {
                 .returns("The integrated server's world time before and after.")
                 .example("marionette tick-step --ticks 20")
                 .build(),
+            CommandSpec
+                .of(
+                    "tick-warp",
+                    TIME,
+                    "Run the server faster than 20 ticks a second by adding whole extra ticks after each real one, FML tick events included, so AE2, conduits and gates keep their timing relative to tile entities.")
+                .arg(
+                    integer("speed", "Ticks per real tick. 1 is normal, 0 runs as many as fit in each real tick.")
+                        .range(0, 1000))
+                .returns(
+                    "speed, ticksPerSecond actually reached, extraTicksRun and msPerExtraTick. Without --speed it only reports.")
+                .onDedicated()
+                .example("marionette tick-warp --speed 0")
+                .build(),
 
             CommandSpec
                 .of(

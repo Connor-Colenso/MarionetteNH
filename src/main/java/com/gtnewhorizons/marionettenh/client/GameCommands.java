@@ -109,6 +109,7 @@ public final class GameCommands {
         h.put("tick-freeze", this::tickFreeze);
         h.put("tick-unfreeze", this::tickUnfreeze);
         h.put("tick-step", this::tickStep);
+        h.put("tick-warp", args -> server("tick-warp", args));
         h.put("dump-tooltips", this::dumpTooltips);
         h.put("items", this::items);
         h.putAll(new CommonCommands(() -> mc.mcDataDir, true, () -> mc.theWorld).handlers());

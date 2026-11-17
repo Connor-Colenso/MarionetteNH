@@ -542,6 +542,24 @@ Returns: The integrated server's world time before and after.
 marionette tick-step --ticks 20
 ```
 
+### `tick-warp`
+
+Run the server faster than 20 ticks a second by adding whole extra ticks after each real one, FML tick events included, so AE2, conduits and gates keep their timing relative to tile entities.
+
+MCP tool: `tick_warp`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--speed` | integer | no |  | Ticks per real tick. 1 is normal, 0 runs as many as fit in each real tick. |
+
+Returns: speed, ticksPerSecond actually reached, extraTicksRun and msPerExtraTick. Without --speed it only reports.
+
+```bash
+marionette tick-warp --speed 0
+```
+
 ## World
 
 ### `command`
