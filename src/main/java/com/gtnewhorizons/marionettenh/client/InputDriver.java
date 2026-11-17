@@ -42,6 +42,12 @@ public final class InputDriver {
 
         /** One notch of the wheel, up when positive, as an event and in getDWheel like a real wheel. */
         void wheel(int direction, boolean pinned, int rawX, int rawY) throws Exception;
+
+        /** Starts or stops dropping input that didn't come from here. */
+        void setLocked(boolean locked) throws Exception;
+
+        /** Runs each tick and frame while locked, to wipe any real key or button state that got through. */
+        void scrub() throws Exception;
     }
 
     private final Backend backend;
@@ -51,6 +57,7 @@ public final class InputDriver {
     private int pinY;
     private final Set<Integer> held = new HashSet<>();
     private final Set<Integer> heldButtons = new HashSet<>();
+    private boolean locked;
 
     public InputDriver() {
         backend = createBackend();
@@ -69,6 +76,24 @@ public final class InputDriver {
 
     public String backendName() {
         return backend.name();
+    }
+
+    /**
+     * Locks the real mouse and keyboard out. Their events get read and thrown away at LWJGL's level, while ours keep
+     * going in underneath, so the game only ever sees Marionette.
+     */
+    public void setLocked(boolean value) {
+        locked = value;
+        try {
+            backend.setLocked(value);
+        } catch (Exception e) {
+            throw new IllegalStateException("could not switch the input lock", e);
+        }
+        if (value) applyPins();
+    }
+
+    public boolean locked() {
+        return locked;
     }
 
     /** Input is one physical mouse, so one command drives it at a time. */
@@ -104,6 +129,11 @@ public final class InputDriver {
     /** Called at the start of each client tick and frame, because LWJGL's poll overwrites the mouse every frame. */
     public void applyPins() {
         try {
+            if (locked) {
+                backend.scrub();
+                // Catches anything that grabs the mouse without going through MouseHelper.
+                if (Mouse.isGrabbed()) Mouse.setGrabbed(false);
+            }
             if (pinned) backend.setMouse(pinX, pinY);
             for (int key : held) {
                 backend.setKeyHeld(key, true);
@@ -119,6 +149,12 @@ public final class InputDriver {
     public void hold(int key) {
         held.add(key);
         setHeld(key, true);
+    }
+
+    /** Lets go of one key held with hold, before the command finishes. */
+    public void unhold(int key) {
+        if (!held.remove(key)) return;
+        setHeld(key, false);
     }
 
     private void setHeld(int key, boolean value) {
@@ -205,7 +241,12 @@ public final class InputDriver {
         private final Field implementation;
         private final Field buttons;
         private final Field dwheel;
-        private boolean proxied;
+        private final Field keyImplementation;
+        private Object proxy;
+        private volatile Object real;
+        private volatile boolean locked;
+        private final boolean[] heldKeys = new boolean[256];
+        private ByteBuffer scratch;
         private volatile int heldMask;
         private volatile boolean pollPinned;
         private volatile int pollX;
@@ -220,6 +261,7 @@ public final class InputDriver {
             keyDown = Reflect.field(org.lwjgl.input.Keyboard.class, "keyDownBuffer");
             buttons = Reflect.field(Mouse.class, "buttons");
             dwheel = Reflect.field(Mouse.class, "dwheel");
+            keyImplementation = Reflect.field(org.lwjgl.input.Keyboard.class, "implementation");
         }
 
         @Override
@@ -245,35 +287,103 @@ public final class InputDriver {
         /**
          * Setting Mouse.x only lasts until the next poll, and packs can poll in the middle of a frame (Angelica's
          * MainThreadPump does). Wrapping LWJGL's input implementation pins the position for every poll, whoever makes
-         * it.
+         * it. The input lock filters at the same spot. Checked every time, since recreating the display (F11) puts
+         * a fresh implementation back.
          */
         private void installPollProxy() throws Exception {
-            if (proxied) return;
-            Object real = implementation.get(null);
-            Class<?> type = implementation.getType();
-            Object proxy = Proxy
-                .newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (self, method, args) -> {
-                    Object result;
-                    try {
-                        method.setAccessible(true);
-                        result = method.invoke(real, args);
-                    } catch (InvocationTargetException e) {
-                        throw e.getCause();
+            if (proxy == null) {
+                Class<?> type = implementation.getType();
+                proxy = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, this::intercept);
+            }
+            Object current = implementation.get(null);
+            if (current != proxy) {
+                real = current;
+                implementation.set(null, proxy);
+            }
+            // Keyboard only needs it for the lock. It holds the same object as Mouse.
+            if (locked && keyImplementation.get(null) != proxy) keyImplementation.set(null, proxy);
+        }
+
+        private Object forward(Method method, Object[] args) throws Throwable {
+            try {
+                method.setAccessible(true);
+                return method.invoke(real, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }
+
+        private Object intercept(Object self, Method method, Object[] args) throws Throwable {
+            String name = method.getName();
+            if (locked) {
+                switch (name) {
+                    case "readMouse":
+                    case "readKeyboard":
+                        // Real events, still read out so LWJGL's own queue doesn't fill up, then dropped. Ours were
+                        // appended straight to the read buffer and stay in it.
+                        ByteBuffer target = (ByteBuffer) args[0];
+                        if (scratch == null || scratch.capacity() < target.capacity()) {
+                            scratch = ByteBuffer.allocate(target.capacity());
+                        }
+                        scratch.clear();
+                        forward(method, new Object[] { scratch });
+                        return null;
+                    case "setCursorPosition":
+                        // Moves the real cursor, wherever the user has it.
+                        return null;
+                    default:
+                        break;
+                }
+            }
+            Object result = forward(method, args);
+            if ("pollMouse".equals(name)) {
+                IntBuffer coords = (IntBuffer) args[0];
+                ByteBuffer state = (ByteBuffer) args[1];
+                if (pollPinned && !Mouse.isGrabbed()) {
+                    coords.put(0, pollX);
+                    coords.put(1, pollY);
+                } else if (locked) {
+                    // Stays where it was, so the real cursor moving over the window neither hovers nor turns the camera
+                    boolean grabbed = Mouse.isGrabbed();
+                    coords.put(0, grabbed ? 0 : x.getInt(null));
+                    coords.put(1, grabbed ? 0 : y.getInt(null));
+                }
+                if (locked) {
+                    coords.put(2, 0);
+                    for (int i = 0; i < state.limit(); i++) {
+                        state.put(i, (byte) 0);
                     }
-                    if (!"pollMouse".equals(method.getName())) return result;
-                    if (pollPinned && !Mouse.isGrabbed()) {
-                        IntBuffer coords = (IntBuffer) args[0];
-                        coords.put(0, pollX);
-                        coords.put(1, pollY);
-                    }
-                    int mask = heldMask;
-                    for (int i = 0; mask != 0; i++, mask >>>= 1) {
-                        if ((mask & 1) != 0) ((ByteBuffer) args[1]).put(i, (byte) 1);
-                    }
-                    return result;
-                });
-            implementation.set(null, proxy);
-            proxied = true;
+                }
+                int mask = heldMask;
+                for (int i = 0; mask != 0; i++, mask >>>= 1) {
+                    if ((mask & 1) != 0) state.put(i, (byte) 1);
+                }
+            } else if (locked && "pollKeyboard".equals(name)) {
+                wipeKeys((ByteBuffer) args[0]);
+            }
+            return result;
+        }
+
+        private void wipeKeys(ByteBuffer keys) {
+            for (int i = 0; i < keys.limit(); i++) {
+                keys.put(i, (byte) (i < heldKeys.length && heldKeys[i] ? 1 : 0));
+            }
+        }
+
+        @Override
+        public void setLocked(boolean value) throws Exception {
+            locked = value;
+            installPollProxy();
+        }
+
+        @Override
+        public void scrub() throws Exception {
+            installPollProxy();
+            wipeKeys((ByteBuffer) keyDown.get(null));
+            ByteBuffer state = (ByteBuffer) buttons.get(null);
+            for (int i = 0; i < state.limit(); i++) {
+                state.put(i, (byte) ((heldMask >>> i & 1) != 0 ? 1 : 0));
+            }
         }
 
         @Override
@@ -328,6 +438,7 @@ public final class InputDriver {
 
         @Override
         public void setKeyHeld(int key, boolean held) throws Exception {
+            if (key >= 0 && key < heldKeys.length) heldKeys[key] = held;
             ((ByteBuffer) keyDown.get(null)).put(key, (byte) (held ? 1 : 0));
         }
     }
@@ -349,9 +460,14 @@ public final class InputDriver {
         private final Method toSdlButton;
         private final Method addWheel;
         private final Class<?> config;
+        private final ClassLoader loader;
+        private int heldBits;
+        private boolean locked;
+        private ByteBuffer realKeys;
+        private ByteBuffer lockedKeys;
 
         Lwjgl3ifyBackend(Class<?> mouse) throws ReflectiveOperationException {
-            ClassLoader loader = mouse.getClassLoader();
+            loader = mouse.getClassLoader();
             x = Reflect.field(mouse, "x");
             y = Reflect.field(mouse, "y");
             latestX = Reflect.field(mouse, "latestX");
@@ -426,6 +542,7 @@ public final class InputDriver {
         public void setButtonHeld(int button, boolean held) throws Exception {
             // lwjgl3ify overwrites this from SDL every time it pumps events, which is why applyPins keeps setting it
             int bit = 1 << (((Number) toSdlButton.invoke(null, button)).intValue() - 1);
+            heldBits = held ? heldBits | bit : heldBits & ~bit;
             int flags = buttonFlags.getInt(null);
             buttonFlags.setInt(null, held ? flags | bit : flags & ~bit);
         }
@@ -441,6 +558,46 @@ public final class InputDriver {
                 delta /= ((Number) speed).doubleValue();
             }
             addWheel.invoke(null, delta);
+        }
+
+        /**
+         * Real input reaches lwjgl3ify as SDL events, and ours never goes through SDL, so switching those event types
+         * off in SDL drops exactly the real ones. SDL still tracks key state for them, so isKeyDown gets a blank
+         * array of our own while locked.
+         */
+        @Override
+        public void setLocked(boolean value) throws Exception {
+            Class<?> events = Class.forName("org.lwjgl.sdl.SDLEvents", true, loader);
+            Method setEnabled = events.getMethod("SDL_SetEventEnabled", int.class, boolean.class);
+            for (String type : new String[] { "SDL_EVENT_KEY_DOWN", "SDL_EVENT_KEY_UP", "SDL_EVENT_TEXT_EDITING",
+                "SDL_EVENT_TEXT_INPUT", "SDL_EVENT_MOUSE_MOTION", "SDL_EVENT_MOUSE_BUTTON_DOWN",
+                "SDL_EVENT_MOUSE_BUTTON_UP", "SDL_EVENT_MOUSE_WHEEL" }) {
+                setEnabled.invoke(
+                    null,
+                    events.getField(type)
+                        .getInt(null),
+                    !value);
+            }
+            locked = value;
+            if (value) {
+                scrub();
+            } else if (lockedKeys != null && keyArray.get(null) == lockedKeys) {
+                keyArray.set(null, realKeys);
+            }
+        }
+
+        @Override
+        public void scrub() throws Exception {
+            if (!locked) return;
+            Object current = keyArray.get(null);
+            // A new window brings a new SDL array, so swap again when it isn't ours.
+            if (current != null && current != lockedKeys) {
+                realKeys = (ByteBuffer) current;
+                lockedKeys = ByteBuffer.allocateDirect(realKeys.limit());
+                keyArray.set(null, lockedKeys);
+            }
+            // lwjgl3ify copies SDL's real button state in after every pump.
+            buttonFlags.setInt(null, heldBits);
         }
 
         @Override

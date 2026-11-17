@@ -28,6 +28,7 @@ public final class CommandTable {
     public static final String CODE = "Code";
     public static final String PROFILE = "Profile";
     public static final String DUMP = "Dump";
+    public static final String RENDER = "Render";
 
     private static final ArgSpec TIMEOUT_30 = number("timeout", "Give up after this many seconds.").def(30L);
 
@@ -52,17 +53,31 @@ public final class CommandTable {
                 .arg(string("server", "Also join this server, host or host:port, and wait until you are in."))
                 .arg(bool("restart", "Stop a game already running in that folder first.").def(Boolean.FALSE))
                 .arg(string("jvm", "Extra JVM arguments, such as -Duser.language=de."))
+                .arg(
+                    string(
+                        "without-mod",
+                        "Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch."))
+                .arg(
+                    string(
+                        "renderdoc",
+                        "Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or"
+                            + " librenderdoc.so, or true for the usual install folder."))
+                .arg(
+                    bool(
+                        "input-lock",
+                        "Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working.")
+                            .def(Boolean.TRUE))
                 .arg(number("timeout", "Give up after this many seconds. The game is left running.").def(600L))
                 .atMostOneOf("world", "server")
                 .returns(
-                    "ready, seconds, gameDir, log and the hello reply. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.")
+                    "ready, seconds, gameDir, log and the hello reply, withoutMods when jars were set aside. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.")
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")
                 .build(),
             CommandSpec
                 .of("stop", SESSION, "Quit the game and wait until it has gone. Kills it if it won't quit or answer.")
                 .arg(number("timeout", "Seconds to wait before killing it.").def(30L))
-                .returns("stopped, forced and seconds.")
+                .returns("stopped, forced and seconds, and restoredMods when launch --without-mod had set jars aside.")
                 .cliOnly()
                 .example("marionette stop")
                 .build(),
@@ -100,19 +115,22 @@ public final class CommandTable {
                         + " Scrolling lists (GuiSlot, like languages, worlds and servers) with size, selection, scroll and where each visible row is.")
                 .example("marionette ui")
                 .build(),
-            CommandSpec
-                .of(
-                    "tooltip",
-                    OBSERVE,
-                    "Hover the real mouse over a slot or point and capture what NEI actually draws.")
+            CommandSpec.of(
+                "tooltip",
+                OBSERVE,
+                "Hover the real mouse over a slot or point and capture what NEI actually draws. Or read the tooltip of the held or a hotbar item with no screen open.")
                 .arg(integer("slot", "Container slot index, as listed by ui."))
                 .arg(integer("x", "GUI x to hover, with y."))
                 .arg(integer("y", "GUI y to hover, with x."))
+                .arg(bool("held", "The item in the player's hand. No screen needed."))
+                .arg(integer("hotbar", "Hotbar slot 0 to 8. No screen needed.").range(0, 8))
                 .arg(
                     integer("frames", "Frames to hover before giving up on a tooltip.").def(5L)
                         .range(1, 600))
-                .exactlyOneOf("slot", "x")
-                .returns("Lines with formatting codes, the same lines as plain text, and the hovered item.")
+                .exactlyOneOf("slot", "x", "held", "hotbar")
+                .returns(
+                    "Lines with formatting codes, the same lines as plain text, and the hovered item. For held and hotbar also"
+                        + " glint, rarity and lore, built the way the pack's tooltip mod would draw them.")
                 .example("marionette tooltip --slot 9")
                 .build(),
             CommandSpec
@@ -128,14 +146,33 @@ public final class CommandTable {
                 .example("marionette events --since 42")
                 .build(),
             CommandSpec.of("logs", OBSERVE, "Tail a game log, or read the newest crash report.")
-                .arg(choice("source", "Which log to read.", "latest", "fml", "crash").def("latest"))
+                .arg(
+                    choice(
+                        "source",
+                        "Which log to read. Default is latest, or with problems fml, which has every mod's lines.",
+                        "latest",
+                        "fml",
+                        "crash"))
                 .arg(
                     integer("lines", "Most lines to return.").def(200L)
                         .range(1, 100000))
                 .arg(string("grep", "Only lines matching this regex."))
+                .arg(
+                    bool(
+                        "problems",
+                        "Instead of lines, list the errors, fatals and stack traces, repeats folded together.")
+                            .def(Boolean.FALSE))
+                .arg(bool("warnings", "With problems, count WARN lines too.").def(Boolean.FALSE))
+                .arg(
+                    integer(
+                        "cursor",
+                        "With problems, only look at what was logged after this cursor, as returned by an earlier call.")
+                            .range(0, Long.MAX_VALUE))
                 .returns(
                     "path, lines, total line count and the charset it was decoded with. When the game is gone the CLI"
-                        + " reads the files itself and marks the reply offline:true.")
+                        + " reads the files itself and marks the reply offline:true. With problems: distinct, occurrences,"
+                        + " problems (level, logger, thread, message, count, line, stack) and cursor, to pass back next time"
+                        + " so only new ones show.")
                 .offline()
                 .onDedicated()
                 .example("marionette logs --source crash")
@@ -168,7 +205,25 @@ public final class CommandTable {
                 .of("screenshot", OBSERVE, "Save a screenshot of the finished frame through the game's own path.")
                 .arg(string("name", "File name without .png. Letters, digits, dot, dash and underscore."))
                 .arg(bool("clean", "Hide the HUD and chat for this shot, like F1.").def(Boolean.FALSE))
-                .returns("path, width, height and bytes.")
+                .arg(
+                    string(
+                        "count",
+                        "Count pixels in this region, x0,y0,x1,y1 in image pixels from the top left, ends included. Whole"
+                            + " image when only colours are given."))
+                .arg(string("rgb-min", "Lowest r,g,b a counted pixel may have, 0 to 255 each. Default 0,0,0."))
+                .arg(string("rgb-max", "Highest r,g,b a counted pixel may have. Default 255,255,255."))
+                .arg(
+                    string(
+                        "diff",
+                        "Compare with an earlier screenshot of this name (no .png) and say how many pixels differ."))
+                .arg(
+                    integer("tolerance", "With diff, how far apart a colour channel may be before a pixel counts.")
+                        .def(0L)
+                        .range(0, 255))
+                .returns(
+                    "path, width, height, bytes and the open screen, with a warning when there is one. With count or a colour: region, total, matched, fraction and the mean colour of the region."
+                        + " With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image,"
+                        + " a copy with the changed pixels in magenta.")
                 .example("marionette screenshot --name after-click")
                 .build(),
 
@@ -239,10 +294,14 @@ public final class CommandTable {
             CommandSpec.of("key", ACT, "Press a key with a real keyboard event. KeyBindings and GUIs see it normally.")
                 .arg(string("key", "LWJGL key name such as E, ESCAPE or RETURN.").required())
                 .arg(
+                    string(
+                        "with",
+                        "Keys held around it, comma separated, such as F3 for F3+G or LSHIFT,LCONTROL. Pressed first, let go last."))
+                .arg(
                     integer("hold-ticks", "Client ticks to hold it down.").def(1L)
                         .range(1, 1200))
-                .returns("key, code and the screen afterwards.")
-                .example("marionette key --key E")
+                .returns("key, code, the keys held with it and the screen afterwards.")
+                .example("marionette key --key G --with F3")
                 .build(),
             CommandSpec.of("type", ACT, "Type text with real keyboard events, into whatever has focus.")
                 .arg(string("text", "ASCII letters, digits, space and common punctuation.").required())
@@ -332,6 +391,17 @@ public final class CommandTable {
                 .example("marionette language --code ru_RU")
                 .build(),
 
+            CommandSpec
+                .of(
+                    "input-lock",
+                    ACT,
+                    "Lock your real mouse and keyboard out of the game, so only Marionette drives it. No keys, chat,"
+                        + " Escape, looking or clicks get through, and the game never grabs the cursor. On by default"
+                        + " after launch.")
+                .arg(bool("off", "Give the game back to the real mouse and keyboard.").def(Boolean.FALSE))
+                .returns("inputLocked, and mouseGrabbed, which is false while locked.")
+                .example("marionette input-lock --off")
+                .build(),
             CommandSpec.of("tick-freeze", TIME, "Stop the world in singleplayer. GUIs and rendering keep running.")
                 .returns("frozen:true and the world time it stopped at.")
                 .example("marionette tick-freeze")
@@ -383,6 +453,22 @@ public final class CommandTable {
                     "player, uuid, online, onlineMode, op, and removed, older entries for that name with another UUID.")
                 .onDedicated()
                 .example("marionette op --player Developer --timeout 120")
+                .build(),
+            CommandSpec.of(
+                "weather",
+                WORLD,
+                "Set the weather and time of day, and hold them so rain or nightfall can't spoil a run of screenshots. With neither, holds what's there now.")
+                .arg(choice("set", "Weather to switch to.", "clear", "rain", "thunder"))
+                .arg(integer("time", "Time of day in ticks, 0 to 23999. 6000 is noon, 18000 midnight.").range(0, 23999))
+                .arg(
+                    bool(
+                        "hold",
+                        "Keep it this way: the daylight cycle stops and the weather timers can't run out. false lets both run again.")
+                            .def(Boolean.TRUE))
+                .returns(
+                    "weather, time, held, and per dimension raining, thundering and the ticks left on each timer. A client snaps its own sky to match instead of fading.")
+                .onDedicated()
+                .example("marionette weather --set clear --time 6000")
                 .build(),
             CommandSpec.of(
                 "block",
@@ -446,6 +532,120 @@ public final class CommandTable {
                     "value and its class. In the pack vanilla members have SRG names like field_71439_g, mod members keep theirs.")
                 .onDedicated()
                 .example("marionette peek --path mMetaTileEntity.mEfficiency")
+                .build(),
+            CommandSpec
+                .of(
+                    "poke",
+                    WORLD,
+                    "Set a field on a live object by path: flip a config flag, force a machine's state, change a"
+                        + " constant a test depends on. The write half of peek.")
+                .arg(
+                    string(
+                        "path",
+                        "Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2].")
+                            .required())
+                .arg(
+                    string(
+                        "value",
+                        "New value as text: a number, true or false, a string, an enum constant's name, or null.")
+                            .required())
+                .arg(
+                    choice(
+                        "root",
+                        "Where the path starts.",
+                        "tile",
+                        "world",
+                        "server",
+                        "player",
+                        "mc",
+                        "screen",
+                        "class").def("tile"))
+                .arg(string("class", "For root class, the class whose static members to set."))
+                .arg(choice("side", "Which thread and world to write on.", "server", "client").def("server"))
+                .arg(
+                    integer("depth", "How many levels of object fields to expand in before and after.").def(1L)
+                        .range(0, 4))
+                .arg(integer("x", "Block x. Default is what the crosshair is on."))
+                .arg(integer("y", "Block y."))
+                .arg(integer("z", "Block z."))
+                .arg(integer("dim", "Dimension. Default is the player's."))
+                .returns(
+                    "owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in.")
+                .onDedicated()
+                .example("marionette poke --root class --class com.example.Config --path debugRender --value true")
+                .build(),
+            CommandSpec.of(
+                "fill",
+                WORLD,
+                "Fill a box with a block, which 1.7.10 has no command for. Clears a test area or builds a floor or room in one go.")
+                .arg(integer("x", "One corner's x.").required())
+                .arg(integer("y", "One corner's y.").required())
+                .arg(integer("z", "One corner's z.").required())
+                .arg(integer("x2", "The opposite corner's x.").required())
+                .arg(integer("y2", "The opposite corner's y.").required())
+                .arg(integer("z2", "The opposite corner's z.").required())
+                .arg(string("block", "Block as modid:name or modid:name@meta. air clears.").def("minecraft:air"))
+                .arg(string("replace", "Only replace blocks whose id@meta matches this regex."))
+                .arg(bool("hollow", "Only the outer shell gets the block, the inside becomes air.").def(Boolean.FALSE))
+                .arg(integer("dim", "Dimension. Default is the player's."))
+                .returns("dim, block, meta, volume and changed. Neighbours aren't updated, so nothing falls or flows.")
+                .onDedicated()
+                .example("marionette fill --x 0 --y 4 --z 0 --x2 15 --y2 20 --z2 15")
+                .build(),
+            CommandSpec
+                .of(
+                    "entities",
+                    WORLD,
+                    "List the entities in a cube, and optionally remove them. scan only sees blocks.")
+                .arg(integer("x", "Centre x. Default is the player."))
+                .arg(integer("y", "Centre y."))
+                .arg(integer("z", "Centre z."))
+                .arg(integer("dim", "Dimension. Default is the player's."))
+                .arg(number("radius", "Half the side of the cube.").def(16L))
+                .arg(string("class", "Only entities whose class or registered name matches this regex."))
+                .arg(bool("nbt", "Include each entity's NBT.").def(Boolean.FALSE))
+                .arg(bool("kill", "Remove the matching entities, players excepted.").def(Boolean.FALSE))
+                .arg(
+                    integer("limit", "Most entities to list.").def(100L)
+                        .range(1, 5000))
+                .returns(
+                    "count, byClass and entities with id, class, type, name, position, health, the stack of a dropped item and nbt. killed with kill.")
+                .onDedicated()
+                .example("marionette entities --class EntityItem --kill")
+                .build(),
+            CommandSpec.of(
+                "tp",
+                WORLD,
+                "Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to that world's spawn.")
+                .arg(number("x", "World x, with z. Default is the dimension's spawn."))
+                .arg(number("y", "World y. Default is the top block there."))
+                .arg(number("z", "World z, with x."))
+                .arg(integer("dim", "Dimension to go to. Default is where the player is."))
+                .arg(number("yaw", "Yaw in degrees."))
+                .arg(number("pitch", "Pitch in degrees."))
+                .arg(string("player", "Player name. Default is you, or the only player on a server."))
+                .returns(
+                    "player, from, dim, x, y, z, yaw and pitch. In a client it answers once the client is in the new world.")
+                .onDedicated()
+                .example("marionette tp --dim -1")
+                .build(),
+            CommandSpec.of(
+                "give",
+                WORLD,
+                "Put an exact stack in an exact slot, NBT included, and optionally in the hand. /give only finds the first free slot.")
+                .arg(string("item", "Item as modid:name or modid:name@meta, as items prints it.").required())
+                .arg(
+                    integer("count", "Stack size.").def(1L)
+                        .range(1, 64 * 36))
+                .arg(string("nbt", "Tag as /give writes it, such as {display:{Name:\"Test\"}}."))
+                .arg(integer("hotbar", "Hotbar slot 0 to 8 to put it in, which also selects it.").range(0, 8))
+                .arg(integer("slot", "Inventory slot 0 to 35 to put it in, 0 to 8 being the hotbar.").range(0, 35))
+                .arg(string("player", "Player name. Default is you, or the only player on a server."))
+                .atMostOneOf("hotbar", "slot")
+                .returns(
+                    "player, item, and slot, held and replaced when a slot was named, otherwise added and noRoomFor.")
+                .onDedicated()
+                .example("marionette give --item gregtech:gt.metaitem.01@32600 --hotbar 0")
                 .build(),
             CommandSpec
                 .of(
@@ -691,6 +891,42 @@ public final class CommandTable {
                 .example("marionette class-info --name gregtech.api.util.GTRecipe --member ^m")
                 .build(),
             CommandSpec.of(
+                "hotswap",
+                CODE,
+                "Swap rebuilt classes into the running game, so a code change doesn't cost a relaunch. They go through"
+                    + " the same transformers a normal load does, and changed mixins are reloaded and their targets"
+                    + " rebuilt. Method bodies, plus new private static methods and lambdas on Java 8. A new field or"
+                    + " other new method still needs a relaunch.")
+                .arg(
+                    string(
+                        "from",
+                        "Where the rebuilt classes are, comma separated: a jar, a classes folder, or a build/libs folder"
+                            + " (newest jar of the right kind). Default is the class folders the game runs from, which"
+                            + " covers a dev run after gradlew classes."))
+                .arg(string("class", "Only classes whose name matches this regex."))
+                .arg(bool("dry-run", "Say what would be swapped and change nothing.").def(Boolean.FALSE))
+                .returns(
+                    "sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet),"
+                        + " added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with"
+                        + " the JVM's reason for each class it refused.")
+                .onDedicated()
+                .example("marionette hotswap --from build/libs")
+                .build(),
+            CommandSpec.of(
+                "sqlite",
+                CODE,
+                "Run a query on a SQLite file in the game folder, read only, with the SQLite driver a mod already brought (Tempora and the like).")
+                .arg(string("file", "Database file, relative to the game folder.").required())
+                .arg(string("query", "SQL to run. The file is opened read only, so writes fail.").required())
+                .arg(
+                    integer("limit", "Most rows to return.").def(200L)
+                        .range(1, 100000))
+                .arg(TIMEOUT_30)
+                .returns("columns, rows (each a list in column order), count, truncated and the driver it used.")
+                .onDedicated()
+                .example("marionette sqlite --file World/logs.db --query \"select name from sqlite_master\"")
+                .build(),
+            CommandSpec.of(
                 "perf",
                 PROFILE,
                 "Measure the running game for a few seconds: frame times, server tick times, GC, allocation and what's loaded.")
@@ -718,6 +954,58 @@ public final class CommandTable {
                     "path to the .jfr, samples, self (hottest top frames) and inclusive (methods anywhere on the stack).")
                 .onDedicated()
                 .example("marionette profile --seconds 20")
+                .build(),
+
+            CommandSpec.of(
+                "render-list",
+                RENDER,
+                "Record the tile entities the client draws with a special renderer over the next frames: pass, position, classes and whether the tile is stale.")
+                .arg(
+                    integer("frames", "Frames to record.").def(1L)
+                        .range(1, 600))
+                .arg(string("class", "Only tiles or renderers whose class matches this regex."))
+                .arg(number("radius", "Only tiles within this many blocks of the camera."))
+                .arg(
+                    bool("stack", "Also say where each draw was called from, one stack per call site.")
+                        .def(Boolean.FALSE))
+                .arg(
+                    integer("limit", "Most tiles to list.").def(200L)
+                        .range(1, 20000))
+                .arg(TIMEOUT_30)
+                .returns(
+                    "frames, draws, byPass and byRenderer counts, and tiles with position, pass, tile and renderer class, distance, draws, invalid, stale"
+                        + " (the world has a different tile or none there), shadow (drawn by a shader pack's shadow pass) and stack. Tiles drawn"
+                        + " from a baked mesh never reach a renderer and don't show up.")
+                .example("marionette render-list --frames 5 --class Portal --stack")
+                .build(),
+            CommandSpec.of(
+                "f3",
+                RENDER,
+                "Angelica's F3 screen: list its entries, switch one, or open and close the overlay. The world visualisers (solid faces, light levels, section visibility) live here.")
+                .arg(string("id", "Entry id such as minecraft:visualize_solid_faces."))
+                .arg(choice("status", "What to set the entry to.", "alwaysOn", "inOverlay", "never"))
+                .arg(string("filter", "Only list entries whose id matches this regex."))
+                .arg(bool("show", "Open (true) or close (false) the F3 overlay."))
+                .arg(
+                    bool("save", "Keep the change in Angelica's config. Without it the change lasts this session.")
+                        .def(Boolean.FALSE))
+                .returns("overlay, and entries with id, name, status, enabled and whether they can be alwaysOn.")
+                .example("marionette f3 --id minecraft:visualize_solid_faces --status alwaysOn")
+                .build(),
+            CommandSpec.of(
+                "capture-frame",
+                RENDER,
+                "Take a RenderDoc capture of the next frames. The game has to have RenderDoc loaded from the start (launch --renderdoc), run on LWJGL3 (Java 17+) and use a core profile context, which in GTNH means Angelica. In the full pack the game has crashed shortly after every capture so far, so expect to relaunch.")
+                .arg(
+                    integer("frames", "Frames to capture.").def(1L)
+                        .range(1, 10))
+                .arg(
+                    string(
+                        "name",
+                        "Capture file name prefix, inside marionette/captures. Letters, digits, dot, dash and underscore."))
+                .arg(TIMEOUT_30)
+                .returns("paths of the new .rdc files, frames and the RenderDoc API version.")
+                .example("marionette capture-frame --name portal")
                 .build(),
             CommandSpec
                 .of(

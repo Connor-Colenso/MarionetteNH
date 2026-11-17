@@ -97,7 +97,7 @@ class CliTest {
         assertEquals(CommandTable.ALL.size(), tools.size());
         for (Object tool : tools) {
             String name = (String) ((Map<?, ?>) tool).get("name");
-            assertTrue(name.matches("[a-z_]+"), name);
+            assertTrue(name.matches("[a-z0-9_]+"), name);
             assertNotNull(((Map<?, ?>) tool).get("inputSchema"));
         }
     }

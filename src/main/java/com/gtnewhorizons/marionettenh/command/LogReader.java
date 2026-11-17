@@ -43,7 +43,10 @@ public final class LogReader {
     }
 
     public static Map<String, Object> read(File gameDir, Map<String, Object> args) throws IOException {
+        boolean problems = Boolean.TRUE.equals(args.get("problems"));
         String source = (String) args.get("source");
+        // A pack's latest.log can be a few dozen lines, the FML one has everything.
+        if (source == null) source = problems ? "fml" : "latest";
         int limit = ((Long) args.get("lines")).intValue();
         Pattern grep = compile((String) args.get("grep"));
         if ("crash".equals(source)) {
@@ -63,7 +66,63 @@ public final class LogReader {
         if (!file.isFile()) {
             throw new IOException("no such log: " + file);
         }
+        if (problems) {
+            return problems(
+                source,
+                file,
+                limit,
+                grep,
+                Boolean.TRUE.equals(args.get("warnings")),
+                (Long) args.get("cursor"));
+        }
         return result(source, file, limit, grep, false);
+    }
+
+    /** Errors and stack traces logged since the cursor, which is a byte offset that always sits at a line start. */
+    private static Map<String, Object> problems(String source, File file, int limit, Pattern grep, boolean warnings,
+        Long cursor) throws IOException {
+        byte[] data;
+        long start;
+        long firstLine = 1;
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            long length = in.length();
+            // A cursor past the end is from the log of an earlier launch.
+            long from = cursor == null || cursor > length ? 0 : cursor;
+            start = Math.max(from, length - MAX_TAIL_BYTES);
+            byte[] buffer = new byte[1 << 16];
+            long left = start;
+            while (left > 0) {
+                int read = in.read(buffer, 0, (int) Math.min(buffer.length, left));
+                if (read <= 0) break;
+                for (int i = 0; i < read; i++) {
+                    if (buffer[i] == '\n') firstLine++;
+                }
+                left -= read;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+            data = out.toByteArray();
+        }
+        // Stop at the last whole line, the game may be half way through writing the next one.
+        int end = data.length;
+        while (end > 0 && data[end - 1] != '\n') end--;
+        Decoded decoded = decode(Arrays.copyOf(data, end));
+        List<String> lines = new ArrayList<>(Arrays.asList(decoded.text.split("\\r?\\n", -1)));
+        if (!lines.isEmpty() && lines.get(lines.size() - 1)
+            .isEmpty()) {
+            lines.remove(lines.size() - 1);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("source", source);
+        out.put("path", file.getAbsolutePath());
+        out.put("fromLine", firstLine);
+        out.put("linesRead", (long) lines.size());
+        out.putAll(LogProblems.find(lines, firstLine, warnings, grep, limit));
+        out.put("cursor", start + end);
+        return out;
     }
 
     private static Pattern compile(String regex) {

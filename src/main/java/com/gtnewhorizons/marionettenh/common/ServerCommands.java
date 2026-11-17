@@ -48,15 +48,21 @@ public final class ServerCommands {
         Map<String, Handler> h = new LinkedHashMap<>();
         h.put("command", this::command);
         h.put("op", this::op);
+        h.put("weather", Weather::run);
+        h.put("tick-warp", TickWarp::run);
+        h.put("use-item", UseItem::run);
         h.put("block", this::block);
         h.put("scan", this::scan);
         h.put("peek", this::peek);
+        h.put("poke", this::poke);
+        h.put("fill", WorldTools::fill);
+        h.put("entities", WorldTools::entities);
+        h.put("tp", WorldTools::teleport);
+        h.put("give", WorldTools::give);
         h.put("gt-machine", this::gtMachine);
         h.put("gt-build", this::gtBuild);
         h.put("gt-place", this::gtPlace);
         h.put("gt-feed", this::gtFeed);
-        h.put("tick-warp", TickWarp::run);
-        h.put("use-item", UseItem::run);
         h.put("redstone", Redstone::run);
         h.put("inv", Inventories::list);
         h.put("inv-set", Inventories::set);
@@ -352,6 +358,14 @@ public final class ServerCommands {
 
     private Object peek(Map<String, Object> args) throws ReflectiveOperationException {
         return Peek.read(root(args), (String) args.get("path"), ((Long) args.get("depth")).intValue());
+    }
+
+    private Object poke(Map<String, Object> args) throws ReflectiveOperationException {
+        return Peek.write(
+            root(args),
+            (String) args.get("path"),
+            (String) args.get("value"),
+            ((Long) args.get("depth")).intValue());
     }
 
     static Object root(Map<String, Object> args) throws ClassNotFoundException {

@@ -1,0 +1,28 @@
+package com.gtnewhorizons.marionettenh.mixins;
+
+import javax.annotation.Nonnull;
+
+import com.gtnewhorizon.gtnhmixins.builders.IMixins;
+import com.gtnewhorizon.gtnhmixins.builders.MixinBuilder;
+
+public enum Mixins implements IMixins {
+
+    RENDER_LIST(new MixinBuilder("render-list: see every special renderer draw")
+        .addClientMixins("MixinTileEntityRendererDispatcher")
+        .setPhase(Phase.EARLY)),
+    INPUT_LOCK(new MixinBuilder("input-lock: keep the game from grabbing or warping the mouse")
+        .addClientMixins("MixinMouseHelper")
+        .setPhase(Phase.EARLY));
+
+    private final MixinBuilder builder;
+
+    Mixins(MixinBuilder builder) {
+        this.builder = builder;
+    }
+
+    @Nonnull
+    @Override
+    public MixinBuilder getBuilder() {
+        return builder;
+    }
+}

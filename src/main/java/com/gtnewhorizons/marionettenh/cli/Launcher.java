@@ -38,13 +38,15 @@ final class Launcher {
 
     private static Map<String, Object> launch(Map<String, Object> args, String explicitDir)
         throws IOException, InterruptedException {
-        File project = new File(args.containsKey("project") ? (String) args.get("project") : ".").getCanonicalFile();
+        File project = new File(args.containsKey("project") ? MsysPaths.toNative((String) args.get("project")) : ".")
+            .getCanonicalFile();
         String task = (String) args.get("task");
         String command = (String) args.get("command");
         if (command != null && explicitDir == null) {
             return failure("bad_args", "--command needs --dir so I know which game folder to watch");
         }
-        File gameDir = explicitDir != null ? new File(explicitDir).getCanonicalFile() : gameDirFor(project, task);
+        File gameDir = explicitDir != null ? new File(MsysPaths.toNative(explicitDir)).getCanonicalFile()
+            : gameDirFor(project, task);
         if (isUp(gameDir)) {
             if (!Boolean.TRUE.equals(args.get("restart"))) {
                 return failure("already_running", "a game is already running in " + gameDir + ", use --restart");
@@ -55,6 +57,17 @@ final class Launcher {
             if (!Boolean.TRUE.equals(stopped.get("ok"))) return stopped;
         }
         if (isServerTask(task)) acceptEula(gameDir);
+        // Whatever an earlier run left aside goes back first, so the pack starts out whole.
+        List<String> leftOver = ModJars.restore(gameDir);
+        List<String> withoutIds = splitIds((String) args.get("without-mod"));
+        List<String> setAside = new ArrayList<>();
+        if (!withoutIds.isEmpty()) {
+            try {
+                setAside.addAll(ModJars.setAside(gameDir, withoutIds));
+            } catch (IOException e) {
+                return failure("mod_not_found", e.getMessage());
+            }
+        }
 
         ProcessBuilder builder = new ProcessBuilder(launchCommand(project, task, command));
         builder.directory(project);
@@ -74,18 +87,60 @@ final class Launcher {
             String existing = env.get("JAVA_TOOL_OPTIONS");
             env.put("JAVA_TOOL_OPTIONS", (existing == null ? "" : existing + " ") + args.get("jvm"));
         }
+        // Read by InputLock in the game.
+        env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
+        // An environment variable rather than -D, since Java 8 splits JAVA_TOOL_OPTIONS on the space in Program Files.
+        env.remove(RENDERDOC_ENV);
+        if (args.containsKey("renderdoc")) {
+            File library = renderDocLibrary((String) args.get("renderdoc"));
+            if (library == null || !library.isFile()) {
+                restoreQuietly(gameDir);
+                return failure(
+                    "renderdoc_not_found",
+                    "no RenderDoc library at " + library
+                        + ", pass --renderdoc <path to renderdoc.dll or librenderdoc.so>");
+            }
+            env.put(RENDERDOC_ENV, library.getAbsolutePath());
+        }
 
         long started = System.currentTimeMillis();
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         long deadline = started + limitMs;
         Process process = builder.start();
 
-        Map<String, Object> ready = waitReady(gameDir, deadline, process);
+        // A pack task copies the mod under test back into mods/ just before the game starts, so sweep once more then.
+        Runnable sweep = withoutIds.isEmpty() ? null : new Runnable() {
+
+            private boolean done;
+
+            @Override
+            public void run() {
+                if (done || !taskStarted(log, task, command)) return;
+                done = true;
+                try {
+                    setAside.addAll(ModJars.sweep(gameDir, withoutIds));
+                } catch (IOException e) {
+                    // The check after loading says if it got in anyway.
+                }
+            }
+        };
+        Map<String, Object> ready = waitReady(gameDir, deadline, process, sweep);
         if (!Boolean.TRUE.equals(ready.get("ok"))) {
-            return describeFailure(ready, process, log, gameDir);
+            return withRestore(describeFailure(ready, process, log, gameDir), gameDir);
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", Boolean.TRUE);
+        if (!leftOver.isEmpty()) result.put("restoredMods", leftOver);
+        if (!withoutIds.isEmpty()) {
+            result.put("withoutMods", setAside);
+            List<String> loaded = loadedMods(gameDir, withoutIds);
+            if (!loaded.isEmpty()) {
+                return failure(
+                    "still_loaded",
+                    "set the jars aside but the game still loaded " + String.join(", ", loaded)
+                        + ", it may come from the classpath (a dev run) rather than mods/");
+            }
+        }
         result.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
         result.put("gameDir", gameDir.getPath());
         result.put("log", log.getPath());
@@ -99,7 +154,9 @@ final class Launcher {
                     result.put("world", "ignored, a dedicated server already has its world");
                 } else {
                     Map<String, Object> entered = enterWorld(connection, (String) world, deadline);
-                    if (!Boolean.TRUE.equals(entered.get("ok"))) return describeFailure(entered, process, log, gameDir);
+                    if (!Boolean.TRUE.equals(entered.get("ok"))) {
+                        return withRestore(describeFailure(entered, process, log, gameDir), gameDir);
+                    }
                     result.put("world", world);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
                 }
@@ -110,13 +167,96 @@ final class Launcher {
                     result.put("server", "ignored, this is the server");
                 } else {
                     Map<String, Object> joined = joinServer(connection, (String) server, deadline);
-                    if (!Boolean.TRUE.equals(joined.get("ok"))) return describeFailure(joined, process, log, gameDir);
+                    if (!Boolean.TRUE.equals(joined.get("ok"))) {
+                        return withRestore(describeFailure(joined, process, log, gameDir), gameDir);
+                    }
                     result.put("server", server);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
                 }
             }
         }
         return success(result);
+    }
+
+    static final String RENDERDOC_ENV = "MARIONETTE_RENDERDOC";
+    static final String INPUT_LOCK_ENV = "MARIONETTE_INPUT_LOCK";
+
+    static File renderDocLibrary(String value) {
+        if (!"true".equalsIgnoreCase(value)) return new File(MsysPaths.toNative(value));
+        if (WINDOWS) {
+            String programFiles = System.getenv("ProgramFiles");
+            return new File(programFiles == null ? "C:\\Program Files" : programFiles, "RenderDoc\\renderdoc.dll");
+        }
+        for (String path : new String[] { "/usr/lib/librenderdoc.so", "/usr/lib64/librenderdoc.so",
+            "/usr/local/lib/librenderdoc.so", "/usr/lib/x86_64-linux-gnu/librenderdoc.so" }) {
+            if (new File(path).isFile()) return new File(path);
+        }
+        return null;
+    }
+
+    private static void restoreQuietly(File gameDir) {
+        try {
+            ModJars.restore(gameDir);
+        } catch (IOException e) {
+            // The next launch or stop tries again.
+        }
+    }
+
+    static List<String> splitIds(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null) return out;
+        for (String part : raw.split(",")) {
+            if (!part.trim()
+                .isEmpty()) out.add(part.trim());
+        }
+        return out;
+    }
+
+    /** Gradle prints this line once the run task itself starts, after any pack task has finished copying jars. */
+    private static boolean taskStarted(File log, String task, String command) {
+        if (command != null) return true;
+        try {
+            String text = new String(Files.readAllBytes(log.toPath()), StandardCharsets.ISO_8859_1);
+            return text.contains("> Task :" + task);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** A failed launch with the game dead puts the jars straight back. A live game keeps them aside until stop. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> withRestore(Map<String, Object> reply, File gameDir) {
+        Map<String, Object> error = (Map<String, Object>) reply.get("error");
+        if (error == null || !Boolean.FALSE.equals(error.get("processAlive"))) return reply;
+        try {
+            List<String> restored = ModJars.restore(gameDir);
+            if (!restored.isEmpty() && error != null) error.put("restoredMods", restored);
+        } catch (IOException e) {
+            if (error != null) error.put("restoreFailed", e.toString());
+        }
+        return reply;
+    }
+
+    private static List<String> loadedMods(File gameDir, List<String> ids) {
+        List<String> loaded = new ArrayList<>();
+        try (Connection connection = open(gameDir)) {
+            Map<String, Object> reply = connection.call(
+                "mods",
+                CommandTable.get("mods")
+                    .validate(new LinkedHashMap<String, Object>()),
+                30_000);
+            Object result = reply.get("result");
+            if (!(result instanceof Map)) return loaded;
+            for (Object row : (List<?>) ((Map<?, ?>) result).get("mods")) {
+                Object modid = ((Map<?, ?>) row).get("modid");
+                for (String id : ids) {
+                    if (id.equalsIgnoreCase(String.valueOf(modid))) loaded.add(String.valueOf(modid));
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // Can't tell, so don't claim it loaded.
+        }
+        return loaded;
     }
 
     private static Connection open(File gameDir) throws IOException {
@@ -254,6 +394,11 @@ final class Launcher {
 
     /** Blocks until the game says it has loaded. A dead process fails right away instead of running out the clock. */
     static Map<String, Object> waitReady(File gameDir, long deadline, Process process) throws InterruptedException {
+        return waitReady(gameDir, deadline, process, null);
+    }
+
+    static Map<String, Object> waitReady(File gameDir, long deadline, Process process, Runnable eachPoll)
+        throws InterruptedException {
         Map<String, Object> args = new LinkedHashMap<>();
         args.put("ready", Boolean.TRUE);
         String why = "no control file in " + gameDir;
@@ -261,6 +406,7 @@ final class Launcher {
             if (process != null && !process.isAlive()) {
                 return failure("exited", "the launch process ended before the game was ready");
             }
+            if (eachPoll != null) eachPoll.run();
             File file = ControlFile.location(gameDir);
             if (file.isFile()) {
                 long remainingMs = Math.max(1000, deadline - System.currentTimeMillis());
@@ -332,7 +478,20 @@ final class Launcher {
 
     // ---- stop ----
 
+    @SuppressWarnings("unchecked")
     private static Map<String, Object> stop(Map<String, Object> args, File gameDir)
+        throws IOException, InterruptedException {
+        Map<String, Object> reply = stopGame(args, gameDir);
+        // Jars set aside by launch --without-mod go back once the game is gone, and only then.
+        Object result = reply.get("result");
+        if (Boolean.TRUE.equals(reply.get("ok")) && result instanceof Map) {
+            List<String> restored = ModJars.restore(gameDir);
+            if (!restored.isEmpty()) ((Map<String, Object>) result).put("restoredMods", restored);
+        }
+        return reply;
+    }
+
+    private static Map<String, Object> stopGame(Map<String, Object> args, File gameDir)
         throws IOException, InterruptedException {
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         Map<String, Object> result = new LinkedHashMap<>();

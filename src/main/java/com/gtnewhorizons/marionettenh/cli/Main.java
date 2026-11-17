@@ -48,7 +48,7 @@ public final class Main {
             if (args.isEmpty()) return usage("missing value for " + flag);
             String value = args.remove(0);
             if ("--dir".equals(flag)) {
-                dir = value;
+                dir = MsysPaths.toNative(value);
             } else if ("--timeout".equals(flag)) {
                 timeoutMs = (long) (Double.parseDouble(value) * 1000);
             } else {

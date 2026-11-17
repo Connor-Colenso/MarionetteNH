@@ -244,12 +244,146 @@ public final class Peek {
                 else if (types[i] == boolean.class && (text.equals("true") || text.equals("false")))
                     out[i] = Boolean.parseBoolean(text);
                 else if (types[i] == String.class && text.startsWith("\"")) out[i] = unquote(text);
+                else if (types[i].isEnum() && enumConstant(types[i], text) != null)
+                    out[i] = enumConstant(types[i], text);
+                else if (!types[i].isPrimitive() && text.equals("null")) out[i] = null;
                 else return null;
             } catch (NumberFormatException e) {
                 return null;
             }
         }
         return out;
+    }
+
+    private static Object enumConstant(Class<?> type, String text) {
+        for (Object constant : type.getEnumConstants()) {
+            if (((Enum<?>) constant).name()
+                .equalsIgnoreCase(text)) return constant;
+        }
+        return null;
+    }
+
+    // ---- writing ----
+
+    /**
+     * Sets the field, array slot, list element or map value at the end of the path. The reply for the poke command.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    public static Map<String, Object> write(Object root, String path, String text, int depth)
+        throws ReflectiveOperationException {
+        if (path == null || path.isEmpty()) throw new CommandException("bad_args", "poke needs a path to a field");
+        List<String> tokens = split(path);
+        Object owner = root;
+        for (String token : tokens.subList(0, tokens.size() - 1)) {
+            owner = step(owner, token);
+        }
+        String last = tokens.get(tokens.size() - 1);
+        if (last.endsWith(")")) {
+            throw new CommandException("bad_args", "that path ends in a call, use peek to call a method");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("path", path);
+        if (last.endsWith("]")) {
+            int open = last.lastIndexOf('[');
+            String index = last.substring(open + 1, last.length() - 1);
+            Object container = step(owner, last.substring(0, open));
+            if (container == null) throw new CommandException("null_value", "nothing to index at " + last);
+            Object before = index(container, index, last);
+            Class<?> type = container.getClass()
+                .isArray()
+                    ? container.getClass()
+                        .getComponentType()
+                    : before == null ? null : before.getClass();
+            if (type == null) {
+                throw new CommandException("bad_args", "the element there is null, so its type is anyone's guess");
+            }
+            Object value = parse(type, text);
+            if (container.getClass()
+                .isArray()) {
+                Array.set(container, Integer.parseInt(index), value);
+            } else if (container instanceof List) {
+                ((List) container).set(Integer.parseInt(index), value);
+            } else if (container instanceof Map) {
+                for (Object key : ((Map) container).keySet()) {
+                    if (String.valueOf(key)
+                        .equals(unquote(index))) {
+                        ((Map) container).put(key, value);
+                        break;
+                    }
+                }
+            } else {
+                throw new CommandException("bad_args", last + " is not an array, list or map");
+            }
+            out.put("type", type.getName());
+            out.put("before", view(before, depth));
+            out.put("after", view(index(container, index, last), depth));
+            return out;
+        }
+        if (owner == null) throw new CommandException("null_value", "cannot set " + last + " on null");
+        boolean isStatic = owner instanceof Statics;
+        Class<?> type = isStatic ? ((Statics) owner).type : owner.getClass();
+        Field field = findField(type, last, isStatic);
+        if (field == null) {
+            throw new CommandException("not_found", "no field " + last + " on " + type.getName() + nearby(type, last));
+        }
+        Object target = Modifier.isStatic(field.getModifiers()) ? null : owner;
+        Object before = field.get(target);
+        Object value = parse(field.getType(), text);
+        boolean constant = Modifier.isStatic(field.getModifiers()) && Modifier.isFinal(field.getModifiers());
+        try {
+            field.set(target, value);
+        } catch (IllegalAccessException e) {
+            throw new CommandException(
+                "final_field",
+                last + " is static final and the JVM won't let it change. If it's a constant the compiler has copied it"
+                    + " into its users anyway");
+        }
+        out.put(
+            "owner",
+            field.getDeclaringClass()
+                .getName());
+        out.put(
+            "type",
+            field.getType()
+                .getName());
+        out.put("before", view(before, depth));
+        out.put("after", view(field.get(target), depth));
+        if (constant) out.put("warning", "static final, code compiled against a constant keeps the old value");
+        return out;
+    }
+
+    /** Text from the command line as a value of this type. */
+    static Object parse(Class<?> type, String text) {
+        try {
+            if (type == int.class || type == Integer.class) return Integer.decode(text);
+            if (type == long.class || type == Long.class) return Long.decode(text);
+            if (type == short.class || type == Short.class) return Short.decode(text);
+            if (type == byte.class || type == Byte.class) return Byte.decode(text);
+            if (type == double.class || type == Double.class) return Double.parseDouble(text);
+            if (type == float.class || type == Float.class) return Float.parseFloat(text);
+            if (type == char.class || type == Character.class) {
+                if (text.length() == 1) return text.charAt(0);
+                throw new CommandException("bad_args", "a char is one character, got " + text);
+            }
+        } catch (NumberFormatException e) {
+            throw new CommandException("bad_args", text + " is not a " + type.getSimpleName());
+        }
+        if (type == boolean.class || type == Boolean.class) {
+            if (text.equals("true") || text.equals("false")) return Boolean.parseBoolean(text);
+            throw new CommandException("bad_args", "a boolean is true or false, got " + text);
+        }
+        if (!type.isPrimitive() && text.equals("null")) return null;
+        if (type == String.class || type == CharSequence.class || type == Object.class) return unquote(text);
+        if (type.isEnum()) {
+            Object constant = enumConstant(type, text);
+            if (constant != null) return constant;
+            throw new CommandException(
+                "bad_args",
+                text + " is not one of " + java.util.Arrays.toString(type.getEnumConstants()));
+        }
+        throw new CommandException(
+            "bad_args",
+            "can't make a " + type.getName() + " from text. Set a field inside it, or call a setter with peek");
     }
 
     /** Names close to what was asked for, since a wrong guess is the usual reason for getting here. */

@@ -91,6 +91,23 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | `command --text "op Name"` on an offline server | `op --player Name` |
 | clicking a language, world or server list row | `ui` lists the rows, then `click-list --index n` |
 | two `--dir` calls to test a server and its client | `@server` and `@client`, in `session` as well |
+| moving a mod's jar out of `mods/` for a "client without the mod" test | `launch --without-mod tempora`, `stop` puts it back |
+| opening the inventory to read the held item's tooltip | `tooltip --held` or `tooltip --hotbar 3` |
+| a hand rolled PNG decoder to check a colour is on screen | `screenshot --count x0,y0,x1,y1 --rgb-min r,g,b --rgb-max r,g,b` |
+| rain or nightfall spoiling a batch of screenshots | `weather --set clear --time 6000` (holds by default) |
+| opening a mod's SQLite log from Python | `sqlite --file <db> --query "..."`, read only |
+| GL probing to find which tile entity drew something | `render-list --frames 3 --class Portal --stack` |
+| F3 combos and Angelica's visualisers by hand | `key --key G --with F3`, `f3 --id minecraft:visualize_solid_faces --status alwaysOn` |
+| attaching RenderDoc and pressing F12 at the right moment | `launch --renderdoc true`, then `capture-frame` (Java 17+) |
+| keeping hands off the mouse while a screenshot run goes | nothing, `launch` locks your input out of the game. `input-lock --off` to take it back |
+| relaunching the pack to try a changed method | `gradlew reobfJar`, then `hotswap --from build/libs`. In a dev run `gradlew classes`, then `hotswap` |
+| a rebuild to flip a debug flag or config field | `poke --root class --class x.Config --path flag --value true` |
+| a `/setblock` loop to clear or floor a test area (1.7.10 has no `/fill`) | `fill --x .. --y .. --z .. --x2 .. --y2 .. --z2 .. --block minecraft:stone` |
+| rockets and portals to test something in another dimension | `tp --dim -1` |
+| `/give`, then shuffling the item into the hand | `give --item modid:name@meta --hotbar 0`, `--nbt` for a tag |
+| mobs and dropped items left over from the last test | `entities --kill`, or `--class EntityItem` to see what dropped |
+| scrolling the log for exceptions after a change | `logs --problems`, then `--cursor` from its reply to see only new ones |
+| diffing two screenshots in Python | `screenshot --name after --diff before` |
 | waiting out a slow reactor, crop or long recipe in real time | `tick-warp --speed 0`, which also speeds up AE2, conduits and gates |
 | a client and a player to place ProjectRed wires, gates or covers | `use-item --item ... --x .. --y .. --z ..` as a fake player |
 | a throwaway mod logging a field or redstone every tick | `watch --path heat` or `watch --power`, one line per change |
@@ -109,6 +126,12 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 - `client/` is the game side. Handlers run on the client thread, pumped from the tick and render events. Anything that
   spans frames (a click, a hover, a wait) is a `Deferred` polled each frame. Only `hello` is answered on the socket
   thread, so you can tell a hung client from a dead one.
+- `mixins/` is a coremod with early mixins (UniMixins, already in every GTNH pack). Right now that's one inject on
+  `TileEntityRendererDispatcher` for `render-list`, which costs a static boolean read per draw when nothing is recording,
+  and one on `MouseHelper` so `input-lock` can stop the game grabbing or warping the cursor.
+  The coremod also loads RenderDoc before the window opens when `launch --renderdoc` asks for it.
+- `agent/` is the Java agent `hotswap` loads into the game. All it does is keep the `Instrumentation` it is handed. It
+  ships in the CLI jar, which is also the agent jar.
 - `common/` is what also runs on a dedicated server. Commands that touch the world run on the server thread, pumped
   between ticks, and from a client they go to the integrated server's thread the same way. They still answer while the
   world is frozen.
@@ -122,11 +145,46 @@ and never look at the event. `scroll` sends wheel events the same way.
 `InputDriver` has one backend for LWJGL2 (Java 8) and one for lwjgl3ify (Java 17+), because lwjgl3ify replaces those
 classes' internals.
 
+`input-lock` keeps your real mouse and keyboard out while Marionette drives, and `launch` turns it on from the first
+frame (`--input-lock false` to skip it). On LWJGL2 the wrapper around LWJGL's input implementation reads the real events
+and throws them away, freezes the polled cursor and wipes key and button state. On lwjgl3ify the real input arrives as
+SDL events, so those event types get switched off in SDL. Marionette's own events never go through either path, so they
+still land. A `MouseHelper` mixin stops the game grabbing the cursor or warping it to the middle of the window, so the
+pointer stays yours for other windows. Closing the window still works. `input-lock --off` hands everything back.
+
 `tooltip` moves the real mouse and reads back what actually gets drawn. On LWJGL2 the position is pinned at LWJGL's own
 poll, because Angelica polls in the middle of a frame and would otherwise overwrite it. With ChromaticTooltips installed,
 as in the pack, the text comes from its `TooltipContext` (`source: chromatictooltips`). Without it the text comes from the
 end of NEI's handler chain (`source: nei`), which includes NEI's "Unnamed" fallback when `getTooltip` throws. The reply's
 `landed` field says whether the mouse really reached the slot, so an empty tooltip means something.
+
+### Hot swap
+
+`hotswap` puts rebuilt classes into the running game through the JVM's class redefinition, so trying a changed method
+doesn't cost a relaunch. That needs a Java agent, and the game can't give itself one, so the first `hotswap` has the CLI
+attach to the game and load `build/cli/marionette.jar` as the agent (through a JDK from `~/.gradle/jdks` when the CLI's
+own Java is a bare JRE).
+
+New bytes don't go to the JVM as they are. They go through `LaunchClassLoader`'s transformer chain first, the same as
+a normal load, so the swapped class is deobfuscated, access transformed and has its mixins applied. On Java 17+ the
+RetroFuturaBootstrap chain runs as well. A changed mixin class is handed to Mixin's own `reload`, and the classes it
+targets are rebuilt from their original bytes and swapped.
+
+What counts as changed: for a jar, any class whose bytes differ from what the game loads (or from the last swap). For
+the class folders a dev run loads from, any class file written since the game started. A changed class that wasn't
+loaded yet is loaded and then swapped, so it can't turn up later with stale code.
+
+The JVM swaps method bodies. Java 8 to 12, so the Java 8 pack, also takes new private static methods, which is what a
+new lambda compiles to. A new field or any other new or removed method is refused, the reply's `failed` says which
+class and why, and that one needs a relaunch. On Java 13+ `launch --jvm -XX:+AllowRedefinitionToAddDeleteMethods` gets
+the private methods back, and a JetBrains Runtime with `-XX:+AllowEnhancedClassRedefinition` takes anything.
+
+Redefinition never runs a static initialiser again, so code that only runs once stays as it was: a changed constant,
+a table built in a static block, a recipe or block registered at load. That needs a relaunch too.
+
+Checked in the Java 8 full pack on 2026-11-16: a changed handler, a changed mixin body (its vanilla target rebuilt and
+swapped) and a new private static method all went live in about six seconds of `reobfJar` plus the swap, against two
+and a half minutes for a relaunch. A new field came back in `failed` with the JVM's reason.
 
 ### Tick freeze
 

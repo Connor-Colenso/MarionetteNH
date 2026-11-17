@@ -1,0 +1,350 @@
+package com.gtnewhorizons.marionettenh.common;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
+
+import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityList;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.JsonToNBT;
+import net.minecraft.nbt.NBTBase;
+import net.minecraft.nbt.NBTException;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.S09PacketHeldItemChange;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.world.Teleporter;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.DimensionManager;
+
+import com.gtnewhorizons.marionettenh.server.CommandException;
+
+import cpw.mods.fml.common.registry.GameData;
+
+/** Setting a test scene up: blocks, entities, where the player is and what they hold. Server thread only. */
+final class WorldTools {
+
+    private static final long MAX_FILL = 4_000_000;
+
+    private WorldTools() {}
+
+    private static int integer(Map<String, Object> args, String name) {
+        Object value = args.get(name);
+        if (value == null) throw new CommandException("bad_args", "missing " + name);
+        return ((Long) value).intValue();
+    }
+
+    // ---- fill ----
+
+    /** 1.7.10 has /setblock but no /fill. */
+    static Object fill(Map<String, Object> args) {
+        WorldServer world = ServerCommands.world(args);
+        int x0 = Math.min(integer(args, "x"), integer(args, "x2"));
+        int x1 = Math.max(integer(args, "x"), integer(args, "x2"));
+        int y0 = Math.max(0, Math.min(integer(args, "y"), integer(args, "y2")));
+        int y1 = Math.min(255, Math.max(integer(args, "y"), integer(args, "y2")));
+        int z0 = Math.min(integer(args, "z"), integer(args, "z2"));
+        int z1 = Math.max(integer(args, "z"), integer(args, "z2"));
+        long volume = (long) (x1 - x0 + 1) * Math.max(0, y1 - y0 + 1) * (z1 - z0 + 1);
+        if (volume > MAX_FILL) {
+            throw new CommandException("too_big", volume + " blocks is more than the " + MAX_FILL + " fill allows");
+        }
+        String key = (String) args.get("block");
+        int at = key.lastIndexOf('@');
+        String name = at < 0 ? key : key.substring(0, at);
+        int meta = 0;
+        if (at >= 0) {
+            try {
+                meta = Integer.parseInt(key.substring(at + 1));
+            } catch (NumberFormatException e) {
+                throw new CommandException("bad_args", "bad meta in " + key + ", use modid:name@meta");
+            }
+        }
+        if (name.indexOf(':') < 0) name = "minecraft:" + name;
+        if (!GameData.getBlockRegistry()
+            .containsKey(name)) throw new CommandException("bad_args", "no block called " + name);
+        Block block = GameData.getBlockRegistry()
+            .getObject(name);
+        Pattern replace = CommonCommands.pattern(args, "replace", 0);
+        boolean hollow = Boolean.TRUE.equals(args.get("hollow"));
+        Block air = GameData.getBlockRegistry()
+            .getObject("minecraft:air");
+        long changed = 0;
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y <= y1; y++) {
+                    boolean shell = x == x0 || x == x1 || y == y0 || y == y1 || z == z0 || z == z1;
+                    Block put = hollow && !shell ? air : block;
+                    int putMeta = hollow && !shell ? 0 : meta;
+                    Block old = world.getBlock(x, y, z);
+                    int oldMeta = world.getBlockMetadata(x, y, z);
+                    if (old == put && oldMeta == putMeta && world.getTileEntity(x, y, z) == null) continue;
+                    if (replace != null && !replace.matcher(
+                        GameData.getBlockRegistry()
+                            .getNameForObject(old) + "@"
+                            + oldMeta)
+                        .find()) continue;
+                    // 2 tells clients and skips neighbour updates, so sand and water stay where they are put.
+                    if (world.setBlock(x, y, z, put, putMeta, 2)) changed++;
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("dim", (long) world.provider.dimensionId);
+        out.put("block", name);
+        out.put("meta", (long) meta);
+        out.put("volume", volume);
+        out.put("changed", changed);
+        return out;
+    }
+
+    // ---- entities ----
+
+    static Object entities(Map<String, Object> args) {
+        WorldServer world = ServerCommands.world(args);
+        if (args.get("x") == null) {
+            throw new CommandException("bad_args", "give x, y and z, there is no player to centre on here");
+        }
+        double cx = integer(args, "x") + 0.5;
+        double cy = integer(args, "y") + 0.5;
+        double cz = integer(args, "z") + 0.5;
+        double radius = ((Number) args.get("radius")).doubleValue();
+        Pattern filter = CommonCommands.pattern(args, "class", Pattern.CASE_INSENSITIVE);
+        boolean withNbt = Boolean.TRUE.equals(args.get("nbt"));
+        boolean kill = Boolean.TRUE.equals(args.get("kill"));
+        int limit = integer(args, "limit");
+        Map<String, Long> byClass = new TreeMap<>();
+        List<Object> rows = new ArrayList<>();
+        long matched = 0;
+        long killed = 0;
+        for (Object raw : new ArrayList<Object>(world.loadedEntityList)) {
+            Entity entity = (Entity) raw;
+            double dx = entity.posX - cx;
+            double dy = entity.posY - cy;
+            double dz = entity.posZ - cz;
+            if (Math.abs(dx) > radius || Math.abs(dy) > radius || Math.abs(dz) > radius) continue;
+            String type = entity.getClass()
+                .getName();
+            String id = EntityList.getEntityString(entity);
+            if (filter != null && !filter.matcher(type + " " + id)
+                .find()) continue;
+            matched++;
+            byClass.merge(type, 1L, Long::sum);
+            if (rows.size() < limit) rows.add(entityRow(entity, id, withNbt));
+            // Killing a player this way would just be a confusing way to fail a test.
+            if (kill && !(entity instanceof EntityPlayer)) {
+                entity.setDead();
+                killed++;
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("dim", (long) world.provider.dimensionId);
+        out.put("count", matched);
+        out.put("byClass", byClass);
+        out.put("entities", rows);
+        if (kill) out.put("killed", killed);
+        return out;
+    }
+
+    private static Map<String, Object> entityRow(Entity entity, String id, boolean withNbt) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", (long) entity.getEntityId());
+        row.put(
+            "class",
+            entity.getClass()
+                .getName());
+        if (id != null) row.put("type", id);
+        try {
+            row.put("name", ServerCommands.plain(entity.getCommandSenderName()));
+        } catch (Throwable t) {
+            row.put("nameError", t.toString());
+        }
+        row.put("x", round(entity.posX));
+        row.put("y", round(entity.posY));
+        row.put("z", round(entity.posZ));
+        if (entity.isDead) row.put("dead", Boolean.TRUE);
+        if (entity instanceof EntityLivingBase) {
+            row.put("health", (double) ((EntityLivingBase) entity).getHealth());
+            row.put("maxHealth", (double) ((EntityLivingBase) entity).getMaxHealth());
+        }
+        if (entity instanceof EntityItem) {
+            ItemStack stack = ((EntityItem) entity).getEntityItem();
+            if (stack != null) row.put("item", Peek.view(stack, 1));
+        }
+        if (entity.ridingEntity != null) row.put("riding", (long) entity.ridingEntity.getEntityId());
+        if (withNbt) {
+            try {
+                NBTTagCompound tag = new NBTTagCompound();
+                entity.writeToNBT(tag);
+                row.put("nbt", Nbt.json(tag));
+            } catch (Throwable t) {
+                row.put("nbtError", t.toString());
+            }
+        }
+        return row;
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 1000) / 1000.0;
+    }
+
+    // ---- tp ----
+
+    /** Moves a player between dimensions without building or looking for a portal. */
+    private static final class NoPortal extends Teleporter {
+
+        NoPortal(WorldServer world) {
+            super(world);
+        }
+
+        @Override
+        public void placeInPortal(Entity entity, double x, double y, double z, float yaw) {}
+
+        @Override
+        public boolean placeInExistingPortal(Entity entity, double x, double y, double z, float yaw) {
+            return true;
+        }
+
+        @Override
+        public boolean makePortal(Entity entity) {
+            return true;
+        }
+
+        @Override
+        public void removeStalePortalLocations(long time) {}
+    }
+
+    static EntityPlayerMP player(Map<String, Object> args) {
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server == null) throw new CommandException("no_server", "no server is running");
+        String name = (String) args.get("player");
+        if (name != null) {
+            EntityPlayerMP player = server.getConfigurationManager()
+                .func_152612_a(name);
+            if (player == null) throw new CommandException("no_player", name + " is not online");
+            return player;
+        }
+        List<?> players = server.getConfigurationManager().playerEntityList;
+        if (players.isEmpty()) throw new CommandException("no_player", "nobody is online");
+        if (players.size() > 1)
+            throw new CommandException("bad_args", "more than one player is on, say which with --player");
+        return (EntityPlayerMP) players.get(0);
+    }
+
+    static Object teleport(Map<String, Object> args) {
+        EntityPlayerMP player = player(args);
+        MinecraftServer server = MinecraftServer.getServer();
+        int from = player.dimension;
+        int dim = args.containsKey("dim") ? integer(args, "dim") : from;
+        if (dim != from && !DimensionManager.isDimensionRegistered(dim)) {
+            List<Integer> known = new ArrayList<>(java.util.Arrays.asList(DimensionManager.getStaticDimensionIDs()));
+            java.util.Collections.sort(known);
+            throw new CommandException("bad_dimension", "no dimension " + dim + ", registered: " + known);
+        }
+        WorldServer world = server.worldServerForDimension(dim);
+        if (world == null) throw new CommandException("bad_dimension", "dimension " + dim + " would not load");
+        boolean placed = args.containsKey("x") && args.containsKey("z");
+        ChunkCoordinates spawn = world.getSpawnPoint();
+        double x = placed ? ((Number) args.get("x")).doubleValue() : spawn.posX + 0.5;
+        double z = placed ? ((Number) args.get("z")).doubleValue() : spawn.posZ + 0.5;
+        double y;
+        if (args.containsKey("y")) {
+            y = ((Number) args.get("y")).doubleValue();
+        } else {
+            // Loads the chunk, so the height is real.
+            world.getChunkFromBlockCoords((int) Math.floor(x), (int) Math.floor(z));
+            int top = world.getTopSolidOrLiquidBlock((int) Math.floor(x), (int) Math.floor(z));
+            y = top > 0 ? top : Math.max(spawn.posY, 64);
+        }
+        float yaw = args.containsKey("yaw") ? ((Number) args.get("yaw")).floatValue() : player.rotationYaw;
+        float pitch = args.containsKey("pitch") ? ((Number) args.get("pitch")).floatValue() : player.rotationPitch;
+        if (player.ridingEntity != null) player.mountEntity(null);
+        if (dim != from) {
+            server.getConfigurationManager()
+                .transferPlayerToDimension(player, dim, new NoPortal(world));
+        }
+        player.playerNetServerHandler.setPlayerLocation(x, y, z, yaw, pitch);
+        player.fallDistance = 0;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("player", player.getCommandSenderName());
+        out.put("from", (long) from);
+        out.put("dim", (long) player.dimension);
+        out.put("x", round(x));
+        out.put("y", round(y));
+        out.put("z", round(z));
+        out.put("yaw", (double) yaw);
+        out.put("pitch", (double) pitch);
+        return out;
+    }
+
+    // ---- give ----
+
+    static ItemStack stack(String key, int count, String nbt) {
+        int at = key.lastIndexOf('@');
+        String name = at < 0 ? key : key.substring(0, at);
+        int meta = 0;
+        if (at >= 0) {
+            try {
+                meta = Integer.parseInt(key.substring(at + 1));
+            } catch (NumberFormatException e) {
+                throw new CommandException("bad_args", "bad meta in " + key + ", use modid:name@meta");
+            }
+        }
+        if (name.indexOf(':') < 0) name = "minecraft:" + name;
+        Item item = GameData.getItemRegistry()
+            .getObject(name);
+        if (item == null) throw new CommandException("bad_args", "no item called " + name + ", items finds the name");
+        ItemStack stack = new ItemStack(item, count, meta);
+        if (nbt != null) {
+            try {
+                NBTBase tag = JsonToNBT.func_150315_a(nbt);
+                if (!(tag instanceof NBTTagCompound))
+                    throw new CommandException("bad_args", "nbt has to be a {compound}");
+                stack.setTagCompound((NBTTagCompound) tag);
+            } catch (NBTException e) {
+                throw new CommandException("bad_args", "bad nbt: " + e.getMessage());
+            }
+        }
+        return stack;
+    }
+
+    /** /give drops the item in the first free slot. This puts an exact stack in an exact slot, and in the hand. */
+    static Object give(Map<String, Object> args) {
+        EntityPlayerMP player = player(args);
+        ItemStack stack = stack((String) args.get("item"), integer(args, "count"), (String) args.get("nbt"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("player", player.getCommandSenderName());
+        if (args.containsKey("hotbar") || args.containsKey("slot")) {
+            int slot = args.containsKey("hotbar") ? integer(args, "hotbar") : integer(args, "slot");
+            ItemStack old = player.inventory.getStackInSlot(slot);
+            if (old != null) out.put("replaced", Peek.view(old, 1));
+            player.inventory.setInventorySlotContents(slot, stack);
+            out.put("slot", (long) slot);
+            if (args.containsKey("hotbar")) {
+                player.inventory.currentItem = slot;
+                player.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(slot));
+                out.put("held", Boolean.TRUE);
+            }
+        } else {
+            int wanted = stack.stackSize;
+            player.inventory.addItemStackToInventory(stack);
+            out.put("added", (long) (wanted - stack.stackSize));
+            if (stack.stackSize > 0) out.put("noRoomFor", (long) stack.stackSize);
+        }
+        player.inventoryContainer.detectAndSendChanges();
+        out.put(
+            "item",
+            Peek.view(stack((String) args.get("item"), integer(args, "count"), (String) args.get("nbt")), 1));
+        return out;
+    }
+}

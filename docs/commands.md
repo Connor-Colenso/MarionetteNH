@@ -37,11 +37,14 @@ Answered by the CLI itself, no running game needed.
 | `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
 | `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
+| `--without-mod` | string | no |  | Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch. |
+| `--renderdoc` | string | no |  | Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or librenderdoc.so, or true for the usual install folder. |
+| `--input-lock` | boolean | no | `true` | Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working. |
 | `--timeout` | number | no | `600` | Give up after this many seconds. The game is left running. |
 
 Give at most one of `world`, `server`.
 
-Returns: ready, seconds, gameDir, log and the hello reply. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.
+Returns: ready, seconds, gameDir, log and the hello reply, withoutMods when jars were set aside. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.
 
 ```bash
 marionette launch --task runFullPackClient --world mytest --restart
@@ -59,7 +62,7 @@ Answered by the CLI itself, no running game needed.
 | --- | --- | --- | --- | --- |
 | `--timeout` | number | no | `30` | Seconds to wait before killing it. |
 
-Returns: stopped, forced and seconds.
+Returns: stopped, forced and seconds, and restoredMods when launch --without-mod had set jars aside.
 
 ```bash
 marionette stop
@@ -142,7 +145,7 @@ marionette ui
 
 ### `tooltip`
 
-Hover the real mouse over a slot or point and capture what NEI actually draws.
+Hover the real mouse over a slot or point and capture what NEI actually draws. Or read the tooltip of the held or a hotbar item with no screen open.
 
 MCP tool: `tooltip`
 
@@ -151,11 +154,13 @@ MCP tool: `tooltip`
 | `--slot` | integer | no |  | Container slot index, as listed by ui. |
 | `--x` | integer | no |  | GUI x to hover, with y. |
 | `--y` | integer | no |  | GUI y to hover, with x. |
+| `--held` | boolean | no |  | The item in the player's hand. No screen needed. |
+| `--hotbar` | integer | no |  | Hotbar slot 0 to 8. No screen needed. |
 | `--frames` | integer | no | `5` | Frames to hover before giving up on a tooltip. |
 
-Give exactly one of `slot`, `x`.
+Give exactly one of `slot`, `x`, `held`, `hotbar`.
 
-Returns: Lines with formatting codes, the same lines as plain text, and the hovered item.
+Returns: Lines with formatting codes, the same lines as plain text, and the hovered item. For held and hotbar also glint, rarity and lore, built the way the pack's tooltip mod would draw them.
 
 ```bash
 marionette tooltip --slot 9
@@ -191,11 +196,14 @@ Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--source` | latest \| fml \| crash | no | `latest` | Which log to read. |
+| `--source` | latest \| fml \| crash | no |  | Which log to read. Default is latest, or with problems fml, which has every mod's lines. |
 | `--lines` | integer | no | `200` | Most lines to return. |
 | `--grep` | string | no |  | Only lines matching this regex. |
+| `--problems` | boolean | no | `false` | Instead of lines, list the errors, fatals and stack traces, repeats folded together. |
+| `--warnings` | boolean | no | `false` | With problems, count WARN lines too. |
+| `--cursor` | integer | no |  | With problems, only look at what was logged after this cursor, as returned by an earlier call. |
 
-Returns: path, lines, total line count and the charset it was decoded with. When the game is gone the CLI reads the files itself and marks the reply offline:true.
+Returns: path, lines, total line count and the charset it was decoded with. When the game is gone the CLI reads the files itself and marks the reply offline:true. With problems: distinct, occurrences, problems (level, logger, thread, message, count, line, stack) and cursor, to pass back next time so only new ones show.
 
 ```bash
 marionette logs --source crash
@@ -241,8 +249,13 @@ MCP tool: `screenshot`
 | --- | --- | --- | --- | --- |
 | `--name` | string | no |  | File name without .png. Letters, digits, dot, dash and underscore. |
 | `--clean` | boolean | no | `false` | Hide the HUD and chat for this shot, like F1. |
+| `--count` | string | no |  | Count pixels in this region, x0,y0,x1,y1 in image pixels from the top left, ends included. Whole image when only colours are given. |
+| `--rgb-min` | string | no |  | Lowest r,g,b a counted pixel may have, 0 to 255 each. Default 0,0,0. |
+| `--rgb-max` | string | no |  | Highest r,g,b a counted pixel may have. Default 255,255,255. |
+| `--diff` | string | no |  | Compare with an earlier screenshot of this name (no .png) and say how many pixels differ. |
+| `--tolerance` | integer | no | `0` | With diff, how far apart a colour channel may be before a pixel counts. |
 
-Returns: path, width, height and bytes.
+Returns: path, width, height, bytes and the open screen, with a warning when there is one. With count or a colour: region, total, matched, fraction and the mean colour of the region. With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image, a copy with the changed pixels in magenta.
 
 ```bash
 marionette screenshot --name after-click
@@ -337,12 +350,13 @@ MCP tool: `key`
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--key` | string | yes |  | LWJGL key name such as E, ESCAPE or RETURN. |
+| `--with` | string | no |  | Keys held around it, comma separated, such as F3 for F3+G or LSHIFT,LCONTROL. Pressed first, let go last. |
 | `--hold-ticks` | integer | no | `1` | Client ticks to hold it down. |
 
-Returns: key, code and the screen afterwards.
+Returns: key, code, the keys held with it and the screen afterwards.
 
 ```bash
-marionette key --key E
+marionette key --key G --with F3
 ```
 
 ### `type`
@@ -503,6 +517,22 @@ Returns: current, previous, unicode, bidirectional and seconds the reload took. 
 marionette language --code ru_RU
 ```
 
+### `input-lock`
+
+Lock your real mouse and keyboard out of the game, so only Marionette drives it. No keys, chat, Escape, looking or clicks get through, and the game never grabs the cursor. On by default after launch.
+
+MCP tool: `input_lock`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--off` | boolean | no | `false` | Give the game back to the real mouse and keyboard. |
+
+Returns: inputLocked, and mouseGrabbed, which is false while locked.
+
+```bash
+marionette input-lock --off
+```
+
 ## Time
 
 ### `tick-freeze`
@@ -600,6 +630,26 @@ Returns: player, uuid, online, onlineMode, op, and removed, older entries for th
 marionette op --player Developer --timeout 120
 ```
 
+### `weather`
+
+Set the weather and time of day, and hold them so rain or nightfall can't spoil a run of screenshots. With neither, holds what's there now.
+
+MCP tool: `weather`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--set` | clear \| rain \| thunder | no |  | Weather to switch to. |
+| `--time` | integer | no |  | Time of day in ticks, 0 to 23999. 6000 is noon, 18000 midnight. |
+| `--hold` | boolean | no | `true` | Keep it this way: the daylight cycle stops and the weather timers can't run out. false lets both run again. |
+
+Returns: weather, time, held, and per dimension raining, thundering and the ticks left on each timer. A client snaps its own sky to match instead of fading.
+
+```bash
+marionette weather --set clear --time 6000
+```
+
 ### `block`
 
 Read a block and its tile entity from the server, and in a client compare it with what the client has.
@@ -669,6 +719,135 @@ Returns: value and its class. In the pack vanilla members have SRG names like fi
 
 ```bash
 marionette peek --path mMetaTileEntity.mEfficiency
+```
+
+### `poke`
+
+Set a field on a live object by path: flip a config flag, force a machine's state, change a constant a test depends on. The write half of peek.
+
+MCP tool: `poke`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--path` | string | yes |  | Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2]. |
+| `--value` | string | yes |  | New value as text: a number, true or false, a string, an enum constant's name, or null. |
+| `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
+| `--class` | string | no |  | For root class, the class whose static members to set. |
+| `--side` | server \| client | no | `server` | Which thread and world to write on. |
+| `--depth` | integer | no | `1` | How many levels of object fields to expand in before and after. |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+
+Returns: owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in.
+
+```bash
+marionette poke --root class --class com.example.Config --path debugRender --value true
+```
+
+### `fill`
+
+Fill a box with a block, which 1.7.10 has no command for. Clears a test area or builds a floor or room in one go.
+
+MCP tool: `fill`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | One corner's x. |
+| `--y` | integer | yes |  | One corner's y. |
+| `--z` | integer | yes |  | One corner's z. |
+| `--x2` | integer | yes |  | The opposite corner's x. |
+| `--y2` | integer | yes |  | The opposite corner's y. |
+| `--z2` | integer | yes |  | The opposite corner's z. |
+| `--block` | string | no | `minecraft:air` | Block as modid:name or modid:name@meta. air clears. |
+| `--replace` | string | no |  | Only replace blocks whose id@meta matches this regex. |
+| `--hollow` | boolean | no | `false` | Only the outer shell gets the block, the inside becomes air. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+
+Returns: dim, block, meta, volume and changed. Neighbours aren't updated, so nothing falls or flows.
+
+```bash
+marionette fill --x 0 --y 4 --z 0 --x2 15 --y2 20 --z2 15
+```
+
+### `entities`
+
+List the entities in a cube, and optionally remove them. scan only sees blocks.
+
+MCP tool: `entities`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Centre x. Default is the player. |
+| `--y` | integer | no |  | Centre y. |
+| `--z` | integer | no |  | Centre z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--radius` | number | no | `16` | Half the side of the cube. |
+| `--class` | string | no |  | Only entities whose class or registered name matches this regex. |
+| `--nbt` | boolean | no | `false` | Include each entity's NBT. |
+| `--kill` | boolean | no | `false` | Remove the matching entities, players excepted. |
+| `--limit` | integer | no | `100` | Most entities to list. |
+
+Returns: count, byClass and entities with id, class, type, name, position, health, the stack of a dropped item and nbt. killed with kill.
+
+```bash
+marionette entities --class EntityItem --kill
+```
+
+### `tp`
+
+Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to that world's spawn.
+
+MCP tool: `tp`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | number | no |  | World x, with z. Default is the dimension's spawn. |
+| `--y` | number | no |  | World y. Default is the top block there. |
+| `--z` | number | no |  | World z, with x. |
+| `--dim` | integer | no |  | Dimension to go to. Default is where the player is. |
+| `--yaw` | number | no |  | Yaw in degrees. |
+| `--pitch` | number | no |  | Pitch in degrees. |
+| `--player` | string | no |  | Player name. Default is you, or the only player on a server. |
+
+Returns: player, from, dim, x, y, z, yaw and pitch. In a client it answers once the client is in the new world.
+
+```bash
+marionette tp --dim -1
+```
+
+### `give`
+
+Put an exact stack in an exact slot, NBT included, and optionally in the hand. /give only finds the first free slot.
+
+MCP tool: `give`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--item` | string | yes |  | Item as modid:name or modid:name@meta, as items prints it. |
+| `--count` | integer | no | `1` | Stack size. |
+| `--nbt` | string | no |  | Tag as /give writes it, such as {display:{Name:"Test"}}. |
+| `--hotbar` | integer | no |  | Hotbar slot 0 to 8 to put it in, which also selects it. |
+| `--slot` | integer | no |  | Inventory slot 0 to 35 to put it in, 0 to 8 being the hotbar. |
+| `--player` | string | no |  | Player name. Default is you, or the only player on a server. |
+
+Give at most one of `hotbar`, `slot`.
+
+Returns: player, item, and slot, held and replaced when a slot was named, otherwise added and noRoomFor.
+
+```bash
+marionette give --item gregtech:gt.metaitem.01@32600 --hotbar 0
 ```
 
 ### `use-item`
@@ -1033,6 +1212,47 @@ Returns: jar, superclass chain, interfaces, fields and methods.
 marionette class-info --name gregtech.api.util.GTRecipe --member ^m
 ```
 
+### `hotswap`
+
+Swap rebuilt classes into the running game, so a code change doesn't cost a relaunch. They go through the same transformers a normal load does, and changed mixins are reloaded and their targets rebuilt. Method bodies, plus new private static methods and lambdas on Java 8. A new field or other new method still needs a relaunch.
+
+MCP tool: `hotswap`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--from` | string | no |  | Where the rebuilt classes are, comma separated: a jar, a classes folder, or a build/libs folder (newest jar of the right kind). Default is the class folders the game runs from, which covers a dev run after gradlew classes. |
+| `--class` | string | no |  | Only classes whose name matches this regex. |
+| `--dry-run` | boolean | no | `false` | Say what would be swapped and change nothing. |
+
+Returns: sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet), added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with the JVM's reason for each class it refused.
+
+```bash
+marionette hotswap --from build/libs
+```
+
+### `sqlite`
+
+Run a query on a SQLite file in the game folder, read only, with the SQLite driver a mod already brought (Tempora and the like).
+
+MCP tool: `sqlite`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--file` | string | yes |  | Database file, relative to the game folder. |
+| `--query` | string | yes |  | SQL to run. The file is opened read only, so writes fail. |
+| `--limit` | integer | no | `200` | Most rows to return. |
+| `--timeout` | number | no | `30` | Give up after this many seconds. |
+
+Returns: columns, rows (each a list in column order), count, truncated and the driver it used.
+
+```bash
+marionette sqlite --file World/logs.db --query "select name from sqlite_master"
+```
+
 ## Profile
 
 ### `perf`
@@ -1072,6 +1292,67 @@ Returns: path to the .jfr, samples, self (hottest top frames) and inclusive (met
 
 ```bash
 marionette profile --seconds 20
+```
+
+## Render
+
+### `render-list`
+
+Record the tile entities the client draws with a special renderer over the next frames: pass, position, classes and whether the tile is stale.
+
+MCP tool: `render_list`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--frames` | integer | no | `1` | Frames to record. |
+| `--class` | string | no |  | Only tiles or renderers whose class matches this regex. |
+| `--radius` | number | no |  | Only tiles within this many blocks of the camera. |
+| `--stack` | boolean | no | `false` | Also say where each draw was called from, one stack per call site. |
+| `--limit` | integer | no | `200` | Most tiles to list. |
+| `--timeout` | number | no | `30` | Give up after this many seconds. |
+
+Returns: frames, draws, byPass and byRenderer counts, and tiles with position, pass, tile and renderer class, distance, draws, invalid, stale (the world has a different tile or none there), shadow (drawn by a shader pack's shadow pass) and stack. Tiles drawn from a baked mesh never reach a renderer and don't show up.
+
+```bash
+marionette render-list --frames 5 --class Portal --stack
+```
+
+### `f3`
+
+Angelica's F3 screen: list its entries, switch one, or open and close the overlay. The world visualisers (solid faces, light levels, section visibility) live here.
+
+MCP tool: `f3`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--id` | string | no |  | Entry id such as minecraft:visualize_solid_faces. |
+| `--status` | alwaysOn \| inOverlay \| never | no |  | What to set the entry to. |
+| `--filter` | string | no |  | Only list entries whose id matches this regex. |
+| `--show` | boolean | no |  | Open (true) or close (false) the F3 overlay. |
+| `--save` | boolean | no | `false` | Keep the change in Angelica's config. Without it the change lasts this session. |
+
+Returns: overlay, and entries with id, name, status, enabled and whether they can be alwaysOn.
+
+```bash
+marionette f3 --id minecraft:visualize_solid_faces --status alwaysOn
+```
+
+### `capture-frame`
+
+Take a RenderDoc capture of the next frames. The game has to have RenderDoc loaded from the start (launch --renderdoc), run on LWJGL3 (Java 17+) and use a core profile context, which in GTNH means Angelica. In the full pack the game has crashed shortly after every capture so far, so expect to relaunch.
+
+MCP tool: `capture_frame`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--frames` | integer | no | `1` | Frames to capture. |
+| `--name` | string | no |  | Capture file name prefix, inside marionette/captures. Letters, digits, dot, dash and underscore. |
+| `--timeout` | number | no | `30` | Give up after this many seconds. |
+
+Returns: paths of the new .rdc files, frames and the RenderDoc API version.
+
+```bash
+marionette capture-frame --name portal
 ```
 
 ## Dump

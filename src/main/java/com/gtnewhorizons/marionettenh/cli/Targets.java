@@ -44,7 +44,7 @@ final class Targets implements Closeable {
         String name = target.startsWith("@") ? target.substring(1) : target;
         if ("client".equals(name)) return pick(CLIENT_DIRS, null);
         if ("server".equals(name)) return pick(SERVER_DIRS, SERVER_DIRS[0]);
-        return name;
+        return MsysPaths.toNative(name);
     }
 
     private static boolean isAlias(String target) {
@@ -83,10 +83,47 @@ final class Targets implements Closeable {
                 long limit = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
                 return Launcher.waitReady(gameDir, System.currentTimeMillis() + limit, null);
             }
+            if ("hotswap".equals(spec.name)) return hotswap(gameDir, spec, args);
             return callGame(gameDir, spec, args);
         } catch (IOException e) {
             return Launcher.failure("internal", String.valueOf(e));
         }
+    }
+
+    /**
+     * The game can't give itself the agent that redefines classes, so the first swap loads it from here. Paths are made
+     * absolute too, since the game's working folder isn't the one the command was typed in.
+     */
+    private Map<String, Object> hotswap(File gameDir, CommandSpec spec, Map<String, Object> args)
+        throws IOException, InterruptedException {
+        Map<String, Object> sent = new LinkedHashMap<>(args);
+        if (sent.get("from") != null) sent.put("from", absolutePaths((String) sent.get("from")));
+        Map<String, Object> reply = callGame(gameDir, spec, sent);
+        Object error = reply.get("error");
+        if (!(error instanceof Map) || !"needs_agent".equals(((Map<?, ?>) error).get("code"))) return reply;
+        ControlFile control = readControl(gameDir);
+        if (control == null) return reply;
+        String problem = Attach.load(control.pid);
+        reply = callGame(gameDir, spec, sent);
+        error = reply.get("error");
+        // The game has the last word: attaching across Java versions can report a failure that wasn't one.
+        if (problem != null && error instanceof Map && "needs_agent".equals(((Map<?, ?>) error).get("code"))) {
+            return Launcher.failure(
+                "attach_failed",
+                "could not load the agent into the game (pid " + control.pid + "): " + problem);
+        }
+        return reply;
+    }
+
+    static String absolutePaths(String from) {
+        StringBuilder out = new StringBuilder();
+        for (String part : from.split(",")) {
+            if (part.trim()
+                .isEmpty()) continue;
+            if (out.length() > 0) out.append(',');
+            out.append(new File(MsysPaths.toNative(part.trim())).getAbsolutePath());
+        }
+        return out.toString();
     }
 
     private Map<String, Object> callGame(File gameDir, CommandSpec spec, Map<String, Object> args) {

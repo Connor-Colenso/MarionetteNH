@@ -25,11 +25,18 @@ val cliJar = tasks.register<Jar>("cliJar") {
     from(mainOutput) {
         include("com/gtnewhorizons/marionettenh/command/**")
         include("com/gtnewhorizons/marionettenh/cli/**")
+        include("com/gtnewhorizons/marionettenh/agent/**")
     }
     archiveFileName.set("marionette.jar")
     destinationDirectory.set(layout.buildDirectory.dir("cli"))
     manifest {
-        attributes("Main-Class" to "com.gtnewhorizons.marionettenh.cli.Main")
+        // The same jar is loaded into the game as a Java agent by hotswap.
+        attributes(
+            "Main-Class" to "com.gtnewhorizons.marionettenh.cli.Main",
+            "Agent-Class" to "com.gtnewhorizons.marionettenh.agent.Agent",
+            "Premain-Class" to "com.gtnewhorizons.marionettenh.agent.Agent",
+            "Can-Redefine-Classes" to "true",
+            "Can-Retransform-Classes" to "true")
     }
 }
 

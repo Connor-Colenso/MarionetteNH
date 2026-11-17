@@ -18,6 +18,7 @@ import net.minecraftforge.event.world.WorldEvent;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.lwjgl.input.Mouse;
 
 import com.gtnewhorizons.marionettenh.Tags;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
@@ -67,6 +68,7 @@ public final class ClientRuntime {
             .bus()
             .register(ticks);
         MinecraftForge.EVENT_BUS.register(this);
+        if (InputLock.on) setInputLock(true);
         try {
             server.start(Integer.getInteger("marionette.port", 0));
         } catch (IOException e) {
@@ -76,6 +78,18 @@ public final class ClientRuntime {
 
     long clientTicks() {
         return clientTicks;
+    }
+
+    /** Client thread only. */
+    void setInputLock(boolean value) {
+        InputLock.on = value;
+        input.setLocked(value);
+        if (value) {
+            if (Mouse.isGrabbed()) Mouse.setGrabbed(false);
+        } else if (mc.inGameHasFocus && mc.currentScreen == null) {
+            // Never grab here, the user may be typing in another window. Their next click into the game grabs it.
+            mc.inGameHasFocus = false;
+        }
     }
 
     /** Runs a command on the integrated server's thread. */
@@ -121,6 +135,7 @@ public final class ClientRuntime {
         out.put("input", input.backendName());
         out.put("nei", Loader.isModLoaded("NotEnoughItems"));
         out.put("frozen", ticks.frozen());
+        out.put("inputLocked", InputLock.on);
         long lastPump = dispatcher.lastPumpMs();
         boolean pumping = lastPump != 0;
         out.put("clientThreadRunning", pumping);

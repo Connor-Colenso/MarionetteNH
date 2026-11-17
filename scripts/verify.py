@@ -66,6 +66,11 @@ def main():
     parser.add_argument("--quit", action="store_true")
     parser.add_argument("--gt", action="store_true", help="also place and open a real GregTech machine")
     parser.add_argument("--gt-machine", type=int, default=301, help="metadata of a gregtech:gt.blockmachines item")
+    parser.add_argument("--gt-only", action="store_true", help="only the GregTech checks, in the loaded world")
+    parser.add_argument("--new-only", action="store_true",
+                        help="only the 2026-11-14 wanted list commands, in the world that's loaded or a new one")
+    parser.add_argument("--added-only", action="store_true",
+                        help="only the 2026-11-16 additions (hotswap, poke, fill, entities, tp, give, diff, problems)")
     args = parser.parse_args()
 
     hello = must("hello")
@@ -76,6 +81,24 @@ def main():
         return finish()
 
     must("wait-for", "--ready", "--timeout", args.load_timeout, timeout=args.load_timeout + 30)
+    if args.gt_only:
+        verify_gregtech_machine()
+        verify_multiblock()
+        return finish()
+    if args.new_only or args.added_only:
+        if must("state").get("world") is None:
+            must("world", "--name", args.world)
+            must("wait-for", "--world", "true", "--timeout", 600, timeout=630)
+            must("wait-for", "--screen", "none", "--timeout", 120, timeout=150)
+            must("wait-for", "--ticks", 40, "--timeout", 60)
+        # Slimes on the superflat kill an idle player between runs in a reused world.
+        must("command", "--text", "difficulty 0")
+        must("command", "--text", "gamerule doMobSpawning false")
+        if args.new_only:
+            verify_new()
+        if args.added_only:
+            verify_added()
+        return finish()
     state = must("state")
     check(state.get("screen") is not None and state.get("world") is None, f"at a menu ({state.get('screen')})")
     print(json.dumps(state))
@@ -212,6 +235,8 @@ def main():
 
     verify_world_interaction()
     verify_world_tools()
+    verify_new()
+    verify_added()
     if args.gt:
         verify_gregtech_machine()
         verify_multiblock()
@@ -297,6 +322,286 @@ def verify_world_tools():
     check(must("state").get("hudHidden") is False, "screenshot --clean puts the HUD back")
 
 
+def advanced_tooltips():
+    """gameSettings.advancedItemTooltips, under its MCP name in a dev run and its SRG name in a pack."""
+    for path in ("gameSettings.advancedItemTooltips", "field_71474_y.field_82882_x"):
+        got = mar("peek", "--root", "mc", "--side", "client", "--path", path, "--depth", 0)
+        if got.get("ok"):
+            return got["result"].get("value")
+    return None
+
+
+def verify_new():
+    """The commands from the 2026-11-14 wanted list, and render-side ones for Angelica."""
+    must("key", "--key", "ESCAPE") if must("state").get("screen") else None
+    must("wait-for", "--screen", "none", "--timeout", 10)
+    mods = {m["modid"].lower() for m in must("mods").get("mods", [])}
+    angelica = "angelica" in mods
+
+    # --dir in Git Bash form, as bin/marionette hands it over with path conversion off.
+    if os.name == "nt":
+        absolute = os.path.abspath(args.dir).replace("\\", "/")
+        msys = "/" + absolute[0].lower() + absolute[2:]
+        cmd = ["java", "-jar", CLI, "--dir", msys, "hello"]
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        reply = json.loads(done.stdout) if done.stdout.strip() else {}
+        check(reply.get("ok") is True, f"--dir takes a Git Bash path ({msys})")
+        reply = json.loads(subprocess.run(["java", "-jar", CLI, "@" + msys, "hello"], capture_output=True,
+                                          text=True, encoding="utf-8").stdout or "{}")
+        check(reply.get("ok") is True, "an @ target takes a Git Bash path")
+
+    # tooltip of the held and a hotbar item, no screen open
+    must("chat", "--text", "/give @p minecraft:diamond_sword 1")
+    must("wait-for", "--ticks", 5, "--timeout", 10)
+    inv = must("inventory")
+    sword = next((s for s in inv.get("main", []) if s["item"]["id"] == "minecraft:diamond_sword" and s["index"] < 9), None)
+    check(sword is not None, "the sword landed in the hotbar")
+    if sword:
+        tip = must("tooltip", "--hotbar", sword["index"])
+        check(any("Diamond Sword" in line for line in tip.get("plain", [])), f"tooltip --hotbar reads the name ({tip.get('source')})")
+        check(tip.get("glint") is False and tip.get("rarity"), "tooltip --hotbar has glint and rarity")
+        for _ in range(9):
+            if must("inventory").get("hotbarSlot") == sword["index"]:
+                break
+            must("scroll", "--amount", -1)
+        held = must("tooltip", "--held")
+        check(held.get("held") is True and any("Diamond Sword" in line for line in held.get("plain", [])), "tooltip --held reads the item in hand")
+        check(must("state").get("screen") is None, "no screen was opened for it")
+
+    # key chords: F3+H flips advanced tooltips in vanilla 1.7.10
+    before = advanced_tooltips()
+    chord = must("key", "--key", "H", "--with", "F3")
+    after = advanced_tooltips()
+    check(chord.get("with") == ["F3"], "key --with reports the held keys")
+    check(before is not None and after is not None and before != after, f"F3+H toggled advanced tooltips ({before} -> {after})")
+    must("key", "--key", "H", "--with", "F3")
+    check(advanced_tooltips() == before, "a second F3+H put it back")
+    bad = mar("key", "--key", "H", "--with", "NOTAKEY")
+    check(not bad.get("ok") and bad["error"]["code"] == "bad_args", "an unknown key in --with is a clean error")
+
+    # weather and time that hold
+    held_weather = must("weather", "--set", "rain", "--time", 18000)
+    check(held_weather.get("weather") == "rain" and held_weather.get("time") == 18000 and held_weather.get("held") is True,
+          f"weather sets rain at 18000 ({held_weather.get('weather')}, {held_weather.get('time')})")
+    check(held_weather.get("clientWeather") == "rain", "the client sky switched with it")
+    check(all(d["rainTime"] > 1_000_000_000 and d["doDaylightCycle"] is False for d in held_weather.get("dims", [])),
+          "the weather timers and daylight cycle are held")
+    must("wait-for", "--ticks", 60, "--timeout", 30)
+    still = must("weather", "--hold", "true")
+    check(still.get("time") == 18000 and still.get("weather") == "rain", f"three seconds later it's still rain at 18000 ({still.get('time')})")
+    let_go = must("weather", "--set", "clear", "--time", 6000, "--hold", "false")
+    check(let_go.get("weather") == "clear" and all(d["doDaylightCycle"] for d in let_go.get("dims", [])), "hold false lets time run again")
+    must("weather", "--set", "clear", "--time", 6000)
+    pinned = must("weather")
+    check(pinned.get("held") is True and pinned.get("weather") == "clear", "weather on its own holds what's there")
+
+    # screenshot pixel counting
+    full = must("screenshot", "--name", "verify-count", "--count", "0,0,99999,99999", "--rgb-min", "0,0,0")
+    count = full.get("count", {})
+    check(count.get("total") == full.get("width", 0) * full.get("height", 0) and count.get("matched") == count.get("total"),
+          f"screenshot --count covers the whole image ({count.get('total')})")
+    box = must("screenshot", "--name", "verify-count-box", "--count", "0,0,9,9", "--rgb-min", "255,255,255")
+    check(box.get("count", {}).get("total") == 100 and len(box["count"].get("mean", [])) == 3, "screenshot --count reads a 10x10 box and its mean colour")
+    bad = mar("screenshot", "--count", "1,2,3")
+    check(not bad.get("ok") and bad["error"]["code"] == "bad_args", "a bad region is a clean error")
+
+    # render-list: a chest has a special renderer
+    state = must("state")
+    x, y, z = int(state["player"]["x"] // 1), int(state["player"]["y"] - 1.62), int(state["player"]["z"] // 1)
+    must("command", "--text", f"/setblock {x + 2} {y} {z} minecraft:chest")
+    must("look", "--x", x + 2.5, "--y", y + 0.5, "--z", z + 0.5)
+    must("wait-for", "--ticks", 10, "--timeout", 10)
+    listed = must("render-list", "--frames", 3, "--class", "Chest", "--stack")
+    chest = next((t for t in listed.get("tiles", []) if t["x"] == x + 2 and t["y"] == y and t["z"] == z), None)
+    check(chest is not None, f"render-list sees the chest's TESR draw ({listed.get('draws')} draws, {listed.get('byRenderer')})")
+    if chest:
+        check(chest.get("stale") is False and chest.get("invalid") is False, "the chest is neither stale nor invalid")
+        check(chest.get("pass") in (0, 1) and chest.get("draws", 0) >= 3, f"the chest was drawn every frame in a forge pass ({chest.get('draws')})")
+        check(isinstance(chest.get("stack"), int) and listed.get("stacks"), "render-list --stack says where the draw came from")
+        print("render-list call site:", (listed.get("stacks") or [{}])[0].get("frames", [])[:6])
+    none = must("render-list", "--frames", 2, "--class", "NoSuchRendererAnywhere")
+    check(none.get("draws") == 0 and none.get("tiles") == [], "a class filter that matches nothing lists nothing")
+    must("command", "--text", f"/setblock {x + 2} {y} {z} minecraft:air")
+
+    # sqlite needs a driver some mod brings, so either it reads the file or says there is none.
+    db = os.path.join(args.dir, "marionette", "verify.db")
+    os.makedirs(os.path.dirname(db), exist_ok=True)
+    import sqlite3
+    if os.path.exists(db):
+        os.remove(db)
+    with sqlite3.connect(db) as conn:
+        conn.execute("create table logs (id integer, what text)")
+        conn.executemany("insert into logs values (?, ?)", [(1, "click"), (2, "break"), (3, "place")])
+    rows = mar("sqlite", "--file", "marionette/verify.db", "--query", "select * from logs order by id", "--limit", 2)
+    if rows.get("ok"):
+        r = rows["result"]
+        check(r.get("columns") == ["id", "what"] and r.get("rows") == [[1, "click"], [2, "break"]] and r.get("truncated") is True,
+              f"sqlite reads rows ({r.get('driver')})")
+        write = mar("sqlite", "--file", "marionette/verify.db", "--query", "delete from logs")
+        check(not write.get("ok"), "sqlite refuses to write")
+    else:
+        check(rows.get("error", {}).get("code") == "no_driver", f"no driver is a clean error ({rows.get('error')})")
+    outside = mar("sqlite", "--file", "../../outside.db", "--query", "select 1")
+    check(not outside.get("ok") and outside["error"]["code"] in ("bad_args", "not_found"), "sqlite stays inside the game folder")
+
+    # Angelica's F3 screen
+    if angelica:
+        listing = must("f3", "--filter", "visualize")
+        ids = [e["id"] for e in listing.get("entries", [])]
+        check("minecraft:visualize_solid_faces" in ids, f"f3 lists the visualisers ({len(ids)})")
+        old = next((e["status"] for e in listing["entries"] if e["id"] == "minecraft:visualize_solid_faces"), "never")
+        on = must("f3", "--id", "minecraft:visualize_solid_faces", "--status", "alwaysOn")
+        check(on["entries"][0]["status"] == "alwaysOn" and on["entries"][0]["enabled"] is True, "f3 switches an entry on")
+        shot = must("screenshot", "--name", "verify-solid-faces")
+        check(shot.get("bytes", 0) > 0, "a screenshot with the visualiser on")
+        back = must("f3", "--id", "minecraft:visualize_solid_faces", "--status", old)
+        check(back["entries"][0]["status"] == old, "f3 puts it back")
+        shown = must("f3", "--show", "true", "--filter", "^$")
+        check(shown.get("overlay") is True, "f3 --show opens the overlay")
+        must("f3", "--show", "false", "--filter", "^$")
+        borders_before = must("f3", "--id", "minecraft:chunk_borders")["entries"][0]["enabled"]
+        must("key", "--key", "G", "--with", "F3")
+        borders_after = must("f3", "--id", "minecraft:chunk_borders")["entries"][0]["enabled"]
+        check(borders_before != borders_after, f"F3+G through key --with toggles Angelica's chunk borders ({borders_before} -> {borders_after})")
+        must("key", "--key", "G", "--with", "F3")
+    else:
+        missing = mar("f3")
+        check(not missing.get("ok") and missing["error"]["code"] == "needs_angelica", "f3 without Angelica is a clean error")
+
+    # capture-frame without RenderDoc in the process says why
+    cap = mar("capture-frame", "--name", "verify")
+    if cap.get("ok"):
+        check(all(os.path.isfile(p) for p in cap["result"].get("paths", [])), f"capture-frame wrote {cap['result'].get('paths')}")
+    else:
+        check(cap["error"]["code"] in ("renderdoc_not_loaded", "needs_lwjgl3"), f"capture-frame without RenderDoc is a clean error ({cap['error']['code']})")
+
+
+def verify_added():
+    """What was added on 2026-11-16: fill, give, entities, poke, tp, screenshot --diff, logs --problems and hotswap."""
+    close_screens()
+    state = must("state")
+    x, y, z = int(state["player"]["x"] // 1), int(state["player"]["y"] - 1.62), int(state["player"]["z"] // 1)
+
+    # fill: 1.7.10 has no /fill
+    bx, by, bz = x + 6, y, z + 6
+    box = ["--x", bx, "--y", by, "--z", bz, "--x2", bx + 2, "--y2", by + 2, "--z2", bz + 2]
+    made = must("fill", *box, "--block", "minecraft:stone")
+    check(made.get("volume") == 27 and made.get("changed") == 27, f"fill sets a 3x3x3 box ({made.get('changed')})")
+    check(must("block", "--x", bx + 1, "--y", by + 1, "--z", bz + 1).get("block") == "minecraft:stone", "the middle is stone")
+    must("fill", *box, "--block", "minecraft:glass", "--hollow")
+    check(must("block", "--x", bx + 1, "--y", by + 1, "--z", bz + 1).get("block") == "minecraft:air", "fill --hollow empties the middle")
+    check(must("block", "--x", bx, "--y", by, "--z", bz).get("block") == "minecraft:glass", "and leaves the shell")
+    only = must("fill", *box, "--block", "minecraft:wool@14", "--replace", "^minecraft:glass@")
+    check(only.get("changed") == 26, f"fill --replace only touches what matches ({only.get('changed')})")
+    corner = must("block", "--x", bx, "--y", by, "--z", bz)
+    check(corner.get("block") == "minecraft:wool" and corner.get("meta") == 14, "fill takes a meta")
+    must("fill", *box)
+    check(must("block", "--x", bx, "--y", by, "--z", bz).get("block") == "minecraft:air", "fill with no block clears")
+    bad = mar("fill", *box, "--block", "minecraft:nosuchblock")
+    check(not bad.get("ok") and bad["error"]["code"] == "bad_args", "an unknown block is a clean error")
+
+    # give: an exact stack in an exact slot, in the hand
+    given = must("give", "--item", "minecraft:diamond_pickaxe", "--hotbar", 4, "--nbt", '{display:{Name:"Probe"}}')
+    check(given.get("held") is True and given.get("slot") == 4, "give --hotbar puts it in that slot")
+    must("wait-for", "--ticks", 5, "--timeout", 10)
+    check(must("inventory").get("hotbarSlot") == 4, "and selects it on the client")
+    tip = must("tooltip", "--held")
+    check(any("Probe" in line for line in tip.get("plain", [])), f"the nbt came with it ({tip.get('plain', [])[:1]})")
+    loose = must("give", "--item", "minecraft:wool@14", "--count", 3)
+    check(loose.get("added") == 3, "give without a slot adds to the inventory")
+    bad = mar("give", "--item", "minecraft:nosuchitem")
+    check(not bad.get("ok") and bad["error"]["code"] == "bad_args", "an unknown item is a clean error")
+
+    # entities
+    must("entities", "--class", "EntityPig", "--radius", 16, "--kill")
+    must("command", "--text", f"/summon Pig {x + 3} {y + 1} {z}")
+    must("wait-for", "--ticks", 3, "--timeout", 10)
+    pigs = must("entities", "--class", "EntityPig", "--radius", 16, "--nbt")
+    check(pigs.get("count") == 1 and pigs["entities"][0].get("health", 0) > 0, f"entities lists the pig ({pigs.get('byClass')})")
+    check("nbt" in (pigs.get("entities") or [{}])[0], "with its nbt")
+    killed = must("entities", "--class", "EntityPig", "--radius", 16, "--kill")
+    must("wait-for", "--ticks", 3, "--timeout", 10)
+    check(killed.get("killed") == 1 and must("entities", "--class", "EntityPig", "--radius", 16).get("count") == 0, "entities --kill removes it")
+    everyone = must("entities", "--radius", 4, "--kill")
+    check(must("state").get("player") is not None and everyone.get("count", 0) >= 1, "the player survives a --kill")
+
+    # poke: advanced tooltips again, by assignment this time
+    before = advanced_tooltips()
+    poked = None
+    for path in ("gameSettings.advancedItemTooltips", "field_71474_y.field_82882_x"):
+        reply = mar("poke", "--root", "mc", "--side", "client", "--path", path, "--value", str(not before).lower())
+        if reply.get("ok"):
+            poked = (path, reply["result"])
+            break
+    check(poked is not None and poked[1].get("before") == before and poked[1].get("after") == (not before),
+          f"poke flips a field ({before} -> {not before})")
+    check(advanced_tooltips() == (not before), "and peek reads the new value")
+    if poked:
+        must("poke", "--root", "mc", "--side", "client", "--path", poked[0], "--value", str(before).lower())
+    bad = mar("poke", "--root", "mc", "--side", "client", "--path", "nosuchfield", "--value", "1")
+    check(not bad.get("ok") and bad["error"]["code"] == "not_found", "poke on a missing field is a clean error")
+
+    # tp: another dimension and back, no portal
+    away = must("tp", "--dim", -1, timeout=90)
+    check(away.get("dim") == -1 and away.get("clientDim") == -1, f"tp --dim -1 lands in the nether ({away.get('dim')}, client {away.get('clientDim')})")
+    home = must("tp", "--dim", 0, "--x", x + 0.5, "--y", y, "--z", z + 0.5, timeout=90)
+    there = must("state").get("player", {})
+    check(home.get("clientDim") == 0 and abs(there.get("x", 1e9) - (x + 0.5)) < 1.5 and abs(there.get("z", 1e9) - (z + 0.5)) < 1.5,
+          f"tp back puts the player where it was ({there.get('x')}, {there.get('z')})")
+    bad = mar("tp", "--dim", 123456)
+    check(not bad.get("ok") and bad["error"]["code"] == "bad_dimension", "an unregistered dimension is a clean error")
+    must("wait-for", "--ticks", 20, "--timeout", 30)
+
+    # screenshot --diff
+    must("look", "--yaw", 0, "--pitch", 0)
+    must("wait-for", "--ticks", 5, "--timeout", 10)
+    must("screenshot", "--name", "verify-diff-a")
+    loose = must("screenshot", "--name", "verify-diff-b", "--diff", "verify-diff-a", "--tolerance", 255)
+    check(loose.get("diff", {}).get("same") is True and loose["diff"].get("total") == loose.get("width", 0) * loose.get("height", 0),
+          "screenshot --diff compares every pixel, and at tolerance 255 nothing differs")
+    must("look", "--yaw", 90, "--pitch", 60)
+    must("wait-for", "--ticks", 5, "--timeout", 10)
+    turned = must("screenshot", "--name", "verify-diff-c", "--diff", "verify-diff-a")
+    diff = turned.get("diff", {})
+    check(diff.get("same") is False and diff.get("different", 0) > 0 and len(diff.get("box", [])) == 4,
+          f"looking somewhere else changes pixels ({diff.get('fraction')})")
+    check(os.path.isfile(diff.get("image", "")), "and the changed pixels are written out as an image")
+    bad = mar("screenshot", "--name", "verify-diff-d", "--diff", "no-such-shot")
+    check(not bad.get("ok") and bad["error"]["code"] == "not_found", "a missing earlier shot is a clean error")
+    must("look", "--yaw", 0, "--pitch", 0)
+
+    # logs --problems, with a cursor so only what's new shows
+    first = must("logs", "--problems", "true", "--source", "fml")
+    check(isinstance(first.get("cursor"), int) and "problems" in first, f"logs --problems lists {first.get('distinct')} kinds of problem")
+    must("peek", "--root", "class", "--class", "org.apache.logging.log4j.LogManager", "--depth", 0,
+         "--path", 'getLogger("marionette-verify").error("verify problem 12345")')
+    must("wait-for", "--ticks", 5, "--timeout", 10)
+    new = must("logs", "--problems", "true", "--source", "fml", "--cursor", first.get("cursor", 0))
+    ours = [p for p in new.get("problems", []) if "verify problem" in p.get("message", "")]
+    check(len(ours) == 1 and ours[0].get("level") == "ERROR", f"a logged error shows up after the cursor ({new.get('distinct')} new)")
+    check(new.get("cursor", 0) > first.get("cursor", 0), "and the cursor moves on")
+    quiet = must("logs", "--problems", "true", "--source", "fml", "--cursor", new.get("cursor", 0), "--grep", "verify problem")
+    check(quiet.get("distinct") == 0, "nothing new after that")
+
+    # hotswap: the agent goes in, and the game's own jar or class folder has nothing new in it
+    info = must("class-info", "--name", "com.gtnewhorizons.marionettenh.MarionetteNH", "--limit", 1)
+    source = info.get("jar") or ""
+    for prefix in ("jar:", "file:"):
+        if source.startswith(prefix):
+            source = source[len(prefix):]
+    source = source.split("!")[0]
+    if os.name == "nt":
+        source = source.lstrip("/")
+    import urllib.parse
+    source = urllib.parse.unquote(source)
+    swap = mar("hotswap", "--dry-run", "true", "--from", source, timeout=120)
+    # changed is 0 in a fresh game. One that has been swapped into would go back to its jar, which is right too.
+    check(swap.get("ok") and swap["result"].get("scanned", 0) > 0 and swap["result"].get("failed") == [],
+          f"hotswap loads its agent and reads what the game runs ({json.dumps(swap.get('result', swap))[-160:]})")
+    bad = mar("hotswap", "--from", os.path.join(args.dir, "no-such-build"))
+    check(not bad.get("ok") and bad["error"]["code"] == "not_found", "a missing --from is a clean error")
+
+
 def verify_multiblock():
     """Builds a real Electric Blast Furnace with no player interaction and checks it forms."""
     state = must("state")
@@ -366,9 +671,19 @@ def verify_world_interaction():
     check(any(i["item"]["id"] == "minecraft:stone" for i in inventory.get("main", [])), "inventory works with no screen open")
 
 
+def close_screens():
+    """Some dailies open a screen on their own after joining (GuideNH's welcome screen), which blocks world clicks."""
+    for _ in range(3):
+        if must("state").get("screen") is None:
+            return
+        must("key", "--key", "ESCAPE")
+        mar("wait-for", "--screen", "none", "--timeout", 5)
+
+
 def verify_gregtech_machine():
     """Places a real GT machine with the real right-click path and opens its GUI."""
     machine = args.gt_machine
+    close_screens()
     # Back on flat, undug ground. The superflat surface is y=4.
     must("chat", "--text", "/tp @p ~5 4 ~")
     must("wait-for", "--ticks", 20, "--timeout", 30)

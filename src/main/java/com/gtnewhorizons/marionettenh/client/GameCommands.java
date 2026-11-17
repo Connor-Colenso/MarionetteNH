@@ -35,6 +35,8 @@ import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.event.ClickEvent;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumChatFormatting;
@@ -48,13 +50,16 @@ import net.minecraftforge.client.ClientCommandHandler;
 import org.lwjgl.input.Keyboard;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.ImageDiff;
 import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
+import com.gtnewhorizons.marionettenh.command.PixelCount;
 import com.gtnewhorizons.marionettenh.common.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.Dumps;
 import com.gtnewhorizons.marionettenh.common.Peek;
 import com.gtnewhorizons.marionettenh.common.ServerCommands;
+import com.gtnewhorizons.marionettenh.common.Weather;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
@@ -107,10 +112,9 @@ public final class GameCommands {
         h.put("chat", this::chat);
         h.put("world", this::world);
         h.put("tick-freeze", this::tickFreeze);
+        h.put("input-lock", this::inputLock);
         h.put("tick-unfreeze", this::tickUnfreeze);
         h.put("tick-step", this::tickStep);
-        h.put("tick-warp", args -> server("tick-warp", args));
-        h.put("use-item", args -> server("use-item", args));
         for (String name : new String[] { "redstone", "inv", "inv-set", "watch", "snapshot", "restore" }) {
             h.put(name, args -> server(name, args));
         }
@@ -123,6 +127,14 @@ public final class GameCommands {
         }
         h.put("block", this::block);
         h.put("peek", this::peek);
+        h.put("poke", this::poke);
+        h.put("tp", this::teleport);
+        h.put("weather", this::weather);
+        h.put("tick-warp", args -> server("tick-warp", args));
+        h.put("use-item", args -> server("use-item", args));
+        h.put("render-list", this::renderList);
+        h.put("f3", AngelicaF3::run);
+        h.put("capture-frame", this::captureFrame);
         return h;
     }
 
@@ -157,16 +169,20 @@ public final class GameCommands {
 
     /** Fills in the position and dimension from where the player is looking, or standing for a scan. */
     private Map<String, Object> withTarget(String name, Map<String, Object> args) {
-        boolean takesPosition = CommandTable.get(name)
-            .arg("x") != null
-            && !CommandTable.get(name)
-                .arg("x").required;
-        if (!takesPosition || mc.thePlayer == null) return args;
+        com.gtnewhorizons.marionettenh.command.CommandSpec spec = CommandTable.get(name);
+        if (mc.thePlayer == null) return args;
         Map<String, Object> out = new LinkedHashMap<>(args);
-        if (!out.containsKey("dim")) out.put("dim", (long) mc.thePlayer.dimension);
-        boolean rooted = !"peek".equals(name) || "tile".equals(args.get("root"));
+        // tp without a dimension means the one that player is in, which the server knows best.
+        boolean tp = "tp".equals(name);
+        if (spec.arg("dim") != null && !tp && !out.containsKey("dim")) out.put("dim", (long) mc.thePlayer.dimension);
+        if (spec.arg("player") != null && !"op".equals(name) && !out.containsKey("player")) {
+            out.put("player", mc.thePlayer.getCommandSenderName());
+        }
+        boolean takesPosition = spec.arg("x") != null && !spec.arg("x").required && !tp;
+        if (!takesPosition) return out;
+        boolean rooted = !("peek".equals(name) || "poke".equals(name)) || "tile".equals(args.get("root"));
         if (out.containsKey("x") || !rooted) return out;
-        if ("scan".equals(name)) {
+        if ("scan".equals(name) || "entities".equals(name)) {
             out.put("x", (long) Math.floor(mc.thePlayer.posX));
             out.put("y", (long) Math.floor(mc.thePlayer.posY));
             out.put("z", (long) Math.floor(mc.thePlayer.posZ));
@@ -231,6 +247,49 @@ public final class GameCommands {
     private Object peek(Map<String, Object> args) throws ReflectiveOperationException, ClassNotFoundException {
         if (!"client".equals(args.get("side"))) return server("peek", withTarget("peek", args));
         return Peek.read(clientRoot(args), (String) args.get("path"), intArg(args, "depth"));
+    }
+
+    private Object poke(Map<String, Object> args) throws ReflectiveOperationException, ClassNotFoundException {
+        if (!"client".equals(args.get("side"))) return server("poke", withTarget("poke", args));
+        return Peek
+            .write(clientRoot(args), (String) args.get("path"), (String) args.get("value"), intArg(args, "depth"));
+    }
+
+    /** The server moves the player at once, the client takes a few ticks to load the other world. */
+    @SuppressWarnings("unchecked")
+    private Object teleport(Map<String, Object> args) {
+        Deferred fromServer = server("tp", withTarget("tp", args));
+        String me = mc.thePlayer == null ? null : mc.thePlayer.getCommandSenderName();
+        long deadline = System.currentTimeMillis() + 30_000;
+        return new Deferred() {
+
+            private Map<String, Object> moved;
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (moved == null) {
+                    moved = (Map<String, Object>) fromServer.poll(phase);
+                    if (moved == null) return null;
+                }
+                if (phase != Phase.CLIENT_END || !String.valueOf(moved.get("player"))
+                    .equals(me)) return phase == Phase.CLIENT_END ? moved : null;
+                int dim = ((Long) moved.get("dim")).intValue();
+                boolean there = mc.thePlayer != null && mc.theWorld != null
+                    && mc.thePlayer.dimension == dim
+                    && !(mc.currentScreen instanceof GuiDownloadTerrain)
+                    && Math.abs(mc.thePlayer.posX - ((Number) moved.get("x")).doubleValue()) < 2
+                    && Math.abs(mc.thePlayer.posZ - ((Number) moved.get("z")).doubleValue()) < 2;
+                if (there) {
+                    moved.put("clientDim", (long) mc.thePlayer.dimension);
+                    return moved;
+                }
+                if (System.currentTimeMillis() > deadline) {
+                    moved.put("warning", "the server moved the player but the client hasn't caught up after 30s");
+                    return moved;
+                }
+                return null;
+            }
+        };
     }
 
     private Object clientRoot(Map<String, Object> args) throws ClassNotFoundException {
@@ -393,6 +452,7 @@ public final class GameCommands {
         out.put("fps", runtime.fps());
         out.put("clientTicks", runtime.clientTicks());
         out.put("frozen", runtime.ticks.frozen());
+        out.put("inputLocked", InputLock.on);
         out.put("eventCursor", runtime.events.head());
         out.put("singleplayer", mc.isSingleplayer());
         out.put("hudHidden", mc.gameSettings.hideGUI);
@@ -716,7 +776,8 @@ public final class GameCommands {
         }
     }
 
-    private Object tooltip(Map<String, Object> args) {
+    private Object tooltip(Map<String, Object> args) throws ReflectiveOperationException {
+        if (args.containsKey("held") || args.containsKey("hotbar")) return itemTooltip(args);
         requireNei();
         GuiContainer gui = container();
         final int guiX;
@@ -733,6 +794,75 @@ public final class GameCommands {
             guiY = intArg(args, "y");
         }
         return new HoverTask(gui, wanted, guiX, guiY, intArg(args, "frames"));
+    }
+
+    /** No screen, so nothing to hover. Builds the text the same way the pack's tooltip mod would draw it. */
+    private Object itemTooltip(Map<String, Object> args) throws ReflectiveOperationException {
+        if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+        InventoryPlayer inventory = mc.thePlayer.inventory;
+        int index = args.containsKey("hotbar") ? intArg(args, "hotbar") : inventory.currentItem;
+        ItemStack stack = inventory.mainInventory[index];
+        Map<String, Object> out = map("hotbarSlot", (long) index);
+        out.put("held", index == inventory.currentItem);
+        out.put("item", item(stack));
+        if (stack == null) {
+            out.put("lines", new ArrayList<>());
+            out.put("plain", new ArrayList<>());
+            return out;
+        }
+        List<String> lines = null;
+        String source = null;
+        if (ChromaticTooltips.available()) {
+            try {
+                lines = ChromaticTooltips.build(stack);
+                source = "chromatictooltips-direct";
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                out.put("chromaticError", e.toString());
+            }
+        }
+        if ((lines == null || lines.isEmpty()) && Loader.isModLoaded("NotEnoughItems")) {
+            try {
+                lines = TooltipCapture.neiTooltip(stack, null);
+                source = "nei-direct";
+            } catch (RuntimeException e) {
+                out.put("neiError", e.toString());
+            }
+        }
+        if (lines == null || lines.isEmpty()) {
+            lines = vanillaTooltip(stack);
+            source = "vanilla";
+        }
+        out.put("lines", lines);
+        out.put("plain", TooltipCapture.plain(lines));
+        out.put("source", source);
+        out.put("glint", stack.hasEffect(0));
+        out.put("rarity", stack.getRarity().rarityName);
+        out.put("lore", lore(stack));
+        return out;
+    }
+
+    /**
+     * What GuiContainer.renderToolTip shows: getTooltip (ItemTooltipEvent included) with the rarity colour on line 0.
+     */
+    @SuppressWarnings("unchecked")
+    private List<String> vanillaTooltip(ItemStack stack) {
+        List<String> raw = stack.getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips);
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < raw.size(); i++) {
+            lines.add(i == 0 ? stack.getRarity().rarityColor + raw.get(i) : EnumChatFormatting.GRAY + raw.get(i));
+        }
+        return lines;
+    }
+
+    private static List<Object> lore(ItemStack stack) {
+        List<Object> out = new ArrayList<>();
+        NBTTagCompound tag = stack.getTagCompound();
+        if (tag == null || !tag.hasKey("display", 10)) return out;
+        NBTTagCompound display = tag.getCompoundTag("display");
+        if (!display.hasKey("Lore", 9)) return out;
+        NBTTagList list = display.getTagList("Lore", 8);
+        for (int i = 0; i < list.tagCount(); i++) out.add(list.getStringTagAt(i));
+        return out;
     }
 
     private final class HoverTask implements Deferred {
@@ -946,6 +1076,23 @@ public final class GameCommands {
         String fileName = name + ".png";
         File file = new File(new File(mc.mcDataDir, "screenshots"), fileName);
         boolean clean = Boolean.TRUE.equals(args.get("clean"));
+        String diffName = (String) args.get("diff");
+        File against = null;
+        if (diffName != null) {
+            if (!SAFE_NAME.matcher(diffName)
+                .matches()) throw new CommandException("bad_args", "bad screenshot name: " + diffName);
+            against = new File(new File(mc.mcDataDir, "screenshots"), diffName + ".png");
+            if (against.equals(file))
+                throw new CommandException("bad_args", "diff against a different name than this shot's");
+            if (!against.isFile()) throw new CommandException("not_found", "no earlier screenshot at " + against);
+        }
+        final File againstFile = against;
+        PixelCount.Spec counting;
+        try {
+            counting = PixelCount.spec(args);
+        } catch (IllegalArgumentException e) {
+            throw new CommandException("bad_args", e.getMessage());
+        }
         return new Deferred() {
 
             private boolean saved;
@@ -953,6 +1100,7 @@ public final class GameCommands {
             private int settleFrames = clean ? 2 : 0;
             private boolean hudWasHidden;
             private boolean hudChanged;
+            private String screen;
 
             private void restoreHud() {
                 if (!hudChanged) return;
@@ -979,6 +1127,7 @@ public final class GameCommands {
                 }
                 if (!saved) {
                     saved = true;
+                    screen = screenName();
                     file.delete();
                     ScreenShotHelper
                         .saveScreenshot(mc.mcDataDir, fileName, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
@@ -994,6 +1143,62 @@ public final class GameCommands {
                 out.put("width", (long) mc.displayWidth);
                 out.put("height", (long) mc.displayHeight);
                 out.put("bytes", file.length());
+                out.put("screen", screen);
+                // A chat or menu left open by accident spoils a whole batch of comparison shots.
+                if (screen != null) out.put("warning", screen + " was open, so it's in the shot");
+                if (counting != null) {
+                    java.awt.image.BufferedImage image;
+                    try {
+                        image = javax.imageio.ImageIO.read(file);
+                    } catch (java.io.IOException e) {
+                        image = null;
+                    }
+                    // Written on another thread in some packs, so a half written file reads as broken. Try again.
+                    if (image == null) {
+                        if (++waited > 600) throw new CommandException("failed", "could not read the screenshot back");
+                        return null;
+                    }
+                    try {
+                        out.put("count", PixelCount.count(image, counting));
+                    } catch (IllegalArgumentException e) {
+                        throw new CommandException("bad_args", e.getMessage());
+                    }
+                }
+                if (againstFile != null) {
+                    java.awt.image.BufferedImage now;
+                    java.awt.image.BufferedImage before;
+                    try {
+                        now = javax.imageio.ImageIO.read(file);
+                        before = javax.imageio.ImageIO.read(againstFile);
+                    } catch (java.io.IOException e) {
+                        now = null;
+                        before = null;
+                    }
+                    if (now == null) {
+                        if (++waited > 600) throw new CommandException("failed", "could not read the screenshot back");
+                        return null;
+                    }
+                    if (before == null) throw new CommandException("failed", "could not read " + againstFile);
+                    boolean sameSize = now.getWidth() == before.getWidth() && now.getHeight() == before.getHeight();
+                    java.awt.image.BufferedImage marked = sameSize
+                        ? new java.awt.image.BufferedImage(
+                            now.getWidth(),
+                            now.getHeight(),
+                            java.awt.image.BufferedImage.TYPE_INT_RGB)
+                        : null;
+                    Map<String, Object> diff = ImageDiff.compare(now, before, intArg(args, "tolerance"), marked);
+                    diff.put("against", againstFile.getAbsolutePath());
+                    if (marked != null && !Boolean.TRUE.equals(diff.get("same"))) {
+                        File image = new File(file.getParentFile(), fileName.replace(".png", "-diff.png"));
+                        try {
+                            javax.imageio.ImageIO.write(marked, "png", image);
+                            diff.put("image", image.getAbsolutePath());
+                        } catch (java.io.IOException e) {
+                            diff.put("imageError", e.toString());
+                        }
+                    }
+                    out.put("diff", diff);
+                }
                 return out;
             }
         };
@@ -1552,33 +1757,72 @@ public final class GameCommands {
         int code = Keyboard.getKeyIndex(name);
         if (code == Keyboard.KEY_NONE) throw new CommandException("bad_args", "unknown key: " + name);
         int holdTicks = intArg(args, "hold-ticks");
+        List<String> withNames = new ArrayList<>();
+        List<Integer> withCodes = new ArrayList<>();
+        if (args.containsKey("with")) {
+            for (String part : ((String) args.get("with")).split(",")) {
+                String modifier = part.trim()
+                    .toUpperCase(java.util.Locale.ROOT);
+                if (modifier.isEmpty()) continue;
+                int modifierCode = Keyboard.getKeyIndex(modifier);
+                if (modifierCode == Keyboard.KEY_NONE) {
+                    throw new CommandException("bad_args", "unknown key in with: " + modifier);
+                }
+                withNames.add(modifier);
+                withCodes.add(modifierCode);
+            }
+        }
         return new Deferred() {
 
-            private int stage;
+            private int stage = withCodes.isEmpty() ? 1 : 0;
             private long waitUntil;
+            private boolean acquired;
 
             @Override
             public Object poll(Phase phase) {
                 if (phase != Phase.RENDER_START) return null;
                 long tick = runtime.clientTicks();
+                if (!acquired) {
+                    if (!runtime.input.acquire(this)) return null;
+                    acquired = true;
+                }
                 switch (stage) {
                     case 0:
-                        if (!runtime.input.acquire(this)) return null;
-                        runtime.input.key(code, keyChar(code), true);
-                        waitUntil = tick + holdTicks;
+                        // The held keys go down first and stay down, the way fingers on F3 or shift would.
+                        for (int modifier : withCodes) {
+                            runtime.input.key(modifier, '\0', true);
+                            runtime.input.hold(modifier);
+                        }
+                        waitUntil = tick + 1;
                         stage = 1;
                         return null;
                     case 1:
                         if (tick < waitUntil) return null;
-                        runtime.input.key(code, '\0', false);
-                        waitUntil = tick + 2;
+                        runtime.input.key(code, keyChar(code), true);
+                        waitUntil = tick + holdTicks;
                         stage = 2;
+                        return null;
+                    case 2:
+                        if (tick < waitUntil) return null;
+                        runtime.input.key(code, '\0', false);
+                        waitUntil = tick + 1;
+                        stage = 3;
+                        return null;
+                    case 3:
+                        if (tick < waitUntil) return null;
+                        for (int i = withCodes.size() - 1; i >= 0; i--) {
+                            runtime.input.unhold(withCodes.get(i));
+                            runtime.input.key(withCodes.get(i), '\0', false);
+                        }
+                        waitUntil = tick + 2;
+                        stage = 4;
                         return null;
                     default:
                         if (tick < waitUntil) return null;
                         runtime.input.release(this);
                         Map<String, Object> out = map("key", name);
                         out.put("code", (long) code);
+                        if (!withNames.isEmpty()) out.put("with", withNames);
                         out.put("screen", screenName());
                         return out;
                 }
@@ -1780,6 +2024,127 @@ public final class GameCommands {
         return map("starting", Boolean.TRUE);
     }
 
+    // ---- weather ----
+
+    /** The server changes the world, then the client skips its own fade so the next frame already shows it. */
+    @SuppressWarnings("unchecked")
+    private Object weather(Map<String, Object> args) {
+        Deferred fromServer = server("weather", args);
+        String set = (String) args.get("set");
+        return new Deferred() {
+
+            private Map<String, Object> out;
+            private long until;
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (out == null) {
+                    out = (Map<String, Object>) fromServer.poll(phase);
+                    if (out == null) return null;
+                    // The server's own rain flip sends a packet that restarts the client's fade, sometimes after
+                    // this. Snapping again for a few ticks outlasts it.
+                    until = runtime.clientTicks() + 10;
+                    if (mc.theWorld != null && args.containsKey("time")) {
+                        long now = mc.theWorld.getWorldTime();
+                        mc.theWorld.setWorldTime(now - Math.floorMod(now, 24000L) + (Long) args.get("time"));
+                    }
+                }
+                if (mc.theWorld == null) return out;
+                if (set != null) snapClient(set);
+                if (set != null && runtime.clientTicks() < until) return null;
+                // What the sky draws with, rather than flags the client never gets told about.
+                float rain = mc.theWorld.getRainStrength(1F);
+                float thunder = mc.theWorld.getWeightedThunderStrength(1F);
+                out.put("clientWeather", thunder > 0.9F ? "thunder" : rain > 0.2F ? "rain" : "clear");
+                out.put("clientRainStrength", (double) rain);
+                return out;
+            }
+        };
+    }
+
+    private void snapClient(String set) {
+        boolean rain = !"clear".equals(set);
+        boolean thunder = "thunder".equals(set);
+        mc.theWorld.getWorldInfo()
+            .setRaining(rain);
+        mc.theWorld.getWorldInfo()
+            .setThundering(thunder);
+        Weather.snap(mc.theWorld, rain, thunder);
+    }
+
+    // ---- render ----
+
+    private Object renderList(Map<String, Object> args) {
+        if (mc.theWorld == null) throw new CommandException("no_world", "not in a world");
+        if (RenderTrace.active) throw new CommandException("busy", "a render-list is already recording");
+        Pattern filter = CommonCommands.pattern(args, "class", 0);
+        Double radius = (Double) args.get("radius");
+        boolean stacks = Boolean.TRUE.equals(args.get("stack"));
+        int frames = intArg(args, "frames");
+        int limit = intArg(args, "limit");
+        long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        return new Deferred() {
+
+            private boolean started;
+            private int seen;
+
+            @Override
+            public Object poll(Phase phase) {
+                // Whole frames only, from one frame's start to another's end.
+                if (!started) {
+                    if (phase != Phase.RENDER_START) return null;
+                    RenderTrace.start(filter, radius, stacks);
+                    started = true;
+                    return null;
+                }
+                if (phase != Phase.RENDER_END) return null;
+                if (++seen < frames) {
+                    if (System.currentTimeMillis() > deadline) {
+                        cancel();
+                        throw new CommandException("timeout", "only " + seen + " frames were drawn");
+                    }
+                    return null;
+                }
+                RenderTrace.stop();
+                return RenderTrace.result(seen, limit);
+            }
+
+            @Override
+            public void cancel() {
+                if (started) RenderTrace.stop();
+            }
+        };
+    }
+
+    private Object captureFrame(Map<String, Object> args) throws ReflectiveOperationException {
+        String name = (String) args.get("name");
+        if (name == null) name = "marionette-" + System.currentTimeMillis();
+        if (!SAFE_NAME.matcher(name)
+            .matches()) throw new CommandException("bad_args", "bad capture name: " + name);
+        RenderDocCapture renderDoc = RenderDocCapture.get();
+        int frames = intArg(args, "frames");
+        File dir = new File(new File(mc.mcDataDir, "marionette"), "captures");
+        int before = renderDoc.trigger(dir, name, frames);
+        long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        return (Deferred) phase -> {
+            if (phase != Phase.RENDER_END) return null;
+            int now = renderDoc.count();
+            if (now < before + frames) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new CommandException(
+                        "timeout",
+                        "RenderDoc made " + (now - before) + " of " + frames + " captures. Is the window minimised?");
+                }
+                return null;
+            }
+            Map<String, Object> out = map("paths", renderDoc.paths(before, now));
+            out.put("frames", (long) frames);
+            out.put("renderdoc", renderDoc.version);
+            runtime.event("capture", out);
+            return out;
+        };
+    }
+
     // ---- time ----
 
     private void requireSingleplayer() {
@@ -1794,6 +2159,15 @@ public final class GameCommands {
         Map<String, Object> out = map("frozen", Boolean.TRUE);
         out.put("worldTime", mc.theWorld.getTotalWorldTime());
         runtime.event("tick_freeze", out);
+        return out;
+    }
+
+    private Object inputLock(Map<String, Object> args) {
+        boolean on = !Boolean.TRUE.equals(args.get("off"));
+        runtime.setInputLock(on);
+        runtime.event(on ? "input_lock" : "input_unlock", map());
+        Map<String, Object> out = map("inputLocked", on);
+        out.put("mouseGrabbed", org.lwjgl.input.Mouse.isGrabbed());
         return out;
     }
 

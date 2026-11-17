@@ -193,6 +193,31 @@ def main():
     fml = must("logs", "--source", "fml", "--lines", 5)
     check("fml-server" in fml.get("path", ""), "logs finds the server's fml log")
 
+    # The 2026-11-16 additions that make sense with nobody online.
+    fx, fy, fz = sx + 3, 210, sz + 3
+    box = ["--x", fx, "--y", fy, "--z", fz, "--x2", fx + 1, "--y2", fy + 1, "--z2", fz + 1]
+    filled = must("fill", *box, "--block", "minecraft:stone")
+    check(filled.get("changed") == 8 and filled.get("dim") == 0, f"fill works on a server ({filled.get('changed')})")
+    must("command", "--text", f"/summon Pig {fx} {fy + 3} {fz}")
+    pigs = must("entities", "--x", fx, "--y", fy, "--z", fz, "--radius", 8, "--class", "EntityPig", "--kill")
+    check(pigs.get("count", 0) >= 1 and pigs.get("killed") == pigs.get("count"), f"entities lists and removes on a server ({pigs.get('count')})")
+    must("fill", *box)
+    nobody = mar("give", "--item", "minecraft:stone")
+    check(not nobody.get("ok") and nobody["error"]["code"] == "no_player", "give with nobody online is a clean error")
+    poked = must("poke", "--root", "class", "--class", "com.gtnewhorizons.marionettenh.agent.Agent", "--path", "instrumentation", "--value", "null")
+    check(poked.get("after") is None and "Instrumentation" in poked.get("type", ""), "poke sets a static on a server")
+    problems = must("logs", "--problems", "true")
+    check("fml-server" in problems.get("path", "") and isinstance(problems.get("cursor"), int),
+          f"logs --problems reads the server's fml log ({problems.get('distinct')} kinds)")
+    info = must("class-info", "--name", "com.gtnewhorizons.marionettenh.MarionetteNH", "--limit", 1)
+    source = (info.get("jar") or "").replace("jar:", "").replace("file:", "").split("!")[0]
+    if os.name == "nt":
+        source = source.lstrip("/")
+    import urllib.parse
+    swap = mar("hotswap", "--dry-run", "true", "--from", urllib.parse.unquote(source))
+    check(swap.get("ok") and swap["result"].get("scanned", 0) > 0,
+          f"hotswap gets its agent into a server ({json.dumps(swap)[:200]})")
+
     perf = must("perf", "--seconds", 2)
     check(perf.get("ticks", {}).get("count", 0) > 0 and "server" in perf, "perf measures ticks")
     profile = must("profile", "--seconds", 3, "--top", 5, "--timeout", 60)

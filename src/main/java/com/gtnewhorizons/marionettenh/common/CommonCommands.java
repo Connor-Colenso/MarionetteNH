@@ -39,6 +39,8 @@ public final class CommonCommands {
         Map<String, Handler> h = new LinkedHashMap<>();
         h.put("mods", this::mods);
         h.put("class-info", this::classInfo);
+        h.put("sqlite", args -> Sqlite.query(gameDir.get(), args));
+        h.put("hotswap", args -> Hotswap.run(gameDir.get(), args));
         h.put("recipes", this::recipes);
         h.put("perf", this::perf);
         h.put("profile", this::profile);

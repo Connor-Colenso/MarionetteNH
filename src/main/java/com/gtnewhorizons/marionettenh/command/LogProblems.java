@@ -1,0 +1,137 @@
+package com.gtnewhorizons.marionettenh.command;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * "Did that log anything bad": the errors, fatals and stack traces in a stretch of log, with repeats folded together.
+ * A full pack logs hundreds of lines a second, so reading the tail by eye misses them.
+ */
+public final class LogProblems {
+
+    private static final Pattern LINE = Pattern
+        .compile("^\\[[^\\]]*\\] \\[([^\\]]*)/(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\\]:? ?(?:\\[([^\\]]*)\\]:? ?)?(.*)$");
+    private static final Pattern THROWABLE = Pattern
+        .compile("^(?:Caused by: )?([\\w$]+\\.)+[\\w$]*(Exception|Error|Throwable)\\b.*");
+    private static final Pattern FRAME = Pattern.compile("^\\s*(at |\\.\\.\\. \\d+ more|Caused by: ).*");
+    private static final int MAX_STACK = 12;
+
+    private LogProblems() {}
+
+    private static final class Problem {
+
+        final String level;
+        final String thread;
+        final String logger;
+        final String message;
+        final long firstLine;
+        final List<String> stack = new ArrayList<>();
+        long count = 1;
+        long lastLine;
+
+        Problem(String level, String thread, String logger, String message, long line) {
+            this.level = level;
+            this.thread = thread;
+            this.logger = logger;
+            this.message = message;
+            this.firstLine = line;
+            this.lastLine = line;
+        }
+    }
+
+    /**
+     * Groups the problem lines. Line numbers count from firstLine. With warnings, WARN lines count too. STDERR output
+     * only counts when it is a stack trace, mods print all sorts there.
+     */
+    public static Map<String, Object> find(List<String> lines, long firstLine, boolean warnings, Pattern grep,
+        int limit) {
+        Map<String, Problem> byKey = new LinkedHashMap<>();
+        Problem open = null;
+        boolean openIsStderr = false;
+        long number = firstLine - 1;
+        for (String line : lines) {
+            number++;
+            Matcher m = LINE.matcher(line);
+            if (!m.matches()) {
+                // A continuation: the stack trace under a logged exception.
+                if (open != null && open.stack.size() < MAX_STACK
+                    && !line.trim()
+                        .isEmpty())
+                    open.stack.add(line.trim());
+                continue;
+            }
+            String thread = m.group(1);
+            String level = m.group(2);
+            String logger = m.group(3) == null ? "" : m.group(3);
+            String message = m.group(4);
+            boolean stderr = logger.startsWith("STDERR");
+            if (stderr) {
+                // printStackTrace arrives one log line per frame.
+                String text = message.replaceFirst("^\\[[^\\]]*\\]: ?", "");
+                if (open != null && openIsStderr
+                    && FRAME.matcher(text)
+                        .matches()) {
+                    if (open.stack.size() < MAX_STACK) open.stack.add(text.trim());
+                    continue;
+                }
+                if (!THROWABLE.matcher(text)
+                    .matches()) {
+                    open = null;
+                    continue;
+                }
+                level = "STDERR";
+                message = text;
+            } else if (!(level.equals("ERROR") || level.equals("FATAL") || warnings && level.equals("WARN"))) {
+                open = null;
+                continue;
+            }
+            if (grep != null && !grep.matcher(line)
+                .find()) {
+                open = null;
+                continue;
+            }
+            String key = level + "|" + logger + "|" + normalise(message);
+            Problem known = byKey.get(key);
+            if (known != null) {
+                known.count++;
+                known.lastLine = number;
+                // Its trace is already recorded, so the lines under this repeat go nowhere.
+                open = new Problem(level, thread, logger, message, number);
+            } else {
+                open = new Problem(level, thread, logger, message, number);
+                byKey.put(key, open);
+            }
+            openIsStderr = stderr;
+        }
+        List<Object> rows = new ArrayList<>();
+        long occurrences = 0;
+        for (Problem problem : byKey.values()) {
+            occurrences += problem.count;
+            if (rows.size() >= limit) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("level", problem.level);
+            row.put("logger", problem.logger);
+            row.put("thread", problem.thread);
+            row.put("message", problem.message);
+            row.put("count", problem.count);
+            row.put("line", problem.firstLine);
+            if (problem.count > 1) row.put("lastLine", problem.lastLine);
+            if (!problem.stack.isEmpty()) row.put("stack", problem.stack);
+            rows.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("distinct", (long) byKey.size());
+        out.put("occurrences", occurrences);
+        out.put("problems", rows);
+        return out;
+    }
+
+    /** Numbers and hex ids vary between repeats of the same problem, so they don't count towards telling them apart. */
+    static String normalise(String message) {
+        return message.replaceAll("0x[0-9a-fA-F]+|@[0-9a-f]{5,}|-?\\d+(\\.\\d+)?", "#");
+    }
+}

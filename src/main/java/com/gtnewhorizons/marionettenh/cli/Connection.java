@@ -58,9 +58,9 @@ final class Connection implements Closeable {
 
     /** Finds the game: --dir, then MARIONETTE_DIR, then the usual places under the current folder. */
     static File findGameDir(String explicit) {
-        if (explicit != null) return new File(explicit);
+        if (explicit != null) return new File(MsysPaths.toNative(explicit));
         String env = System.getenv("MARIONETTE_DIR");
-        if (env != null && !env.isEmpty()) return new File(env);
+        if (env != null && !env.isEmpty()) return new File(MsysPaths.toNative(env));
         File newest = null;
         for (String candidate : new String[] { ".", "run/client", "run/fullpack/Client" }) {
             File dir = new File(candidate);
