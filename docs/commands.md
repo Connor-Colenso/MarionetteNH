@@ -1418,6 +1418,26 @@ Returns: path and count.
 marionette dump-ores --filter ^ingot
 ```
 
+### `dump-blocks`
+
+Write every registered block to a file with its class chain, material, render type, light and plant interfaces. On a client it adds the icon name per meta.
+
+MCP tool: `dump_blocks`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--filter` | string | no |  | Only block names matching this regex. |
+| `--out` | string | no |  | Output file name, inside marionette/dumps. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: path and count.
+
+```bash
+marionette dump-blocks --filter ^BiomesOPlenty:
+```
+
 ### `dump-config`
 
 Write every file in the config folder to a file, with each Forge .cfg setting as its own row.

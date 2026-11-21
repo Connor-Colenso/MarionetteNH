@@ -1048,6 +1048,19 @@ public final class CommandTable {
                 .build(),
             CommandSpec
                 .of(
+                    "dump-blocks",
+                    DUMP,
+                    "Write every registered block to a file with its class chain, material, render type, light and plant"
+                        + " interfaces. On a client it adds the icon name per meta.")
+                .arg(string("filter", "Only block names matching this regex."))
+                .arg(string("out", "Output file name, inside marionette/dumps."))
+                .arg(number("timeout", "Give up after this many seconds.").def(120L))
+                .returns("path and count.")
+                .onDedicated()
+                .example("marionette dump-blocks --filter ^BiomesOPlenty:")
+                .build(),
+            CommandSpec
+                .of(
                     "dump-config",
                     DUMP,
                     "Write every file in the config folder to a file, with each Forge .cfg setting as its own row.")

@@ -16,6 +16,12 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockBush;
+import net.minecraft.block.BlockLeavesBase;
+import net.minecraft.block.IGrowable;
+import net.minecraft.block.ITileEntityProvider;
+import net.minecraft.block.material.Material;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.FurnaceRecipes;
@@ -25,6 +31,8 @@ import net.minecraft.item.crafting.ShapelessRecipes;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.IPlantable;
+import net.minecraftforge.common.IShearable;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.ShapedOreRecipe;
@@ -349,6 +357,63 @@ public final class Dumps {
             rows.add(row);
         }
         return write(rows, out, "ores");
+    }
+
+    /**
+     * Every registered block with what it is: class chain, material, render type, light and the plant interfaces. On a
+     * client it also lists the icon per meta, which tells apart the metas of a block that packs several plants.
+     */
+    Map<String, Object> blocks(Pattern filter, String out) throws IOException {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Object raw : GameData.getBlockRegistry()) {
+            Block block = (Block) raw;
+            String name = String.valueOf(
+                GameData.getBlockRegistry()
+                    .getNameForObject(block));
+            if (filter != null && !filter.matcher(name)
+                .find()) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("key", name);
+            List<String> chain = new ArrayList<>();
+            for (Class<?> c = block.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                chain.add(c.getName());
+                if (c == Block.class) break;
+            }
+            row.put("classes", chain);
+            List<String> interfaces = new ArrayList<>();
+            if (block instanceof IPlantable) interfaces.add("IPlantable");
+            if (block instanceof IShearable) interfaces.add("IShearable");
+            if (block instanceof IGrowable) interfaces.add("IGrowable");
+            if (block instanceof BlockLeavesBase) interfaces.add("BlockLeavesBase");
+            if (block instanceof BlockBush) interfaces.add("BlockBush");
+            if (block instanceof ITileEntityProvider) interfaces.add("ITileEntityProvider");
+            row.put("kinds", interfaces);
+            row.put("material", materialName(block.getMaterial()));
+            try {
+                row.put("renderType", (long) block.getRenderType());
+                row.put("opaque", block.isOpaqueCube());
+                row.put("normalBlock", block.renderAsNormalBlock());
+                row.put("light", (long) block.getLightValue());
+            } catch (RuntimeException | LinkageError e) {
+                row.put("error", e.toString());
+            }
+            if (client) row.put("icons", ClientBlockIcons.icons(block));
+            rows.add(row);
+        }
+        return write(rows, out, "blocks");
+    }
+
+    private static String materialName(Material material) {
+        for (java.lang.reflect.Field field : Material.class.getFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType() != Material.class)
+                continue;
+            try {
+                if (field.get(null) == material) return field.getName();
+            } catch (IllegalAccessException ignored) {}
+        }
+        return material == null ? null
+            : material.getClass()
+                .getName();
     }
 
     Map<String, Object> config(Pattern filter, String out) throws IOException {

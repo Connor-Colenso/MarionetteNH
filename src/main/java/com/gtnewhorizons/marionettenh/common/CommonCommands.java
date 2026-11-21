@@ -46,6 +46,7 @@ public final class CommonCommands {
         h.put("profile", this::profile);
         h.put("dump-recipes", args -> dumps().recipes((String) args.get("source"), (String) args.get("out")));
         h.put("dump-ores", args -> dumps().ores(pattern(args, "filter", 0), (String) args.get("out")));
+        h.put("dump-blocks", args -> dumps().blocks(pattern(args, "filter", 0), (String) args.get("out")));
         h.put("dump-config", args -> dumps().config(pattern(args, "filter", 0), (String) args.get("out")));
         return h;
     }
