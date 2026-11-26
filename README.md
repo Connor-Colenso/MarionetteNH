@@ -82,6 +82,7 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | reading a save's NBT to see why a machine stopped | `gt-machine --check` in the loaded world |
 | powering and filling a machine by hand to test a recipe | `gt-feed --item ... --fluid ... --fix --run` |
 | `javap` on pack jars | `class-info`, mixins included |
+| a six minute launch that dies with NoSuchFieldError because a branch jar is newer or older than the pack | `link-scan --inject <jars>` first, a few seconds |
 | grep the log in a loop | `wait-for --log REGEX` |
 | wondering if the client got the NBT | `block` shows both sides and the keys that differ |
 | Flyby plus hand-parsing JFR | `perf`, `profile` |

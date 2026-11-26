@@ -31,6 +31,7 @@ final class Launcher {
     static Map<String, Object> run(CommandSpec spec, Map<String, Object> args, String explicitDir)
         throws IOException, InterruptedException {
         if ("launch".equals(spec.name)) return launch(args, explicitDir);
+        if ("link-scan".equals(spec.name)) return LinkScan.run(args, explicitDir);
         return stop(args, Connection.findGameDir(explicitDir));
     }
 

@@ -1212,6 +1212,29 @@ Returns: jar, superclass chain, interfaces, fields and methods.
 marionette class-info --name gregtech.api.util.GTRecipe --member ^m
 ```
 
+### `link-scan`
+
+Check before a launch that the jars in mods/ still link: the classes, fields and methods one mod uses from another that the other jar doesn't have. Catches a NoSuchFieldError from a branch build that's newer or older than the pack in seconds instead of a failed launch. Only references from one jar into packages another mod jar owns are checked, so optional integrations with absent mods, a jar's own leftovers and members inherited from vanilla or the launcher's libraries don't show up.
+
+MCP tool: `link_scan`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--inject` | string | no |  | Jars, comma separated, to check as if launch had injected them. Pack jars sharing a modid or file name stem with one are left out, as runFullPackClient does. Only problems the injected jars cause or have are listed, unless --all. |
+| `--all` | boolean | no | `false` | With --inject, also list problems the pack already had. |
+| `--from` | string | no |  | Only references made by jars whose file name matches this regex. |
+| `--to` | string | no |  | Only references to classes whose name matches this regex, such as ^gregtech\. |
+| `--libs` | string | no |  | Extra jars or folders, comma separated, to read parent classes from. The game folder's own jars, libraries/ and Forge from the Gradle cache are always used. |
+| `--limit` | integer | no | `200` | Most references to list. The count covers them all. |
+
+Returns: missing, the count, and byJar, each referring jar with what it can't link and the jar that should have it. unresolved counts references whose parent chain left the readable jars. Also jars, classes, injected, replaced, scope, platformJars and seconds.
+
+```bash
+marionette link-scan --dir run/fullpack/Client --inject ../GT5-Unofficial/build/libs/gregtech-5.09.55.38.jar
+```
+
 ### `hotswap`
 
 Swap rebuilt classes into the running game, so a code change doesn't cost a relaunch. They go through the same transformers a normal load does, and changed mixins are reloaded and their targets rebuilt. Method bodies, plus new private static methods and lambdas on Java 8. A new field or other new method still needs a relaunch.
