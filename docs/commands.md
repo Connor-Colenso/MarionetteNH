@@ -40,11 +40,16 @@ Answered by the CLI itself, no running game needed.
 | `--without-mod` | string | no |  | Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch. |
 | `--renderdoc` | string | no |  | Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or librenderdoc.so, or true for the usual install folder. |
 | `--input-lock` | boolean | no | `true` | Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working. |
+| `--install` | boolean | no | `false` | Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for a full pack, and take any other Marionette jar out of there. |
+| `--structural` | boolean | no | `false` | Start the JVM so hotswap takes more than method bodies: new private methods on Java 13+, and any change at all on a JetBrains Runtime (see java). Harmless on Java 8, which takes new private static methods anyway. |
+| `--replay` | boolean | no | `false` | Start the game from the command it recorded on its last launch, skipping Gradle and any build. |
+| `--username` | string | no |  | Start a second player under this name: the recorded command, as them, in a game folder of their own next to this one that shares its mods and config. Aim at it with @client:<name>. |
+| `--java` | string | no |  | Replay on this JVM: a JDK folder, its java, or jbr for a JetBrains Runtime of the same Java version from ~/.gradle/jdks. With structural that takes any class change. |
 | `--timeout` | number | no | `600` | Give up after this many seconds. The game is left running. |
 
 Give at most one of `world`, `server`.
 
-Returns: ready, seconds, gameDir, log and the hello reply, withoutMods when jars were set aside. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.
+Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply. withoutMods when jars were set aside, installed with install, redefinition with structural, replayed (the java it ran) and target for a second player. On failure, whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds.
 
 ```bash
 marionette launch --task runFullPackClient --world mytest --restart
@@ -66,6 +71,33 @@ Returns: stopped, forced and seconds, and restoredMods when launch --without-mod
 
 ```bash
 marionette stop
+```
+
+### `expect`
+
+Fail when the reply before this one isn't what it should be. A session file of commands and expects is a test: session exits non-zero at the end when any expect failed.
+
+MCP tool: `expect`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--path` | string | no |  | Where in that reply to look, dotted with [n] for list items, such as player.gameMode or quests[0].name. It starts in the result, unless it starts with ok, error or result. |
+| `--equals` | string | no |  | The value is this: the same text, number or JSON. |
+| `--not-equals` | string | no |  | The value is anything but this. |
+| `--matches` | string | no |  | The value matches this regex. |
+| `--min` | number | no |  | The value is a number of at least this. |
+| `--max` | number | no |  | The value is a number of at most this. |
+| `--contains` | string | no |  | A list holds this, text has it in it, or an object has this key. |
+| `--exists` | boolean | no |  | The path is there (true) or isn't (false). |
+| `--ok` | boolean | no |  | The reply was ok (true) or a failure (false). |
+| `--label` | string | no |  | A name for this check, put in front of the failure message. |
+
+Returns: held, path and value. When it doesn't hold, ok:false with code expect_failed, the value and why.
+
+```bash
+marionette expect --path player.gameMode --equals creative
 ```
 
 ### `quit`
@@ -113,6 +145,27 @@ Returns: count, and threads with name, state and stack, sorted by name.
 
 ```bash
 marionette threads --filter "Server thread"
+```
+
+### `packets`
+
+Watch what crosses the wire for a few seconds: every packet by class and FML channel, how many and how many bytes each way. For when the server has something and the client doesn't.
+
+MCP tool: `packets`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--seconds` | number | no | `5` | How long to watch. |
+| `--side` | client \| server | no |  | Whose connection. client is this client's own, server is every player's on the server (the integrated one in singleplayer). Default is client in a client. |
+| `--class` | string | no |  | Also dump the fields of packets whose class or channel matches this regex. |
+| `--limit` | integer | no | `20` | Most packets to dump. |
+
+Returns: side, seconds, connections, received and sent (packet, count, bytes) busiest first, totals, and with class the dumps (direction, packet, msAfterStart, fields). Bytes are the frame sizes on a real connection. Singleplayer never encodes packets, so there only custom payloads have bytes.
+
+```bash
+marionette packets --seconds 5 --class gregtech
 ```
 
 ### `inventory`
@@ -201,7 +254,9 @@ Also works on a dedicated server.
 | `--grep` | string | no |  | Only lines matching this regex. |
 | `--problems` | boolean | no | `false` | Instead of lines, list the errors, fatals and stack traces, repeats folded together. |
 | `--warnings` | boolean | no | `false` | With problems, count WARN lines too. |
-| `--cursor` | integer | no |  | With problems, only look at what was logged after this cursor, as returned by an earlier call. |
+| `--cursor` | integer | no |  | With problems, only look at what was logged after this cursor, as returned by an earlier call or by launch. |
+| `--baseline` | string | no |  | With problems, leave out the ones listed in this file, as save-baseline wrote it. For the errors a pack always logs while loading. |
+| `--save-baseline` | string | no |  | With problems, write every problem found (and any baseline's) to this file, to pass as baseline next time. |
 
 Returns: path, lines, total line count and the charset it was decoded with. When the game is gone the CLI reads the files itself and marks the reply offline:true. With problems: distinct, occurrences, problems (level, logger, thread, message, count, line, stack) and cursor, to pass back next time so only new ones show.
 
@@ -229,14 +284,28 @@ Also works on a dedicated server.
 | `--log-from-start` | boolean | no | `false` | With log, also search what is already in the log. |
 | `--slot` | integer | no |  | Container slot index for item. |
 | `--since` | integer | no |  | Event cursor for event. Default is the current cursor. |
+| `--peek` | string | no |  | Wait on a value read like peek reads it, a path such as mMetaTileEntity.mMaxProgresstime. Give equals, changes or another check with it. |
+| `--equals` | string | no |  | With peek, wait until the value is this: the same text, number or JSON. |
+| `--not-equals` | string | no |  | With peek, wait until the value is anything but this. |
+| `--matches` | string | no |  | With peek, wait until the value matches this regex. |
+| `--min` | number | no |  | With peek, wait until the value is at least this. |
+| `--max` | number | no |  | With peek, wait until the value is at most this. |
+| `--changes` | boolean | no | `false` | With peek, wait until the value is different from what it is now. |
+| `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | With peek, where the path starts, as in peek. |
+| `--class` | string | no |  | With peek and root class, the class whose statics to read. |
+| `--side` | server \| client | no | `server` | With peek, which side to read. |
+| `--x` | integer | no |  | With peek, block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | With peek, block y. |
+| `--z` | integer | no |  | With peek, block z. |
+| `--dim` | integer | no |  | With peek, dimension. Default is the player's. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
-Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`.
+Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`, `peek`.
 
-Returns: matched:true, waitedMs and the screen now open. Fails with code timeout when the condition never held, and says which screen is open.
+Returns: matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with code timeout when the condition never held, says which screen is open or what the value was, and how long the same wait has taken here before.
 
 ```bash
-marionette wait-for --screen GuiInventory --timeout 10
+marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10
 ```
 
 ### `screenshot`
@@ -254,6 +323,8 @@ MCP tool: `screenshot`
 | `--rgb-max` | string | no |  | Highest r,g,b a counted pixel may have. Default 255,255,255. |
 | `--diff` | string | no |  | Compare with an earlier screenshot of this name (no .png) and say how many pixels differ. |
 | `--tolerance` | integer | no | `0` | With diff, how far apart a colour channel may be before a pixel counts. |
+| `--ignore` | string | no |  | With diff, regions to leave out, x0,y0,x1,y1 each, separated by ;. For clouds, the held item's bob or the HUD, which move between two shots of the same scene. |
+| `--diff-region` | string | no |  | With diff, only compare inside this region, x0,y0,x1,y1. |
 
 Returns: path, width, height, bytes and the open screen, with a warning when there is one. With count or a colour: region, total, matched, fraction and the mean colour of the region. With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image, a copy with the changed pixels in magenta.
 
@@ -476,8 +547,15 @@ MCP tool: `world`
 | `--mode` | survival \| creative | no | `survival` | Game mode. Survival by default, creative redirects the inventory screen. |
 | `--flat` | boolean | no | `true` | Superflat world. |
 | `--cheats` | boolean | no | `true` | Allow commands, needed for /give. |
+| `--leave` | boolean | no | `false` | Leave the world you are in for the main menu, and wait until it has saved and stopped. |
+| `--snapshot` | string | no |  | Copy the save called name aside under this snapshot name, for restore. The world can't be loaded. |
+| `--restore` | string | no |  | Put this snapshot back as the save called name, then load it, for a known starting state. |
+| `--snapshots` | boolean | no | `false` | List the snapshots. |
+| `--lan` | boolean | no | `false` | Open the world you are in to LAN for a second player (see launch --username), with account checks off so a dev client gets in. Players joining start in creative. |
 
-Returns: {starting:true}. Follow with wait-for --world true.
+Give at most one of `leave`, `snapshot`, `restore`, `snapshots`, `lan`.
+
+Returns: {starting:true}, follow with wait-for --world true. leave: left and seconds. snapshot: files and bytes. restore: what came back, then starting. snapshots: the list. lan: port.
 
 ```bash
 marionette world --name mytest
@@ -644,7 +722,7 @@ Also works on a dedicated server.
 | `--time` | integer | no |  | Time of day in ticks, 0 to 23999. 6000 is noon, 18000 midnight. |
 | `--hold` | boolean | no | `true` | Keep it this way: the daylight cycle stops and the weather timers can't run out. false lets both run again. |
 
-Returns: weather, time, held, and per dimension raining, thundering and the ticks left on each timer. A client snaps its own sky to match instead of fading.
+Returns: weather, time, held, and per dimension raining, thundering and the ticks left on each timer. A client snaps its own sky to match instead of fading. With time, timeNow read back a few ticks later, and a warning when something set it back.
 
 ```bash
 marionette weather --set clear --time 6000
@@ -1042,10 +1120,11 @@ MCP tool: `items`
 | `--search` | string | no |  | Regex on the display name, case insensitive. |
 | `--id` | string | no |  | Regex on the registry name. |
 | `--limit` | integer | no | `30` | Most items to return. |
+| `--offset` | integer | no | `0` | Skip this many matches first, for paging through a long list. |
 
 Give at most one of `search`, `id`.
 
-Returns: key (id@meta, which is what recipes matches on), id, meta and name.
+Returns: matched (every match, before offset and limit) and items with key (id@meta, which is what recipes matches on), id, meta and name.
 
 ```bash
 marionette items --search "Electric Piston"
@@ -1162,13 +1241,251 @@ Also works on a dedicated server.
 | `--fluid` | string | no |  | Fluid name to pump in. |
 | `--amount` | integer | no | `1000` | Millibuckets of the fluid. |
 | `--fix` | boolean | no | `false` | Clear every maintenance problem on a multiblock. |
-| `--run` | boolean | no | `false` | Keep it powered and wait for one recipe to start and finish. |
+| `--enable` | boolean | no | `false` | Switch it on, as a soft mallet would. A machine that shut down on power loss stays off until then. run does this too. |
+| `--run` | boolean | no | `false` | Switch it on, keep it powered and wait for one recipe to start and finish. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
 Returns: What went in (item inserted, fluid filled, power), inventory, the same machine view as gt-machine, and with run: started, finished, recipeTicks and ticksWaited.
 
 ```bash
 marionette gt-feed --x 10 --y 4 --z 10 --item minecraft:cobblestone --run
+```
+
+### `gt-ores`
+
+Place GregTech ores the way world gen does, so they count as natural and an ore drilling plant or miner takes them. One block, or a box with x2, y2 and z2.
+
+MCP tool: `gt_ores`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--material` | string | yes |  | Ore material by internal name, such as Copper or BandedIron. GT's own come first, bw: or gtpp: in front picks a bartworks or GT++ one. |
+| `--small` | boolean | no | `false` | Small ores instead. |
+| `--stone` | string | no | `Stone` | Stone type for blocks that aren't a stone already, air included, such as Stone, Netherrack or Endstone. Where there is stone, the ore takes on that stone like world gen does. |
+| `--x` | integer | no |  | Block x. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--x2` | integer | no |  | Opposite corner x, for a box. |
+| `--y2` | integer | no |  | Opposite corner y. |
+| `--z2` | integer | no |  | Opposite corner z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+
+Returns: material, small, placed, skipped, the block and meta at x, y, z, and natural, isSmall and stone as GT reads that ore back.
+
+```bash
+marionette gt-ores --material Copper --x 0 --y 10 --z 0 --x2 15 --y2 20 --z2 15
+```
+
+## Quests
+
+### `quests`
+
+List the BetterQuesting quest lines, or find quests by name, text or quest line in the live quest database.
+
+MCP tool: `quests`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--search` | string | no |  | Regex on the quest name, formatting codes stripped, case insensitive. |
+| `--text` | string | no |  | Regex on the name or the description, case insensitive. |
+| `--line` | string | no |  | Only quests in this quest line, by id or a regex on its name. |
+| `--limit` | integer | no | `100` | Most quests to return. |
+| `--offset` | integer | no | `0` | Skip this many matches first, for paging. |
+
+Returns: Without search, text or line: lines (id, name, quests) and the quest total. Otherwise matched and quests with id, name, lines, main and how many tasks, rewards and prerequisites it has, plus x, y and size when line is given.
+
+```bash
+marionette quests --search "Baked Potatoes"
+```
+
+### `quest`
+
+Show one quest the way the quest book holds it: name, description, icon, properties, prerequisites, tasks, rewards and where it sits in each quest line.
+
+MCP tool: `quest`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--quest` | string | yes |  | Quest id as Copy Quest ID gives it (the == is optional), an old number id, or the exact name. |
+| `--json` | boolean | no | `false` | Also return the quest as its DefaultQuests file has it, typed keys and all. |
+| `--out` | string | no |  | Write the quest in its DefaultQuests file form to this path, to edit and give back with quest-edit --from. |
+
+Returns: id, name, desc, icon, props, prerequisites (id, name, type), tasks and rewards (index, type, items and their other settings), lines (id, name, x, y, size) and file, where quest-save writes it.
+
+```bash
+marionette quest --quest AAAAAAAAAAAAAAAAAAABug==
+```
+
+### `quest-edit`
+
+Change a quest through the same server path the in-game editor uses, so quest-save writes it exactly as /bq_admin default save would after an edit in the GUI.
+
+MCP tool: `quest_edit`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--quest` | string | yes |  | Quest id as Copy Quest ID gives it (the == is optional), an old number id, or the exact name. |
+| `--name` | string | no |  | New name, with section sign formatting codes if it has colours. |
+| `--desc` | string | no |  | New description. \n in it becomes a new line. |
+| `--desc-file` | string | no |  | Read the new description from this UTF-8 file instead. |
+| `--icon` | string | no |  | Icon item, modid:name@meta as items prints it. |
+| `--props` | string | no |  | JSON object of quest properties to set, such as {"isMain":true,"visibility":"ALWAYS"}. A property keeps the type it already has. |
+| `--prereq-add` | string | no |  | Quests to add as prerequisites, ids or exact names, comma separated. |
+| `--prereq-type` | normal \| implicit \| hidden | no |  | How prereq-add's lines show. |
+| `--prereq-remove` | string | no |  | Prerequisites to take out, comma separated. |
+| `--task-add` | string | no |  | Add a task of this type, such as bq_standard:retrieval. |
+| `--task-items` | string | no |  | The added task's items, comma separated: modid:name@meta*count, ore:name*count, and {nbt} after the meta for a tag. @* is any meta. |
+| `--task-remove` | string | no |  | Task indexes to take out, comma separated, as quest lists them. |
+| `--reward-add` | string | no |  | Add a reward of this type, such as bq_standard:item or bq_standard:choice. |
+| `--reward-items` | string | no |  | The added reward's items, written like task-items. |
+| `--reward-remove` | string | no |  | Reward indexes to take out, comma separated. |
+| `--patch` | string | no |  | JSON merged into the quest's file form, keys with or without their :type suffix. null takes a key out and a list is patched by index, such as {"tasks":{"0":{"consume":1}}}. |
+| `--from` | string | no |  | Replace the whole quest with this file, in the DefaultQuests form quest --out writes. |
+| `--dry-run` | boolean | no | `false` | Say what would change and change nothing. |
+| `--save` | boolean | no | `false` | Run quest-save afterwards. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: id, name, changes (path, before, after, in the file form) and file. With save, the quest-save reply as saved.
+
+```bash
+marionette quest-edit --quest "Baked Potatoes" --props {"isMain":true} --save
+```
+
+### `quest-create`
+
+Make a new quest like the designer's New Quest tool: a blank quest (or a copy of one) placed in a quest line, then any of quest-edit's changes on top.
+
+MCP tool: `quest_create`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--name` | string | yes |  | Name of the new quest. |
+| `--desc` | string | no |  | New description. \n in it becomes a new line. |
+| `--desc-file` | string | no |  | Read the new description from this UTF-8 file instead. |
+| `--icon` | string | no |  | Icon item, modid:name@meta as items prints it. |
+| `--props` | string | no |  | JSON object of quest properties to set, such as {"isMain":true,"visibility":"ALWAYS"}. A property keeps the type it already has. |
+| `--prereq-add` | string | no |  | Quests to add as prerequisites, ids or exact names, comma separated. |
+| `--prereq-type` | normal \| implicit \| hidden | no |  | How prereq-add's lines show. |
+| `--prereq-remove` | string | no |  | Prerequisites to take out, comma separated. |
+| `--task-add` | string | no |  | Add a task of this type, such as bq_standard:retrieval. |
+| `--task-items` | string | no |  | The added task's items, comma separated: modid:name@meta*count, ore:name*count, and {nbt} after the meta for a tag. @* is any meta. |
+| `--task-remove` | string | no |  | Task indexes to take out, comma separated, as quest lists them. |
+| `--reward-add` | string | no |  | Add a reward of this type, such as bq_standard:item or bq_standard:choice. |
+| `--reward-items` | string | no |  | The added reward's items, written like task-items. |
+| `--reward-remove` | string | no |  | Reward indexes to take out, comma separated. |
+| `--patch` | string | no |  | JSON merged into the quest's file form, keys with or without their :type suffix. null takes a key out and a list is patched by index, such as {"tasks":{"0":{"consume":1}}}. |
+| `--line` | string | no |  | Quest line to place it in, by id or a regex on its name. |
+| `--x` | integer | no | `0` | Its x in the line. |
+| `--y` | integer | no | `0` | Its y in the line. |
+| `--size` | integer | no | `24` | Its icon size in the line. |
+| `--copy-of` | string | no |  | Start from a copy of this quest instead of a blank one. |
+| `--save` | boolean | no | `false` | Run quest-save afterwards. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: id, name, line, changes on top of the blank quest and file. With save, the quest-save reply.
+
+```bash
+marionette quest-create --name "New Quest" --line "So, It Begins" --x 48 --y 96 --task-add bq_standard:retrieval --task-items minecraft:potato
+```
+
+### `quest-delete`
+
+Delete a quest the way the editor does, which also takes it out of every quest line and every other quest's prerequisites.
+
+MCP tool: `quest_delete`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--quest` | string | yes |  | Quest id as Copy Quest ID gives it (the == is optional), an old number id, or the exact name. |
+| `--save` | boolean | no | `false` | Run quest-save afterwards. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: id, name and the lines it was in. With save, the quest-save reply.
+
+```bash
+marionette quest-delete --quest AAAAAAAAAAAAAAAAAAABug==
+```
+
+### `quest-line`
+
+Show a quest line or change it like the designer and line editor do: place, move or take out a quest, rename the line, move it in the list, or make a new one.
+
+MCP tool: `quest_line`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--line` | string | no |  | Quest line id, or a regex on its name. |
+| `--create` | boolean | no | `false` | Make a new quest line called --name at the end of the list. |
+| `--quest` | string | no |  | Quest to place, move or take out of the line. |
+| `--x` | integer | no |  | Where to put the quest. |
+| `--y` | integer | no |  | Where to put the quest. |
+| `--size` | integer | no |  | The quest's icon size. Default 24 for a quest new to the line, else what it has. |
+| `--remove` | boolean | no | `false` | Take --quest out of this line. The quest itself stays. |
+| `--name` | string | no |  | New name for the line. |
+| `--desc` | string | no |  | New description for the line. \n becomes a new line. |
+| `--icon` | string | no |  | New icon item for the line, modid:name@meta. |
+| `--order` | integer | no |  | Move the line to this place in the list, 0 is the top. |
+| `--save` | boolean | no | `false` | Run quest-save afterwards. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: id, name, desc, icon, order and quests (id, name, x, y, size), plus changes when something changed. With save, the quest-save reply.
+
+```bash
+marionette quest-line --line "So, It Begins" --quest "Baked Potatoes" --x 120 --y 48
+```
+
+### `quest-save`
+
+Write the quest database out with BetterQuesting's own /bq_admin default save and wait until every file is on disk. Optionally mirror the result into a modpack checkout.
+
+MCP tool: `quest_save`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--to` | string | no |  | Then replace this DefaultQuests folder with the result, such as a modpack checkout's config/betterquesting/DefaultQuests. It has to hold a quest database already, or be empty. |
+| `--lang` | boolean | no | `false` | Also export template.lang like /bq_admin default exportlang. It stays in the game folder, to never copies it. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: dir, quests, lines, files and seconds, langFile with lang, and with to: target, added, removed, changed and the first changed files.
+
+```bash
+marionette quest-save --to C:/code/GT-New-Horizons-Modpack/config/betterquesting/DefaultQuests
+```
+
+### `quest-load`
+
+Load the quest database from DefaultQuests like /bq_admin default load, after copying another DefaultQuests folder over it when from is given. Player progress stays.
+
+MCP tool: `quest_load`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--from` | string | no |  | DefaultQuests folder to copy in first, such as a modpack checkout's. |
+| `--edit-mode` | boolean | no |  | Also switch the quest book's edit mode on or off, like /bq_admin edit. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. |
+
+Returns: dir, quests, lines and editMode.
+
+```bash
+marionette quest-load --from C:/code/GT-New-Horizons-Modpack/config/betterquesting/DefaultQuests --edit-mode true
 ```
 
 ## Code
@@ -1248,11 +1565,13 @@ Also works on a dedicated server.
 | `--from` | string | no |  | Where the rebuilt classes are, comma separated: a jar, a classes folder, or a build/libs folder (newest jar of the right kind). Default is the class folders the game runs from, which covers a dev run after gradlew classes. |
 | `--class` | string | no |  | Only classes whose name matches this regex. |
 | `--dry-run` | boolean | no | `false` | Say what would be swapped and change nothing. |
+| `--build` | boolean | no | `false` | Build first, with the task that fits the game it talks to: gradlew classes for a dev run, gradlew reobfJar and its build/libs for a pack. Fails with the compiler's errors when the build breaks. |
+| `--project` | string | no |  | With build, the folder with gradlew in it. Default is the current folder. |
 
-Returns: sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet), added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with the JVM's reason for each class it refused.
+Returns: sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet), added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with the JVM's reason for each class it refused. staticInitChanged lists swapped classes whose static initialiser or constants changed, which need a relaunch to take effect. With build, build (task and seconds).
 
 ```bash
-marionette hotswap --from build/libs
+marionette hotswap --build
 ```
 
 ### `sqlite`

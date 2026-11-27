@@ -131,9 +131,22 @@ public final class Hotswap {
         List<Object> notLoadable = new ArrayList<>();
         List<ClassDefinition> definitions = new ArrayList<>();
         Map<Class<?>, Candidate> owners = new HashMap<>();
+        List<Object> staticChanged = new ArrayList<>();
 
         for (Candidate candidate : plain) {
             List<Class<?>> live = loaded.get(candidate.name);
+            if (live != null) {
+                // Already loaded, so already initialised, and a swap won't run its static setup again.
+                try {
+                    byte[] before = LIVE.get(candidate.name);
+                    if (before == null) before = originalBytes(loader, candidate.name);
+                    Map<String, Object> change = before == null ? null
+                        : StaticInit.compare(candidate.name, before, candidate.bytes);
+                    if (change != null) staticChanged.add(change);
+                } catch (Throwable t) {
+                    // Only a warning, never a reason not to swap.
+                }
+            }
             if (live == null && candidate.brandNew) {
                 added.add(candidate.name);
                 if (!dryRun) {
@@ -207,6 +220,13 @@ public final class Hotswap {
         if (!notLoadedYet.isEmpty()) out.put("notLoadedYet", clip(notLoadedYet));
         if (!notLoadable.isEmpty()) out.put("notLoadable", clip(notLoadable));
         if (!mixins.isEmpty()) out.put("mixins", mixinReport);
+        if (!staticChanged.isEmpty()) {
+            out.put("staticInitChanged", clip(staticChanged));
+            out.put(
+                "relaunchFor",
+                "these classes' static initialisers or constants changed. A swap never runs a static initialiser again"
+                    + " and leaves static fields alone, so the old values stay until a relaunch");
+        }
         // A jar from another version of the mod can fail by the thousand.
         out.put("failed", clip(failed));
         if (failed.size() > MAX_NAMES) out.put("failedCount", (long) failed.size());
@@ -283,7 +303,7 @@ public final class Hotswap {
         return newest;
     }
 
-    private static boolean isDev() {
+    public static boolean isDev() {
         try {
             Object flag = net.minecraft.launchwrapper.Launch.blackboard.get("fml.deobfuscatedEnvironment");
             return Boolean.TRUE.equals(flag);

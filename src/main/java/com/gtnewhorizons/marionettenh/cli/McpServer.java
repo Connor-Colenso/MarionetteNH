@@ -29,6 +29,8 @@ final class McpServer {
     private final PrintStream stdout;
     /** Reconnects on demand, so the server can be started before the game and survive a relaunch. */
     private final Targets targets;
+    /** The reply expect looks at. */
+    private Map<String, Object> last;
 
     McpServer(String explicitDir, long timeoutMs) throws IOException {
         this.targets = new Targets(explicitDir, timeoutMs);
@@ -139,8 +141,14 @@ final class McpServer {
             return toolResult(e.getMessage(), true);
         }
         Map<String, Object> reply;
+        if ("expect".equals(spec.name)) {
+            reply = Expectations.check(last, args);
+            boolean held = Boolean.TRUE.equals(reply.get("ok"));
+            return toolResult(Json.write(held ? reply.get("result") : reply.get("error")), !held);
+        }
         try {
             reply = targets.call(target == null ? null : String.valueOf(target), spec, args);
+            last = reply;
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();

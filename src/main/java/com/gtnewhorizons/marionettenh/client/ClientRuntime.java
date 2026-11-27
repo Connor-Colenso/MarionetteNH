@@ -21,7 +21,10 @@ import org.apache.logging.log4j.Logger;
 import org.lwjgl.input.Mouse;
 
 import com.gtnewhorizons.marionettenh.Tags;
+import com.gtnewhorizons.marionettenh.command.Clock;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.LaunchRecord;
+import com.gtnewhorizons.marionettenh.common.Hotswap;
 import com.gtnewhorizons.marionettenh.common.ServerCommands;
 import com.gtnewhorizons.marionettenh.common.ServerRuntime;
 import com.gtnewhorizons.marionettenh.server.ControlServer;
@@ -69,6 +72,7 @@ public final class ClientRuntime {
             .register(ticks);
         MinecraftForge.EVENT_BUS.register(this);
         if (InputLock.on) setInputLock(true);
+        LaunchRecord.write(mc.mcDataDir);
         try {
             server.start(Integer.getInteger("marionette.port", 0));
         } catch (IOException e) {
@@ -136,6 +140,9 @@ public final class ClientRuntime {
         out.put("nei", Loader.isModLoaded("NotEnoughItems"));
         out.put("frozen", ticks.frozen());
         out.put("inputLocked", InputLock.on);
+        out.put("deobf", Hotswap.isDev());
+        out.put("redefinition", Clock.redefinition());
+        Clock.stamp(out);
         long lastPump = dispatcher.lastPumpMs();
         boolean pumping = lastPump != 0;
         out.put("clientThreadRunning", pumping);

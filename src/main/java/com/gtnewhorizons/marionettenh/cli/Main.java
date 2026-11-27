@@ -130,6 +130,7 @@ public final class Main {
         } catch (ArgException e) {
             return printFailure("bad_args", e.getMessage());
         }
+        if ("expect".equals(command)) return print(Expectations.check(null, args));
         try (Targets targets = new Targets(dir, timeoutMs)) {
             return print(targets.call(target, spec, args));
         }
@@ -157,6 +158,8 @@ public final class Main {
      */
     private int session() throws IOException, InterruptedException {
         String current = target;
+        Map<String, Object> last = null;
+        int failedExpects = 0;
         try (Targets targets = new Targets(dir, timeoutMs);
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             String line;
@@ -169,7 +172,7 @@ public final class Main {
                     continue;
                 }
                 String command = tokens.remove(0);
-                if ("exit".equals(command) || "quit-session".equals(command)) return 0;
+                if ("exit".equals(command) || "quit-session".equals(command)) return failedExpects > 0 ? 1 : 0;
                 if ("use".equals(command)) {
                     if (tokens.size() != 1 || !Targets.isTarget(tokens.get(0))) {
                         printFailure("bad_args", "use @client, use @server or use @<game folder>");
@@ -194,10 +197,16 @@ public final class Main {
                     printFailure("bad_args", e.getMessage());
                     continue;
                 }
-                print(targets.call(target, spec, args));
+                if ("expect".equals(command)) {
+                    // Checks the reply before it and leaves that as the last reply, so several expects can look at it.
+                    if (print(Expectations.check(last, args)) != 0) failedExpects++;
+                    continue;
+                }
+                last = targets.call(target, spec, args);
+                print(last);
             }
         }
-        return 0;
+        return failedExpects > 0 ? 1 : 0;
     }
 
     /** Splits on spaces, with double quotes grouping. */

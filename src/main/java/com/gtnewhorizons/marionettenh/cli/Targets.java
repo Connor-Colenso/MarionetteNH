@@ -5,10 +5,15 @@ import java.io.File;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
+import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 
@@ -43,12 +48,46 @@ final class Targets implements Closeable {
         if (target == null) return defaultDir;
         String name = target.startsWith("@") ? target.substring(1) : target;
         if ("client".equals(name)) return pick(CLIENT_DIRS, null);
+        if ("client2".equals(name)) return secondPlayer(null);
+        if (name.startsWith("client:")) return secondPlayer(name.substring("client:".length()));
         if ("server".equals(name)) return pick(SERVER_DIRS, SERVER_DIRS[0]);
         return MsysPaths.toNative(name);
     }
 
     private static boolean isAlias(String target) {
-        return "@client".equals(target) || "@server".equals(target);
+        return "@client".equals(target) || "@server".equals(target)
+            || "@client2".equals(target)
+            || target != null && target.startsWith("@client:");
+    }
+
+    /**
+     * A second player's folder, as launch --username makes it next to a usual client folder: the one for that name,
+     * or with no name the one with the newest running game.
+     */
+    private static String secondPlayer(String username) {
+        String newest = null;
+        long newestTime = 0;
+        for (String base : CLIENT_DIRS) {
+            File folder = new File(base).getAbsoluteFile();
+            File parent = folder.getParentFile();
+            File[] siblings = parent == null ? null : parent.listFiles(File::isDirectory);
+            if (siblings == null) continue;
+            String prefix = folder.getName() + "-";
+            for (File sibling : siblings) {
+                String name = sibling.getName();
+                if (!name.startsWith(prefix) || name.length() == prefix.length()) continue;
+                if (username != null && !name.substring(prefix.length())
+                    .equalsIgnoreCase(username)) continue;
+                File control = ControlFile.location(sibling);
+                long time = control.isFile() ? control.lastModified() : 1;
+                if (time > newestTime) {
+                    newest = sibling.getPath();
+                    newestTime = time;
+                }
+            }
+        }
+        if (newest != null) return newest;
+        return "no-second-player-" + (username == null ? "running" : username);
     }
 
     private static String pick(String[] candidates, String otherwise) {
@@ -70,6 +109,7 @@ final class Targets implements Closeable {
 
     /** Runs one command on a target and always hands back a reply, ok or not. */
     Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args) throws InterruptedException {
+        args = withLocalPaths(spec, args);
         // launch works the folder out from its task, @server would only guess
         String dir = "launch".equals(spec.name) && isAlias(target) ? null : dirFor(target);
         try {
@@ -98,13 +138,33 @@ final class Targets implements Closeable {
         throws IOException, InterruptedException {
         Map<String, Object> sent = new LinkedHashMap<>(args);
         if (sent.get("from") != null) sent.put("from", absolutePaths((String) sent.get("from")));
-        Map<String, Object> reply = callGame(gameDir, spec, sent);
+        Map<String, Object> built = null;
+        if (Boolean.TRUE.equals(args.get("build"))) {
+            Map<String, Object> hello = callGame(
+                gameDir,
+                CommandTable.get("hello"),
+                new LinkedHashMap<String, Object>());
+            if (!Boolean.TRUE.equals(hello.get("ok"))) return hello;
+            boolean dev = Boolean.TRUE.equals(((Map<?, ?>) hello.get("result")).get("deobf"));
+            File project = new File(args.get("project") == null ? "." : (String) args.get("project"))
+                .getCanonicalFile();
+            Map<String, Object> build = build(project, dev ? "classes" : "reobfJar");
+            if (!Boolean.TRUE.equals(build.get("ok"))) return build;
+            built = (Map<String, Object>) build.get("result");
+            if (sent.get("from") == null) {
+                // A Java 17+ dev run loads through RetroFuturaBootstrap and has no class folders hotswap can find by
+                // itself, so say where gradlew classes put them.
+                File output = dev ? new File(project, "build/classes/java/main") : new File(project, "build/libs");
+                if (output.exists()) sent.put("from", output.getAbsolutePath());
+            }
+        }
+        Map<String, Object> reply = withBuild(callGame(gameDir, spec, sent), built);
         Object error = reply.get("error");
         if (!(error instanceof Map) || !"needs_agent".equals(((Map<?, ?>) error).get("code"))) return reply;
         ControlFile control = readControl(gameDir);
         if (control == null) return reply;
         String problem = Attach.load(control.pid);
-        reply = callGame(gameDir, spec, sent);
+        reply = withBuild(callGame(gameDir, spec, sent), built);
         error = reply.get("error");
         // The game has the last word: attaching across Java versions can report a failure that wasn't one.
         if (problem != null && error instanceof Map && "needs_agent".equals(((Map<?, ?>) error).get("code"))) {
@@ -113,6 +173,73 @@ final class Targets implements Closeable {
                 "could not load the agent into the game (pid " + control.pid + "): " + problem);
         }
         return reply;
+    }
+
+    /** Paths typed relative to where the CLI runs mean nothing to the game, whose working folder is its own. */
+    static Map<String, Object> withLocalPaths(CommandSpec spec, Map<String, Object> args) {
+        Map<String, Object> out = null;
+        for (ArgSpec arg : spec.args) {
+            Object value = args.get(arg.name);
+            if (!arg.localPath || !(value instanceof String) || ((String) value).isEmpty()) continue;
+            if (out == null) out = new LinkedHashMap<>(args);
+            out.put(arg.name, new File(MsysPaths.toNative((String) value)).getAbsolutePath());
+        }
+        return out == null ? args : out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> withBuild(Map<String, Object> reply, Map<String, Object> built) {
+        if (built != null && reply.get("result") instanceof Map)
+            ((Map<String, Object>) reply.get("result")).put("build", built);
+        return reply;
+    }
+
+    /** gradlew with the task, failing with the compiler's own lines when it breaks. */
+    static Map<String, Object> build(File project, String task) throws IOException, InterruptedException {
+        boolean windows = File.separatorChar == '\\';
+        File gradlew = new File(project, windows ? "gradlew.bat" : "gradlew");
+        if (!gradlew.isFile()) return Launcher.failure("bad_args", "no " + gradlew.getName() + " in " + project);
+        List<String> command = new ArrayList<>();
+        if (windows) command.addAll(Arrays.asList("cmd", "/c"));
+        command.add(gradlew.getPath());
+        command.addAll(Arrays.asList("--console=plain", task));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(project)
+            .redirectErrorStream(true);
+        File jdk = Launcher.jdkForGradle(
+            builder.environment()
+                .get("JAVA_HOME"));
+        if (jdk != null) builder.environment()
+            .put("JAVA_HOME", jdk.getPath());
+        builder.environment()
+            .remove(Utf8Args.ENV);
+        long started = System.currentTimeMillis();
+        Process process = builder.start();
+        List<String> lines = new ArrayList<>();
+        try (java.io.BufferedReader in = new java.io.BufferedReader(
+            new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) lines.add(line);
+        }
+        int exit = process.waitFor();
+        if (exit != 0) {
+            List<String> errors = new ArrayList<>();
+            for (int i = 0; i < lines.size() && errors.size() < 60; i++) {
+                String line = lines.get(i);
+                if (line.contains("error:") || line.startsWith("* What went wrong") || line.contains("FAILED")) {
+                    for (int j = i; j < Math.min(lines.size(), i + 3); j++) errors.add(lines.get(j));
+                }
+            }
+            Map<String, Object> failed = Launcher.failure("build_failed", "gradlew " + task + " failed in " + project);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> error = (Map<String, Object>) failed.get("error");
+            error.put("errors", errors);
+            error.put("tail", new ArrayList<>(lines.subList(Math.max(0, lines.size() - 30), lines.size())));
+            return failed;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("task", task);
+        result.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+        return Launcher.success(result);
     }
 
     static String absolutePaths(String from) {

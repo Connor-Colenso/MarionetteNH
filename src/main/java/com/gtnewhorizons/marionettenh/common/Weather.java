@@ -12,6 +12,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.WorldInfo;
 
 import com.gtnewhorizons.marionettenh.server.CommandException;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
 
 /**
  * Weather and time of day that stay put. 1.7.10 has no doWeatherCycle rule, so holding the weather means pushing both
@@ -24,6 +25,9 @@ public final class Weather {
     private static final Random RANDOM = new Random();
 
     private Weather() {}
+
+    /** Ticks to wait before reading the time back, long enough for whatever resets it to have had its go. */
+    private static final int CHECK_TICKS = 3;
 
     static Object run(Map<String, Object> args) {
         MinecraftServer server = MinecraftServer.getServer();
@@ -66,7 +70,37 @@ public final class Weather {
         out.put("time", Math.floorMod(overworld.getWorldTime(), 24000L));
         out.put("held", hold);
         out.put("dims", dims);
-        return out;
+        if (time == null) return out;
+        // Something can set the time straight back, NEI's per world time settings did once, and the reply would
+        // still say what was asked for. So read it again a few ticks on.
+        long setAt = overworld.getTotalWorldTime();
+        long wanted = time;
+        long deadline = System.currentTimeMillis() + 3000;
+        return (Deferred) phase -> {
+            long passed = overworld.getTotalWorldTime() - setAt;
+            if (passed < CHECK_TICKS) {
+                if (System.currentTimeMillis() < deadline) return null;
+                out.put("timeChecked", Boolean.FALSE);
+                out.put("note", "the server isn't ticking (frozen?), so the time couldn't be read back");
+                return out;
+            }
+            long now = Math.floorMod(overworld.getWorldTime(), 24000L);
+            long expected = Math.floorMod(wanted + (hold ? 0 : passed), 24000L);
+            long off = Math.abs(now - expected);
+            off = Math.min(off, 24000 - off);
+            out.put("timeNow", now);
+            out.put("timeChecked", Boolean.TRUE);
+            if (off > CHECK_TICKS + 1) {
+                out.put(
+                    "warning",
+                    "the time is " + now
+                        + " a few ticks later, not "
+                        + expected
+                        + ", so something set it back. NEI's time settings for this world (its dawn, noon and dusk"
+                        + " buttons can be disabled in saves/<world>/NEI) or another mod are the usual suspects");
+            }
+            return out;
+        };
     }
 
     /** Skips the fade, so the very next frame already has the new sky. */

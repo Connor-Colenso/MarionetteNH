@@ -5,6 +5,7 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,15 +50,18 @@ import net.minecraftforge.client.ClientCommandHandler;
 
 import org.lwjgl.input.Keyboard;
 
+import com.gtnewhorizons.marionettenh.command.Clock;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ImageDiff;
 import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
 import com.gtnewhorizons.marionettenh.command.PixelCount;
+import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.common.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.Dumps;
 import com.gtnewhorizons.marionettenh.common.Peek;
+import com.gtnewhorizons.marionettenh.common.PeekWait;
 import com.gtnewhorizons.marionettenh.common.ServerCommands;
 import com.gtnewhorizons.marionettenh.common.Weather;
 import com.gtnewhorizons.marionettenh.server.CommandException;
@@ -126,6 +130,7 @@ public final class GameCommands {
             h.put(name, onServer(name));
         }
         h.put("block", this::block);
+        h.put("packets", this::packets);
         h.put("peek", this::peek);
         h.put("poke", this::poke);
         h.put("tp", this::teleport);
@@ -170,7 +175,8 @@ public final class GameCommands {
     /** Fills in the position and dimension from where the player is looking, or standing for a scan. */
     private Map<String, Object> withTarget(String name, Map<String, Object> args) {
         com.gtnewhorizons.marionettenh.command.CommandSpec spec = CommandTable.get(name);
-        if (mc.thePlayer == null) return args;
+        // A quest's x and y are its place in a quest line, nothing to do with the crosshair.
+        if (mc.thePlayer == null || CommandTable.QUESTS.equals(spec.group)) return args;
         Map<String, Object> out = new LinkedHashMap<>(args);
         // tp without a dimension means the one that player is in, which the server knows best.
         boolean tp = "tp".equals(name);
@@ -196,6 +202,14 @@ public final class GameCommands {
         out.put("y", (long) hit.blockY);
         out.put("z", (long) hit.blockZ);
         return out;
+    }
+
+    private Object packets(Map<String, Object> args) {
+        if ("server".equals(args.get("side"))) return server("packets", args);
+        net.minecraft.client.network.NetHandlerPlayClient handler = mc.getNetHandler();
+        if (handler == null) throw new CommandException("no_connection", "not connected to a world or server");
+        return com.gtnewhorizons.marionettenh.common.Packets
+            .watch(Collections.singletonList(handler.getNetworkManager()), "client", args);
     }
 
     /** The server's view plus the client's, which is what tells you whether something synced. */
@@ -322,6 +336,7 @@ public final class GameCommands {
         Pattern byName = CommonCommands.pattern(args, "search", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
         Pattern byId = CommonCommands.pattern(args, "id", 0);
         int limit = intArg(args, "limit");
+        long offset = (Long) args.get("offset");
         List<Object> found = new ArrayList<>();
         long matched = 0;
         for (ItemStack stack : ItemList.items) {
@@ -339,7 +354,7 @@ public final class GameCommands {
             if (byName != null && !byName.matcher(name)
                 .find()) continue;
             matched++;
-            if (found.size() >= limit) continue;
+            if (matched <= offset || found.size() >= limit) continue;
             Map<String, Object> row = map("key", id + "@" + stack.getItemDamage());
             row.put("id", id);
             row.put("meta", (long) stack.getItemDamage());
@@ -456,6 +471,7 @@ public final class GameCommands {
         out.put("eventCursor", runtime.events.head());
         out.put("singleplayer", mc.isSingleplayer());
         out.put("hudHidden", mc.gameSettings.hideGUI);
+        Clock.stamp(out);
         if (mc.theWorld != null) {
             Map<String, Object> world = map();
             world.put("dimension", (long) mc.theWorld.provider.dimensionId);
@@ -984,6 +1000,8 @@ public final class GameCommands {
     }
 
     private Object waitFor(Map<String, Object> args) {
+        if (args.containsKey("peek")) return new PeekWait(this::peek, args, mc.mcDataDir);
+        String key = WaitHistory.key(args);
         LogTail tail = !args.containsKey("log") ? null
             : new LogTail(
                 LogReader.liveLogs(mc.mcDataDir),
@@ -997,7 +1015,10 @@ public final class GameCommands {
             if (phase != Phase.RENDER_START && phase != Phase.CLIENT_END) return null;
             if (condition.holds()) {
                 Map<String, Object> out = map("matched", Boolean.TRUE);
-                out.put("waitedMs", System.currentTimeMillis() - started);
+                long waited = System.currentTimeMillis() - started;
+                out.put("waitedMs", waited);
+                // A wait that held straight away says nothing about how long the thing takes.
+                if (waited > 100) WaitHistory.record(mc.mcDataDir, key, waited);
                 out.put("screen", screenName());
                 if (tail != null) out.put("line", tail.matched());
                 return out;
@@ -1005,7 +1026,10 @@ public final class GameCommands {
             if (System.currentTimeMillis() > deadline) {
                 throw new CommandException(
                     "timeout",
-                    "condition never held: " + description + ", the open screen is " + screenName());
+                    "condition never held: " + description
+                        + ", the open screen is "
+                        + screenName()
+                        + WaitHistory.hint(mc.mcDataDir, key));
             }
             return null;
         };
@@ -1186,7 +1210,15 @@ public final class GameCommands {
                             now.getHeight(),
                             java.awt.image.BufferedImage.TYPE_INT_RGB)
                         : null;
-                    Map<String, Object> diff = ImageDiff.compare(now, before, intArg(args, "tolerance"), marked);
+                    Map<String, Object> diff = ImageDiff.compare(
+                        now,
+                        before,
+                        intArg(args, "tolerance"),
+                        marked,
+                        ImageDiff.boxes((String) args.get("ignore"), "ignore"),
+                        args.get("diff-region") == null ? null
+                            : ImageDiff.boxes((String) args.get("diff-region"), "diff-region")
+                                .get(0));
                     diff.put("against", againstFile.getAbsolutePath());
                     if (marked != null && !Boolean.TRUE.equals(diff.get("same"))) {
                         File image = new File(file.getParentFile(), fileName.replace(".png", "-diff.png"));
@@ -2009,11 +2041,39 @@ public final class GameCommands {
         };
     }
 
-    private Object world(Map<String, Object> args) {
-        if (mc.theWorld != null) throw new CommandException("already_in_world", "leave the current world first");
+    private Object world(Map<String, Object> args) throws java.io.IOException {
+        if (Boolean.TRUE.equals(args.get("leave"))) return leaveWorld();
+        if (Boolean.TRUE.equals(args.get("lan"))) return openToLan();
+        if (Boolean.TRUE.equals(args.get("snapshots"))) {
+            return map("snapshots", com.gtnewhorizons.marionettenh.command.SaveCopies.list(mc.mcDataDir));
+        }
+        if (mc.theWorld != null) {
+            throw new CommandException("already_in_world", "leave the current world first, world --leave does it");
+        }
         String name = (String) args.get("name");
         if (!WORLD_NAME.matcher(name)
             .matches()) throw new CommandException("bad_args", "bad world name: " + name);
+        String snapshot = (String) args.get("snapshot");
+        if (snapshot != null) {
+            if (!WORLD_NAME.matcher(snapshot)
+                .matches()) throw new CommandException("bad_args", "bad snapshot name: " + snapshot);
+            try {
+                return com.gtnewhorizons.marionettenh.command.SaveCopies.snapshot(mc.mcDataDir, name, snapshot);
+            } catch (java.io.IOException e) {
+                throw new CommandException("failed", e.getMessage());
+            }
+        }
+        Map<String, Object> restored = null;
+        String restore = (String) args.get("restore");
+        if (restore != null) {
+            if (!WORLD_NAME.matcher(restore)
+                .matches()) throw new CommandException("bad_args", "bad snapshot name: " + restore);
+            try {
+                restored = com.gtnewhorizons.marionettenh.command.SaveCopies.restore(mc.mcDataDir, name, restore);
+            } catch (java.io.IOException e) {
+                throw new CommandException("failed", e.getMessage());
+            }
+        }
         WorldSettings.GameType mode = "creative".equals(args.get("mode")) ? WorldSettings.GameType.CREATIVE
             : WorldSettings.GameType.SURVIVAL;
         WorldType type = (Boolean) args.get("flat") ? WorldType.FLAT : WorldType.DEFAULT;
@@ -2021,7 +2081,59 @@ public final class GameCommands {
         if ((Boolean) args.get("cheats")) settings.enableCommands();
         // launchIntegratedServer blocks the client thread, so it runs after this reply has gone out.
         runtime.runNextTick(() -> mc.launchIntegratedServer(name, name, settings));
-        return map("starting", Boolean.TRUE);
+        Map<String, Object> out = map("starting", Boolean.TRUE);
+        if (restored != null) out.put("restored", restored);
+        return out;
+    }
+
+    /**
+     * What the pause menu's Save and Quit does. The integrated server saves on its own thread after that, so the
+     * reply waits until the thread has gone, after which the save can be copied.
+     */
+    private Object leaveWorld() {
+        if (mc.theWorld == null) return map("left", Boolean.FALSE);
+        long started = System.currentTimeMillis();
+        runtime.runNextTick(() -> {
+            mc.theWorld.sendQuittingDisconnectingPacket();
+            mc.loadWorld(null);
+            mc.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
+        });
+        return (Deferred) phase -> {
+            if (mc.theWorld != null || serverThreadAlive()) {
+                if (System.currentTimeMillis() - started > 120_000) {
+                    throw new CommandException("timeout", "the integrated server didn't stop within two minutes");
+                }
+                return null;
+            }
+            Map<String, Object> out = map("left", Boolean.TRUE);
+            out.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+            out.put("screen", screenName());
+            return out;
+        };
+    }
+
+    private static boolean serverThreadAlive() {
+        for (Thread thread : Thread.getAllStackTraces()
+            .keySet()) {
+            if ("Server thread".equals(thread.getName()) && thread.isAlive()) return true;
+        }
+        return false;
+    }
+
+    /** Open to LAN, minus the account check an offline dev client would fail. */
+    private Object openToLan() {
+        net.minecraft.server.integrated.IntegratedServer server = mc.getIntegratedServer();
+        if (server == null || mc.theWorld == null) {
+            throw new CommandException("no_server", "open a singleplayer world first");
+        }
+        server.setOnlineMode(false);
+        String port = server.getPublic() ? null
+            : server.shareToLAN(net.minecraft.world.WorldSettings.GameType.CREATIVE, true);
+        Map<String, Object> out = map("lan", Boolean.TRUE);
+        out.put("port", port == null ? null : Long.valueOf(port));
+        if (port == null) out.put("note", "it was open to LAN already");
+        out.put("onlineMode", Boolean.FALSE);
+        return out;
     }
 
     // ---- weather ----

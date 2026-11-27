@@ -1,0 +1,112 @@
+package com.gtnewhorizons.marionettenh.common;
+
+import java.io.File;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.gtnewhorizons.marionettenh.command.Expect;
+import com.gtnewhorizons.marionettenh.command.WaitHistory;
+import com.gtnewhorizons.marionettenh.server.CommandException;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+
+/**
+ * wait-for --peek: reads a value once a tick through the side's own peek handler, which may itself hand the read to
+ * the integrated server, until the checks hold. Replaces a polling loop of peek calls from outside.
+ */
+public final class PeekWait implements Deferred {
+
+    private static final String[] PEEK_ARGS = { "root", "class", "side", "x", "y", "z", "dim" };
+    private static final String[] CHECKS = { "equals", "not-equals", "matches", "min", "max" };
+    private static final Object UNSET = new Object();
+
+    private final Handler peek;
+    private final Map<String, Object> args;
+    private final Map<String, Object> peekArgs = new LinkedHashMap<>();
+    private final boolean changes;
+    private final File gameDir;
+    private final String key;
+    private final long started = System.currentTimeMillis();
+    private final long deadline;
+    private Deferred pending;
+    private Object first = UNSET;
+    private long polls;
+
+    public PeekWait(Handler peek, Map<String, Object> args, File gameDir) {
+        this.peek = peek;
+        this.args = args;
+        this.gameDir = gameDir;
+        changes = Boolean.TRUE.equals(args.get("changes"));
+        boolean any = changes;
+        for (String check : CHECKS) any |= args.get(check) != null;
+        if (!any) {
+            throw new CommandException(
+                "bad_args",
+                "peek needs something to wait for: equals, not-equals, matches, min, max or changes");
+        }
+        for (String name : PEEK_ARGS) {
+            if (args.containsKey(name)) peekArgs.put(name, args.get(name));
+        }
+        peekArgs.put("path", args.get("peek"));
+        peekArgs.put("depth", 0L);
+        key = "peek:" + args.get("peek");
+        deadline = started + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+    }
+
+    @Override
+    public Object poll(Phase phase) throws Exception {
+        if (pending == null) {
+            // One read a tick is plenty and keeps a server side read from piling up.
+            if (phase != Phase.CLIENT_END) return null;
+            Object reply = peek.run(peekArgs);
+            if (reply instanceof Deferred) {
+                pending = (Deferred) reply;
+                return null;
+            }
+            return consider(reply);
+        }
+        Object reply = pending.poll(phase);
+        if (reply == null) return null;
+        pending = null;
+        return consider(reply);
+    }
+
+    @Override
+    public void cancel() {
+        if (pending != null) pending.cancel();
+    }
+
+    private Object consider(Object reply) {
+        polls++;
+        Object value = reply instanceof Map ? ((Map<?, ?>) reply).get("value") : reply;
+        boolean firstRead = first == UNSET;
+        if (firstRead) first = value;
+        boolean changed = !Expect.describe(value)
+            .equals(Expect.describe(first));
+        boolean holds = (!changes || changed) && Expect.check(value, args) == null;
+        if (holds) {
+            long waited = System.currentTimeMillis() - started;
+            WaitHistory.record(gameDir, key, waited);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("matched", Boolean.TRUE);
+            out.put("waitedMs", waited);
+            out.put("value", value);
+            out.put("first", first);
+            out.put("polls", polls);
+            return out;
+        }
+        if (System.currentTimeMillis() > deadline) {
+            String why = changes && !changed ? "it stayed " + Expect.describe(value) : Expect.check(value, args);
+            throw new CommandException(
+                "timeout",
+                args.get("peek") + " never got there: "
+                    + why
+                    + " after "
+                    + polls
+                    + " reads"
+                    + WaitHistory.hint(gameDir, key));
+        }
+        return null;
+    }
+}

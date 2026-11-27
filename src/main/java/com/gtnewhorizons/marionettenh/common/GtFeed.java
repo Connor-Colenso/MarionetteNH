@@ -61,8 +61,11 @@ final class GtFeed implements Deferred {
         boolean run = Boolean.TRUE.equals(args.get("run"));
         boolean power = run || Boolean.TRUE.equals(args.get("power"));
         boolean fix = Boolean.TRUE.equals(args.get("fix"));
-        if (!power && !fix && stack == null && fluid == null) {
-            throw new CommandException("bad_args", "nothing to do, give --power, --item, --fluid, --fix or --run");
+        boolean enable = run || Boolean.TRUE.equals(args.get("enable"));
+        if (!power && !fix && !enable && stack == null && fluid == null) {
+            throw new CommandException(
+                "bad_args",
+                "nothing to do, give --power, --item, --fluid, --fix, --enable or --run");
         }
         boolean multi = GtMachines.hasField(meta, "mMachine");
         // A check also refreshes the hatch lists, which won't include a hatch placed since the last one.
@@ -77,6 +80,14 @@ final class GtFeed implements Deferred {
         List<Object> energy = power ? energyTargets(tile, meta, multi) : new ArrayList<>();
         Map<String, Object> out = new LinkedHashMap<>();
         if (fix) out.put("fixed", fixMaintenance(meta, multi));
+        if (enable) {
+            // What a soft mallet does: a machine switched off, or shut down on power loss, starts again.
+            Map<String, Object> enabled = new LinkedHashMap<>();
+            enabled.put("was", GtMachines.call(tile, "isAllowedToWork"));
+            GtMachines.call(tile, "enableWorking");
+            enabled.put("now", GtMachines.call(tile, "isAllowedToWork"));
+            out.put("enabled", enabled);
+        }
         Map<String, Object> inserted = null;
         if (stack != null) {
             inserted = insert(buses, stack);

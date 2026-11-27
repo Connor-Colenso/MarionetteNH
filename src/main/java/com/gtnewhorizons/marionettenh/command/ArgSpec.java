@@ -30,9 +30,16 @@ public final class ArgSpec {
     public final List<String> choices;
     public final Long min;
     public final Long max;
+    /** A file path typed relative to where the CLI runs. The CLI makes it absolute before the game sees it. */
+    public final boolean localPath;
 
     private ArgSpec(String name, Type type, String help, boolean required, Object defaultValue, List<String> choices,
         Long min, Long max) {
+        this(name, type, help, required, defaultValue, choices, min, max, false);
+    }
+
+    private ArgSpec(String name, Type type, String help, boolean required, Object defaultValue, List<String> choices,
+        Long min, Long max, boolean localPath) {
         this.name = name;
         this.type = type;
         this.help = help;
@@ -41,6 +48,7 @@ public final class ArgSpec {
         this.choices = choices;
         this.min = min;
         this.max = max;
+        this.localPath = localPath;
     }
 
     public static ArgSpec string(String name, String help) {
@@ -72,15 +80,20 @@ public final class ArgSpec {
     }
 
     public ArgSpec required() {
-        return new ArgSpec(name, type, help, true, defaultValue, choices, min, max);
+        return new ArgSpec(name, type, help, true, defaultValue, choices, min, max, localPath);
     }
 
     public ArgSpec def(Object value) {
-        return new ArgSpec(name, type, help, required, value, choices, min, max);
+        return new ArgSpec(name, type, help, required, value, choices, min, max, localPath);
     }
 
     public ArgSpec range(long low, long high) {
-        return new ArgSpec(name, type, help, required, defaultValue, choices, low, high);
+        return new ArgSpec(name, type, help, required, defaultValue, choices, low, high, localPath);
+    }
+
+    /** Marks a string argument as a path on the machine the CLI runs on, relative to the folder it runs in. */
+    public ArgSpec localPath() {
+        return new ArgSpec(name, type, help, required, defaultValue, choices, min, max, true);
     }
 
     /** Coerces a raw value (from JSON or a CLI string) to this argument's type, or throws ArgException. */

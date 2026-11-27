@@ -49,6 +49,16 @@ public final class LogProblems {
      */
     public static Map<String, Object> find(List<String> lines, long firstLine, boolean warnings, Pattern grep,
         int limit) {
+        return find(lines, firstLine, warnings, grep, limit, java.util.Collections.<String>emptySet(), null);
+    }
+
+    /**
+     * As above, leaving out problems whose key is in skip, a baseline from an earlier run. keys, when given, gets the
+     * key of every problem found, for saving as the next baseline.
+     */
+    public static Map<String, Object> find(List<String> lines, long firstLine, boolean warnings, Pattern grep,
+        int limit, java.util.Set<String> skip, List<String> keys) {
+        long skipped = 0;
         Map<String, Problem> byKey = new LinkedHashMap<>();
         Problem open = null;
         boolean openIsStderr = false;
@@ -95,6 +105,13 @@ public final class LogProblems {
                 continue;
             }
             String key = level + "|" + logger + "|" + normalise(message);
+            if (skip.contains(key)) {
+                skipped++;
+                // Its stack trace lines still have to go somewhere, or they'd turn up as problems of their own.
+                open = new Problem(level, thread, logger, message, number);
+                openIsStderr = stderr;
+                continue;
+            }
             Problem known = byKey.get(key);
             if (known != null) {
                 known.count++;
@@ -123,7 +140,9 @@ public final class LogProblems {
             if (!problem.stack.isEmpty()) row.put("stack", problem.stack);
             rows.add(row);
         }
+        if (keys != null) keys.addAll(byKey.keySet());
         Map<String, Object> out = new LinkedHashMap<>();
+        if (!skip.isEmpty()) out.put("inBaseline", skipped);
         out.put("distinct", (long) byKey.size());
         out.put("occurrences", occurrences);
         out.put("problems", rows);

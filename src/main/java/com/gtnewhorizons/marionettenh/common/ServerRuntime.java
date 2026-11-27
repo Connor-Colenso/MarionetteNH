@@ -16,8 +16,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.gtnewhorizons.marionettenh.Tags;
+import com.gtnewhorizons.marionettenh.command.Clock;
+import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
+import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.ControlServer;
 import com.gtnewhorizons.marionettenh.server.Dispatcher;
@@ -67,6 +70,7 @@ public final class ServerRuntime {
         FMLCommonHandler.instance()
             .bus()
             .register(this);
+        LaunchRecord.write(gameDir);
         try {
             server.start(Integer.getInteger("marionette.port", 0));
         } catch (IOException e) {
@@ -95,6 +99,9 @@ public final class ServerRuntime {
         out.put("fileEncoding", System.getProperty("file.encoding"));
         out.put("gameDir", gameDir.getAbsolutePath());
         out.put("gregtech", Loader.isModLoaded("gregtech"));
+        out.put("deobf", Hotswap.isDev());
+        out.put("redefinition", Clock.redefinition());
+        Clock.stamp(out);
         long lastPump = dispatcher.lastPumpMs();
         out.put("serverThreadRunning", lastPump != 0);
         out.put("lastTickMsAgo", lastPump == 0 ? -1 : System.currentTimeMillis() - lastPump);
@@ -133,6 +140,7 @@ public final class ServerRuntime {
         MinecraftServer server = MinecraftServer.getServer();
         out.put("side", "server");
         out.put("ticks", ticks);
+        Clock.stamp(out);
         List<Object> players = new ArrayList<>();
         for (Object raw : server.getConfigurationManager().playerEntityList) {
             EntityPlayerMP player = (EntityPlayerMP) raw;
@@ -164,6 +172,12 @@ public final class ServerRuntime {
     }
 
     private Object waitFor(Map<String, Object> args) {
+        if (args.containsKey("peek")) return new PeekWait(
+            new ServerCommands().handlers()
+                .get("peek"),
+            args,
+            gameDir);
+        String key = WaitHistory.key(args);
         long started = System.currentTimeMillis();
         long deadline = started + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         LogTail tail = args.containsKey("log")
@@ -174,7 +188,9 @@ public final class ServerRuntime {
             : null;
         long target = args.containsKey("ticks") ? ticks + (Long) args.get("ticks") : -1;
         if (tail == null && target < 0 && !args.containsKey("ready")) {
-            throw new CommandException("needs_client", "a dedicated server can only wait for ready, ticks or log");
+            throw new CommandException(
+                "needs_client",
+                "a dedicated server can only wait for ready, ticks, log or peek");
         }
         return (Deferred) phase -> {
             if (phase != Phase.CLIENT_END) return null;
@@ -182,11 +198,15 @@ public final class ServerRuntime {
             if (holds) {
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("matched", Boolean.TRUE);
-                out.put("waitedMs", System.currentTimeMillis() - started);
+                long waited = System.currentTimeMillis() - started;
+                out.put("waitedMs", waited);
+                if (waited > 100) WaitHistory.record(gameDir, key, waited);
                 if (tail != null) out.put("line", tail.matched());
                 return out;
             }
-            if (System.currentTimeMillis() > deadline) throw new CommandException("timeout", "condition never held");
+            if (System.currentTimeMillis() > deadline) {
+                throw new CommandException("timeout", "condition never held" + WaitHistory.hint(gameDir, key));
+            }
             return null;
         };
     }

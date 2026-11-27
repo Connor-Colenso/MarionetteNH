@@ -81,7 +81,13 @@ public final class CommandSpec {
         if (!oneOf.isEmpty()) {
             List<String> given = new ArrayList<>();
             for (String option : oneOf) {
-                if (raw.get(option) != null) given.add(option);
+                // An argument at its own default, as a caller that filled the defaults in sends it, wasn't given.
+                Object value = out.get(option);
+                ArgSpec spec = arg(option);
+                if (raw.get(option) != null
+                    && !(spec.defaultValue != null && value.equals(spec.coerce(spec.defaultValue)))) {
+                    given.add(option);
+                }
             }
             if (given.size() > 1) {
                 throw new ArgException(name + " takes only one of " + oneOf + ", got " + given);

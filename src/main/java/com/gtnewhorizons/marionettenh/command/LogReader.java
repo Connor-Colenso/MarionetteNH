@@ -9,6 +9,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -73,14 +74,25 @@ public final class LogReader {
                 limit,
                 grep,
                 Boolean.TRUE.equals(args.get("warnings")),
-                (Long) args.get("cursor"));
+                (Long) args.get("cursor"),
+                (String) args.get("baseline"),
+                (String) args.get("save-baseline"));
         }
         return result(source, file, limit, grep, false);
     }
 
     /** Errors and stack traces logged since the cursor, which is a byte offset that always sits at a line start. */
     private static Map<String, Object> problems(String source, File file, int limit, Pattern grep, boolean warnings,
-        Long cursor) throws IOException {
+        Long cursor, String baseline, String saveBaseline) throws IOException {
+        java.util.Set<String> skip = new java.util.HashSet<>();
+        if (baseline != null) {
+            File known = new File(baseline);
+            if (!known.isFile()) throw new IOException("no baseline file " + known);
+            for (String line : Files.readAllLines(known.toPath(), StandardCharsets.UTF_8)) {
+                if (!line.trim()
+                    .isEmpty()) skip.add(line);
+            }
+        }
         byte[] data;
         long start;
         long firstLine = 1;
@@ -120,9 +132,43 @@ public final class LogReader {
         out.put("path", file.getAbsolutePath());
         out.put("fromLine", firstLine);
         out.put("linesRead", (long) lines.size());
-        out.putAll(LogProblems.find(lines, firstLine, warnings, grep, limit));
+        List<String> keys = saveBaseline == null ? null : new ArrayList<String>();
+        out.putAll(LogProblems.find(lines, firstLine, warnings, grep, limit, skip, keys));
         out.put("cursor", start + end);
+        if (saveBaseline != null) {
+            // What was skipped stays known, so a baseline built in steps keeps everything it has seen.
+            java.util.Set<String> all = new java.util.TreeSet<>(skip);
+            all.addAll(keys);
+            File target = new File(saveBaseline);
+            if (target.getParentFile() != null) target.getParentFile()
+                .mkdirs();
+            Files.write(target.toPath(), all, StandardCharsets.UTF_8);
+            out.put("savedBaseline", target.getAbsolutePath());
+            out.put("baselineSize", (long) all.size());
+        }
         return out;
+    }
+
+    /**
+     * Where the FML log ends right now, at a line start. Passed back as logs --cursor it shows only what is logged
+     * after this moment.
+     */
+    public static long cursor(File gameDir) {
+        File file = new File(new File(gameDir, "logs"), fmlLogName(gameDir));
+        if (!file.isFile()) return 0;
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            long length = in.length();
+            long at = Math.max(0, length - 65536);
+            byte[] tail = new byte[(int) (length - at)];
+            in.seek(at);
+            in.readFully(tail);
+            for (int i = tail.length - 1; i >= 0; i--) {
+                if (tail[i] == 10) return at + i + 1;
+            }
+            return at;
+        } catch (IOException e) {
+            return 0;
+        }
     }
 
     private static Pattern compile(String regex) {

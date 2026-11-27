@@ -15,6 +15,9 @@ import java.util.Map;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.LaunchRecord;
+import com.gtnewhorizons.marionettenh.command.LogReader;
+import com.gtnewhorizons.marionettenh.command.WaitHistory;
 
 /** Commands the CLI answers itself, because the game isn't there yet or is about to go away. */
 final class Launcher {
@@ -32,7 +35,8 @@ final class Launcher {
         throws IOException, InterruptedException {
         if ("launch".equals(spec.name)) return launch(args, explicitDir);
         if ("link-scan".equals(spec.name)) return LinkScan.run(args, explicitDir);
-        return stop(args, Connection.findGameDir(explicitDir));
+        if ("stop".equals(spec.name)) return stop(args, Connection.findGameDir(explicitDir));
+        return failure("internal", spec.name + " has no CLI handler here");
     }
 
     // ---- launch ----
@@ -43,11 +47,44 @@ final class Launcher {
             .getCanonicalFile();
         String task = (String) args.get("task");
         String command = (String) args.get("command");
+        String username = (String) args.get("username");
+        boolean replay = Boolean.TRUE.equals(args.get("replay")) || username != null || args.get("java") != null;
+        boolean structural = Boolean.TRUE.equals(args.get("structural"));
         if (command != null && explicitDir == null) {
             return failure("bad_args", "--command needs --dir so I know which game folder to watch");
         }
-        File gameDir = explicitDir != null ? new File(MsysPaths.toNative(explicitDir)).getCanonicalFile()
+        if (command != null && replay) {
+            return failure("bad_args", "replay, username and java start the recorded command, not --command");
+        }
+        File baseDir = explicitDir != null ? new File(MsysPaths.toNative(explicitDir)).getCanonicalFile()
             : gameDirFor(project, task);
+        LaunchRecord record = null;
+        if (replay) {
+            record = LaunchRecord.read(baseDir);
+            if (record == null) {
+                return failure(
+                    "no_record",
+                    "no " + LaunchRecord.location(baseDir)
+                        + ". Launch that game once with Marionette in it first, it writes how it was started every time");
+            }
+        }
+        // Looked up before anything is stopped, so a missing JVM doesn't cost the running game.
+        File java = null;
+        if (replay) {
+            try {
+                java = Replay.java((String) args.get("java"), record);
+            } catch (IOException e) {
+                return failure("no_java", e.getMessage());
+            }
+        }
+        File gameDir;
+        try {
+            gameDir = username == null ? baseDir
+                : Replay.cloneFolder(baseDir, username)
+                    .getCanonicalFile();
+        } catch (IOException e) {
+            return failure("bad_args", e.getMessage());
+        }
         if (isUp(gameDir)) {
             if (!Boolean.TRUE.equals(args.get("restart"))) {
                 return failure("already_running", "a game is already running in " + gameDir + ", use --restart");
@@ -70,8 +107,43 @@ final class Launcher {
             }
         }
 
-        ProcessBuilder builder = new ProcessBuilder(launchCommand(project, task, command));
-        builder.directory(project);
+        Map<String, Object> installed = null;
+        if (Boolean.TRUE.equals(args.get("install"))) {
+            try {
+                installed = Install.run(gameDir, task, project);
+            } catch (IOException e) {
+                restoreQuietly(gameDir);
+                return failure("install_failed", e.getMessage());
+            }
+        }
+        List<String> moreJvm = new ArrayList<>();
+        // Java 8 won't start with an option it doesn't know when it comes through JAVA_TOOL_OPTIONS, whatever
+        // IgnoreUnrecognizedVMOptions says, and it takes new private static methods without being asked anyway.
+        int gameJava = java != null ? majorVersion(
+            java.getAbsoluteFile()
+                .getParentFile()
+                .getParentFile())
+            : record != null ? record.javaMajor : gameJavaMajor(baseDir, task);
+        Object structuralResult = null;
+        if (structural) {
+            if (gameJava <= 8) {
+                structuralResult = "nothing to add on Java 8, it takes new private static methods already";
+            } else {
+                moreJvm.addAll(STRUCTURAL_FLAGS);
+                structuralResult = STRUCTURAL_FLAGS;
+            }
+        }
+        if (args.containsKey("jvm")) moreJvm.addAll(
+            Arrays.asList(
+                ((String) args.get("jvm")).trim()
+                    .split("\\s+")));
+        ProcessBuilder builder;
+        if (replay) {
+            builder = Replay.builder(record, gameDir, username, java, moreJvm);
+        } else {
+            builder = new ProcessBuilder(launchCommand(project, task, command));
+            builder.directory(project);
+        }
         File log = new File(new File(gameDir, "marionette"), "launch.log");
         log.getParentFile()
             .mkdirs();
@@ -80,13 +152,14 @@ final class Launcher {
         builder.redirectInput(new File(WINDOWS ? "NUL" : "/dev/null"));
         Map<String, String> env = builder.environment();
         env.remove(Utf8Args.ENV);
-        if (command == null) {
+        if (command == null && !replay) {
             File jdk = jdkForGradle(env.get("JAVA_HOME"));
             if (jdk != null) env.put("JAVA_HOME", jdk.getPath());
         }
-        if (args.containsKey("jvm")) {
+        // A replay puts them on its own command line, after the recorded ones so they win.
+        if (!replay && !moreJvm.isEmpty()) {
             String existing = env.get("JAVA_TOOL_OPTIONS");
-            env.put("JAVA_TOOL_OPTIONS", (existing == null ? "" : existing + " ") + args.get("jvm"));
+            env.put("JAVA_TOOL_OPTIONS", (existing == null ? "" : existing + " ") + String.join(" ", moreJvm));
         }
         // Read by InputLock in the game.
         env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
@@ -104,10 +177,13 @@ final class Launcher {
             env.put(RENDERDOC_ENV, library.getAbsolutePath());
         }
 
+        String historyKey = "launch:" + (replay ? "replay" : command != null ? "command" : task);
+        Long usualMs = WaitHistory.usualMs(gameDir, historyKey);
         long started = System.currentTimeMillis();
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         long deadline = started + limitMs;
         Process process = builder.start();
+        String startedFrom = replay ? "replay" : command;
 
         // A pack task copies the mod under test back into mods/ just before the game starts, so sweep once more then.
         Runnable sweep = withoutIds.isEmpty() ? null : new Runnable() {
@@ -116,7 +192,7 @@ final class Launcher {
 
             @Override
             public void run() {
-                if (done || !taskStarted(log, task, command)) return;
+                if (done || !taskStarted(log, task, startedFrom)) return;
                 done = true;
                 try {
                     setAside.addAll(ModJars.sweep(gameDir, withoutIds));
@@ -127,8 +203,15 @@ final class Launcher {
         };
         Map<String, Object> ready = waitReady(gameDir, deadline, process, sweep);
         if (!Boolean.TRUE.equals(ready.get("ok"))) {
-            return withRestore(describeFailure(ready, process, log, gameDir), gameDir);
+            Map<String, Object> failed = describeFailure(ready, process, log, gameDir);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> error = (Map<String, Object>) failed.get("error");
+            if (usualMs != null) error.put("usualSeconds", usualMs / 1000.0);
+            if (installed != null) error.put("installed", installed);
+            return withRestore(failed, gameDir);
         }
+        long readyMs = System.currentTimeMillis() - started;
+        WaitHistory.record(gameDir, historyKey, readyMs);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", Boolean.TRUE);
         if (!leftOver.isEmpty()) result.put("restoredMods", leftOver);
@@ -142,12 +225,28 @@ final class Launcher {
                         + ", it may come from the classpath (a dev run) rather than mods/");
             }
         }
-        result.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+        result.put("seconds", readyMs / 1000.0);
+        if (usualMs != null) result.put("usualSeconds", usualMs / 1000.0);
         result.put("gameDir", gameDir.getPath());
         result.put("log", log.getPath());
+        // Everything logged from here on is this session's, so logs --problems --cursor this skips the load.
+        result.put("logCursor", LogReader.cursor(gameDir));
+        if (installed != null) result.put("installed", installed);
+        if (replay) result.put(
+            "replayed",
+            builder.command()
+                .get(0));
+        if (username != null) {
+            result.put("username", username);
+            result.put("target", "@client:" + username);
+        }
         try (Connection connection = open(gameDir)) {
             Map<String, Object> hello = connection.call("hello", new LinkedHashMap<String, Object>(), 5_000);
             result.put("hello", hello.get("result"));
+            if (structural && hello.get("result") instanceof Map) {
+                result.put("structural", structuralResult);
+                result.put("redefinition", ((Map<?, ?>) hello.get("result")).get("redefinition"));
+            }
             boolean dedicated = "server".equals(((Map<?, ?>) hello.get("result")).get("side"));
             Object world = args.get("world");
             if (world != null) {
@@ -177,6 +276,35 @@ final class Launcher {
             }
         }
         return success(result);
+    }
+
+    /**
+     * What launch --structural adds on Java 9+. The first makes a JVM that lacks one of the others ignore it rather
+     * than refuse to start, so the same flags work on a stock Java 17+ and a JetBrains Runtime. Java 8 gets none, it
+     * refuses an unknown option from JAVA_TOOL_OPTIONS however it's asked.
+     */
+    static final List<String> STRUCTURAL_FLAGS = Arrays.asList(
+        "-XX:+IgnoreUnrecognizedVMOptions",
+        "-XX:+AllowRedefinitionToAddDeleteMethods",
+        "-XX:+AllowEnhancedClassRedefinition");
+
+    /**
+     * The Java version a game folder runs on: what it recorded last time, or failing that what the task's name says.
+     * The full pack server runs on 21, other full pack and plain run tasks on 8 unless their name has a version.
+     */
+    static int gameJavaMajor(File gameDir, String task) {
+        try {
+            LaunchRecord record = LaunchRecord.read(gameDir);
+            if (record != null) return record.javaMajor;
+        } catch (IOException e) {
+            // fall back to the task name
+        }
+        String name = task == null ? "" : task.toLowerCase();
+        java.util.regex.Matcher version = java.util.regex.Pattern.compile("(\\d{2})$")
+            .matcher(name);
+        if (version.find()) return Integer.parseInt(version.group(1));
+        if (name.contains("fullpack") && name.contains("server")) return 21;
+        return 8;
     }
 
     static final String RENDERDOC_ENV = "MARIONETTE_RENDERDOC";
@@ -373,7 +501,7 @@ final class Launcher {
         return best;
     }
 
-    private static int majorVersion(File jdk) {
+    static int majorVersion(File jdk) {
         File release = new File(jdk, "release");
         if (!release.isFile()) return 0;
         try {

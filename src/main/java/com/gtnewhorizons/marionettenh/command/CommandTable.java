@@ -29,8 +29,45 @@ public final class CommandTable {
     public static final String PROFILE = "Profile";
     public static final String DUMP = "Dump";
     public static final String RENDER = "Render";
+    public static final String QUESTS = "Quests";
 
     private static final ArgSpec TIMEOUT_30 = number("timeout", "Give up after this many seconds.").def(30L);
+
+    private static final ArgSpec QUEST_ARG = string(
+        "quest",
+        "Quest id as Copy Quest ID gives it (the == is optional), an old number id, or the exact name.").required();
+    private static final ArgSpec QUEST_SAVE = bool("save", "Run quest-save afterwards.").def(Boolean.FALSE);
+    private static final ArgSpec QUEST_TIMEOUT = number("timeout", "Give up after this many seconds.").def(120L);
+
+    /** The changes quest-edit and quest-create both take. */
+    private static CommandSpec.Builder questEdit(CommandSpec.Builder b) {
+        return b.arg(string("desc", "New description. \\n in it becomes a new line."))
+            .arg(string("desc-file", "Read the new description from this UTF-8 file instead.").localPath())
+            .arg(string("icon", "Icon item, modid:name@meta as items prints it."))
+            .arg(
+                string(
+                    "props",
+                    "JSON object of quest properties to set, such as {\"isMain\":true,\"visibility\":\"ALWAYS\"}. A"
+                        + " property keeps the type it already has."))
+            .arg(string("prereq-add", "Quests to add as prerequisites, ids or exact names, comma separated."))
+            .arg(choice("prereq-type", "How prereq-add's lines show.", "normal", "implicit", "hidden"))
+            .arg(string("prereq-remove", "Prerequisites to take out, comma separated."))
+            .arg(string("task-add", "Add a task of this type, such as bq_standard:retrieval."))
+            .arg(
+                string(
+                    "task-items",
+                    "The added task's items, comma separated: modid:name@meta*count, ore:name*count, and {nbt} after the"
+                        + " meta for a tag. @* is any meta."))
+            .arg(string("task-remove", "Task indexes to take out, comma separated, as quest lists them."))
+            .arg(string("reward-add", "Add a reward of this type, such as bq_standard:item or bq_standard:choice."))
+            .arg(string("reward-items", "The added reward's items, written like task-items."))
+            .arg(string("reward-remove", "Reward indexes to take out, comma separated."))
+            .arg(
+                string(
+                    "patch",
+                    "JSON merged into the quest's file form, keys with or without their :type suffix. null takes a key"
+                        + " out and a list is patched by index, such as {\"tasks\":{\"0\":{\"consume\":1}}}."));
+    }
 
     public static final List<CommandSpec> ALL = Collections.unmodifiableList(
         Arrays.asList(
@@ -67,10 +104,40 @@ public final class CommandTable {
                         "input-lock",
                         "Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working.")
                             .def(Boolean.TRUE))
+                .arg(
+                    bool(
+                        "install",
+                        "Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for"
+                            + " a full pack, and take any other Marionette jar out of there.").def(Boolean.FALSE))
+                .arg(
+                    bool(
+                        "structural",
+                        "Start the JVM so hotswap takes more than method bodies: new private methods on Java 13+, and any"
+                            + " change at all on a JetBrains Runtime (see java). Harmless on Java 8, which takes new private"
+                            + " static methods anyway.").def(Boolean.FALSE))
+                .arg(
+                    bool(
+                        "replay",
+                        "Start the game from the command it recorded on its last launch, skipping Gradle and any build.")
+                            .def(Boolean.FALSE))
+                .arg(
+                    string(
+                        "username",
+                        "Start a second player under this name: the recorded command, as them, in a game folder of their"
+                            + " own next to this one that shares its mods and config. Aim at it with @client:<name>."))
+                .arg(
+                    string(
+                        "java",
+                        "Replay on this JVM: a JDK folder, its java, or jbr for a JetBrains Runtime of the same Java"
+                            + " version from ~/.gradle/jdks. With structural that takes any class change."))
                 .arg(number("timeout", "Give up after this many seconds. The game is left running.").def(600L))
                 .atMostOneOf("world", "server")
                 .returns(
-                    "ready, seconds, gameDir, log and the hello reply, withoutMods when jars were set aside. On failure, whether the process is alive, its exit code, the end of its log and the newest crash report.")
+                    "ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to"
+                        + " logs --problems --cursor to see only what goes wrong from now on) and the hello reply."
+                        + " withoutMods when jars were set aside, installed with install, redefinition with structural,"
+                        + " replayed (the java it ran) and target for a second player. On failure, whether the process is"
+                        + " alive, its exit code, the end of its log, the newest crash report and usualSeconds.")
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")
                 .build(),
@@ -80,6 +147,30 @@ public final class CommandTable {
                 .returns("stopped, forced and seconds, and restoredMods when launch --without-mod had set jars aside.")
                 .cliOnly()
                 .example("marionette stop")
+                .build(),
+            CommandSpec.of(
+                "expect",
+                SESSION,
+                "Fail when the reply before this one isn't what it should be. A session file of commands and expects"
+                    + " is a test: session exits non-zero at the end when any expect failed.")
+                .arg(
+                    string(
+                        "path",
+                        "Where in that reply to look, dotted with [n] for list items, such as player.gameMode or"
+                            + " quests[0].name. It starts in the result, unless it starts with ok, error or result."))
+                .arg(string("equals", "The value is this: the same text, number or JSON."))
+                .arg(string("not-equals", "The value is anything but this."))
+                .arg(string("matches", "The value matches this regex."))
+                .arg(number("min", "The value is a number of at least this."))
+                .arg(number("max", "The value is a number of at most this."))
+                .arg(string("contains", "A list holds this, text has it in it, or an object has this key."))
+                .arg(bool("exists", "The path is there (true) or isn't (false)."))
+                .arg(bool("ok", "The reply was ok (true) or a failure (false)."))
+                .arg(string("label", "A name for this check, put in front of the failure message."))
+                .returns(
+                    "held, path and value. When it doesn't hold, ok:false with code expect_failed, the value and why.")
+                .cliOnly()
+                .example("marionette expect --path player.gameMode --equals creative")
                 .build(),
             CommandSpec
                 .of("quit", SESSION, "Close the game cleanly, through mc.shutdown() or the server's own shutdown.")
@@ -103,6 +194,31 @@ public final class CommandTable {
                 .socketThread()
                 .onDedicated()
                 .example("marionette threads --filter \"Server thread\"")
+                .build(),
+            CommandSpec
+                .of(
+                    "packets",
+                    OBSERVE,
+                    "Watch what crosses the wire for a few seconds: every packet by class and FML channel, how many and"
+                        + " how many bytes each way. For when the server has something and the client doesn't.")
+                .arg(number("seconds", "How long to watch.").def(5L))
+                .arg(
+                    choice(
+                        "side",
+                        "Whose connection. client is this client's own, server is every player's on the server (the"
+                            + " integrated one in singleplayer). Default is client in a client.",
+                        "client",
+                        "server"))
+                .arg(string("class", "Also dump the fields of packets whose class or channel matches this regex."))
+                .arg(
+                    integer("limit", "Most packets to dump.").def(20L)
+                        .range(1, 1000))
+                .returns(
+                    "side, seconds, connections, received and sent (packet, count, bytes) busiest first, totals, and with"
+                        + " class the dumps (direction, packet, msAfterStart, fields). Bytes are the frame sizes on a real"
+                        + " connection. Singleplayer never encodes packets, so there only custom payloads have bytes.")
+                .onDedicated()
+                .example("marionette packets --seconds 5 --class gregtech")
                 .build(),
             CommandSpec.of("inventory", OBSERVE, "The player's inventory, without needing a screen open.")
                 .returns("hotbar slot, armor, and every occupied inventory slot.")
@@ -166,8 +282,18 @@ public final class CommandTable {
                 .arg(
                     integer(
                         "cursor",
-                        "With problems, only look at what was logged after this cursor, as returned by an earlier call.")
-                            .range(0, Long.MAX_VALUE))
+                        "With problems, only look at what was logged after this cursor, as returned by an earlier call"
+                            + " or by launch.").range(0, Long.MAX_VALUE))
+                .arg(
+                    string(
+                        "baseline",
+                        "With problems, leave out the ones listed in this file, as save-baseline wrote it. For the"
+                            + " errors a pack always logs while loading.").localPath())
+                .arg(
+                    string(
+                        "save-baseline",
+                        "With problems, write every problem found (and any baseline's) to this file, to pass as"
+                            + " baseline next time.").localPath())
                 .returns(
                     "path, lines, total line count and the charset it was decoded with. When the game is gone the CLI"
                         + " reads the files itself and marks the reply offline:true. With problems: distinct, occurrences,"
@@ -194,12 +320,44 @@ public final class CommandTable {
                 .arg(bool("log-from-start", "With log, also search what is already in the log.").def(Boolean.FALSE))
                 .arg(integer("slot", "Container slot index for item."))
                 .arg(integer("since", "Event cursor for event. Default is the current cursor."))
+                .arg(
+                    string(
+                        "peek",
+                        "Wait on a value read like peek reads it, a path such as mMetaTileEntity.mMaxProgresstime. Give"
+                            + " equals, changes or another check with it."))
+                .arg(string("equals", "With peek, wait until the value is this: the same text, number or JSON."))
+                .arg(string("not-equals", "With peek, wait until the value is anything but this."))
+                .arg(string("matches", "With peek, wait until the value matches this regex."))
+                .arg(number("min", "With peek, wait until the value is at least this."))
+                .arg(number("max", "With peek, wait until the value is at most this."))
+                .arg(
+                    bool("changes", "With peek, wait until the value is different from what it is now.")
+                        .def(Boolean.FALSE))
+                .arg(
+                    choice(
+                        "root",
+                        "With peek, where the path starts, as in peek.",
+                        "tile",
+                        "world",
+                        "server",
+                        "player",
+                        "mc",
+                        "screen",
+                        "class").def("tile"))
+                .arg(string("class", "With peek and root class, the class whose statics to read."))
+                .arg(choice("side", "With peek, which side to read.", "server", "client").def("server"))
+                .arg(integer("x", "With peek, block x. Default is what the crosshair is on."))
+                .arg(integer("y", "With peek, block y."))
+                .arg(integer("z", "With peek, block z."))
+                .arg(integer("dim", "With peek, dimension. Default is the player's."))
                 .arg(TIMEOUT_30)
-                .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item", "log")
+                .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item", "log", "peek")
                 .returns(
-                    "matched:true, waitedMs and the screen now open. Fails with code timeout when the condition never held, and says which screen is open.")
+                    "matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with"
+                        + " code timeout when the condition never held, says which screen is open or what the value was,"
+                        + " and how long the same wait has taken here before.")
                 .onDedicated()
-                .example("marionette wait-for --screen GuiInventory --timeout 10")
+                .example("marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10")
                 .build(),
             CommandSpec
                 .of("screenshot", OBSERVE, "Save a screenshot of the finished frame through the game's own path.")
@@ -220,6 +378,12 @@ public final class CommandTable {
                     integer("tolerance", "With diff, how far apart a colour channel may be before a pixel counts.")
                         .def(0L)
                         .range(0, 255))
+                .arg(
+                    string(
+                        "ignore",
+                        "With diff, regions to leave out, x0,y0,x1,y1 each, separated by ;. For clouds, the held item's"
+                            + " bob or the HUD, which move between two shots of the same scene."))
+                .arg(string("diff-region", "With diff, only compare inside this region, x0,y0,x1,y1."))
                 .returns(
                     "path, width, height, bytes and the open screen, with a warning when there is one. With count or a colour: region, total, matched, fraction and the mean colour of the region."
                         + " With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image,"
@@ -366,7 +530,29 @@ public final class CommandTable {
                         "creative").def("survival"))
                 .arg(bool("flat", "Superflat world.").def(Boolean.TRUE))
                 .arg(bool("cheats", "Allow commands, needed for /give.").def(Boolean.TRUE))
-                .returns("{starting:true}. Follow with wait-for --world true.")
+                .arg(
+                    bool(
+                        "leave",
+                        "Leave the world you are in for the main menu, and wait until it has saved and stopped.")
+                            .def(Boolean.FALSE))
+                .arg(
+                    string(
+                        "snapshot",
+                        "Copy the save called name aside under this snapshot name, for restore. The world can't be loaded."))
+                .arg(
+                    string(
+                        "restore",
+                        "Put this snapshot back as the save called name, then load it, for a known starting state."))
+                .arg(bool("snapshots", "List the snapshots.").def(Boolean.FALSE))
+                .arg(
+                    bool(
+                        "lan",
+                        "Open the world you are in to LAN for a second player (see launch --username), with account checks"
+                            + " off so a dev client gets in. Players joining start in creative.").def(Boolean.FALSE))
+                .atMostOneOf("leave", "snapshot", "restore", "snapshots", "lan")
+                .returns(
+                    "{starting:true}, follow with wait-for --world true. leave: left and seconds. snapshot: files and"
+                        + " bytes. restore: what came back, then starting. snapshots: the list. lan: port.")
                 .example("marionette world --name mytest")
                 .build(),
             CommandSpec.of(
@@ -417,11 +603,10 @@ public final class CommandTable {
                 .returns("The integrated server's world time before and after.")
                 .example("marionette tick-step --ticks 20")
                 .build(),
-            CommandSpec
-                .of(
-                    "tick-warp",
-                    TIME,
-                    "Run the server faster than 20 ticks a second by adding whole extra ticks after each real one, FML tick events included, so AE2, conduits and gates keep their timing relative to tile entities.")
+            CommandSpec.of(
+                "tick-warp",
+                TIME,
+                "Run the server faster than 20 ticks a second by adding whole extra ticks after each real one, FML tick events included, so AE2, conduits and gates keep their timing relative to tile entities.")
                 .arg(
                     integer("speed", "Ticks per real tick. 1 is normal, 0 runs as many as fit in each real tick.")
                         .range(0, 1000))
@@ -466,7 +651,8 @@ public final class CommandTable {
                         "Keep it this way: the daylight cycle stops and the weather timers can't run out. false lets both run again.")
                             .def(Boolean.TRUE))
                 .returns(
-                    "weather, time, held, and per dimension raining, thundering and the ticks left on each timer. A client snaps its own sky to match instead of fading.")
+                    "weather, time, held, and per dimension raining, thundering and the ticks left on each timer. A client snaps its own sky to match instead of fading."
+                        + " With time, timeNow read back a few ticks later, and a warning when something set it back.")
                 .onDedicated()
                 .example("marionette weather --set clear --time 6000")
                 .build(),
@@ -647,29 +833,42 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette give --item gregtech:gt.metaitem.01@32600 --hotbar 0")
                 .build(),
-            CommandSpec
-                .of(
-                    "use-item",
-                    WORLD,
-                    "Right-click a block face with an item as a fake player on the server. Places multiparts like ProjectRed wires and gates, and anything else with its own placement logic, with no player in the world.")
+            CommandSpec.of(
+                "use-item",
+                WORLD,
+                "Right-click a block face with an item as a fake player on the server. Places multiparts like ProjectRed wires and gates, and anything else with its own placement logic, with no player in the world.")
                 .arg(string("item", "Item as modid:name or modid:name@meta, as items prints it.").required())
                 .arg(integer("x", "Clicked block x.").required())
                 .arg(integer("y", "Clicked block y.").required())
                 .arg(integer("z", "Clicked block z.").required())
-                .arg(choice("side", "Face clicked. A wire on the floor is placed by clicking the up face of the block under it.", "down", "up", "north", "south", "west", "east").def("up"))
-                .arg(number("yaw", "Player yaw in degrees, for placement that follows the player's facing. 0 faces south.").def(0L))
+                .arg(
+                    choice(
+                        "side",
+                        "Face clicked. A wire on the floor is placed by clicking the up face of the block under it.",
+                        "down",
+                        "up",
+                        "north",
+                        "south",
+                        "west",
+                        "east").def("up"))
+                .arg(
+                    number(
+                        "yaw",
+                        "Player yaw in degrees, for placement that follows the player's facing. 0 faces south.")
+                            .def(0L))
                 .arg(number("pitch", "Player pitch in degrees.").def(0L))
                 .arg(bool("sneak", "Sneak, so the clicked block isn't activated first.").def(Boolean.FALSE))
                 .arg(integer("dim", "Dimension. Default is the overworld."))
-                .returns("used, consumed, the clicked block and placedAt, the block next to the clicked face, with block, meta and tile class.")
+                .returns(
+                    "used, consumed, the clicked block and placedAt, the block next to the clicked face, with block, meta and tile class.")
                 .onDedicated()
-                .example("marionette use-item --item ProjRed|Transmission:projectred.transmission.wire@9 --x 47 --y 95 --z 16 --dim 180")
+                .example(
+                    "marionette use-item --item ProjRed|Transmission:projectred.transmission.wire@9 --x 47 --y 95 --z 16 --dim 180")
                 .build(),
-            CommandSpec
-                .of(
-                    "redstone",
-                    WORLD,
-                    "Redstone power at a block as machines and conduits see it: what reaches it from each side and what it gives out. With a second corner, every powered block in the box.")
+            CommandSpec.of(
+                "redstone",
+                WORLD,
+                "Redstone power at a block as machines and conduits see it: what reaches it from each side and what it gives out. With a second corner, every powered block in the box.")
                 .arg(integer("x", "Block x, or one corner.").required())
                 .arg(integer("y", "Block y.").required())
                 .arg(integer("z", "Block z.").required())
@@ -690,59 +889,83 @@ public final class CommandTable {
                 .arg(integer("from", "First slot to list."))
                 .arg(integer("to", "Last slot to list."))
                 .arg(bool("all", "Include empty slots.").def(Boolean.FALSE))
-                .arg(choice("side", "Also list the slots open from this side.", "down", "up", "north", "south", "west", "east"))
-                .returns("tile, size, stackLimit, filled, and slots with their item, count and NBT. sideSlots with --side.")
+                .arg(
+                    choice(
+                        "side",
+                        "Also list the slots open from this side.",
+                        "down",
+                        "up",
+                        "north",
+                        "south",
+                        "west",
+                        "east"))
+                .returns(
+                    "tile, size, stackLimit, filled, and slots with their item, count and NBT. sideSlots with --side.")
                 .onDedicated()
                 .example("marionette inv --x 28 --y 92 --z 9 --dim 180")
                 .build(),
-            CommandSpec
-                .of(
-                    "inv-set",
-                    WORLD,
-                    "Put an exact stack, NBT included, in one slot of any tile entity's inventory, or empty it. Resets a machine between test runs without a player.")
+            CommandSpec.of(
+                "inv-set",
+                WORLD,
+                "Put an exact stack, NBT included, in one slot of any tile entity's inventory, or empty it. Resets a machine between test runs without a player.")
                 .arg(integer("x", "Block x.").required())
                 .arg(integer("y", "Block y.").required())
                 .arg(integer("z", "Block z.").required())
                 .arg(integer("slot", "Slot number, as inv lists them.").required())
                 .arg(string("item", "Item as modid:name or modid:name@meta."))
-                .arg(integer("count", "Stack size. The inventory's own limit is not applied.").def(1L).range(1, 1000000))
+                .arg(
+                    integer("count", "Stack size. The inventory's own limit is not applied.").def(1L)
+                        .range(1, 1000000))
                 .arg(string("nbt", "Tag as /give writes it, such as {heat:0}."))
                 .arg(bool("clear", "Empty the slot."))
                 .arg(integer("dim", "Dimension. Default is the overworld."))
                 .exactlyOneOf("item", "clear")
                 .returns("slot, before and after.")
                 .onDedicated()
-                .example("marionette inv-set --x 28 --y 92 --z 9 --dim 180 --slot 0 --item gregtech:gt.540k_Space_Coolantcell --nbt {heat:0}")
+                .example(
+                    "marionette inv-set --x 28 --y 92 --z 9 --dim 180 --slot 0 --item gregtech:gt.540k_Space_Coolantcell --nbt {heat:0}")
                 .build(),
-            CommandSpec
-                .of(
-                    "watch",
-                    WORLD,
-                    "Record a value every server tick and write a line only when it changes, to read a race between machines tick by tick afterwards. Lines are: server tick, watch name, value. Keeps going through tick-warp's extra ticks.")
-                .arg(string("path", "What to record, a peek path from the root, such as heat or getStackInSlot(4). Empty records the root itself."))
+            CommandSpec.of(
+                "watch",
+                WORLD,
+                "Record a value every server tick and write a line only when it changes, to read a race between machines tick by tick afterwards. Lines are: server tick, watch name, value. Keeps going through tick-warp's extra ticks.")
+                .arg(
+                    string(
+                        "path",
+                        "What to record, a peek path from the root, such as heat or getStackInSlot(4). Empty records the root itself."))
                 .arg(bool("power", "Record the redstone power at x y z instead of a path.").def(Boolean.FALSE))
-                .arg(choice("root", "Where the path starts, as in peek.", "tile", "world", "server", "player", "class").def("tile"))
+                .arg(
+                    choice("root", "Where the path starts, as in peek.", "tile", "world", "server", "player", "class")
+                        .def("tile"))
                 .arg(string("class", "For root class, the class whose static members to read."))
                 .arg(integer("x", "Block x for root tile or power."))
                 .arg(integer("y", "Block y."))
                 .arg(integer("z", "Block z."))
                 .arg(integer("dim", "Dimension. Default is the overworld."))
-                .arg(string("name", "Name in the log and for --stop. Default w1, w2 and so on. Reusing a name replaces that watch."))
-                .arg(integer("depth", "How deep to expand an object value, as in peek.").def(0L).range(0, 4))
-                .arg(integer("every", "Only look every this many ticks.").def(1L).range(1, 72000))
+                .arg(
+                    string(
+                        "name",
+                        "Name in the log and for --stop. Default w1, w2 and so on. Reusing a name replaces that watch."))
+                .arg(
+                    integer("depth", "How deep to expand an object value, as in peek.").def(0L)
+                        .range(0, 4))
+                .arg(
+                    integer("every", "Only look every this many ticks.").def(1L)
+                        .range(1, 72000))
                 .arg(string("file", "Log file, relative to the game folder.").def("marionette/watch.log"))
-                .arg(integer("max-lines", "Stop writing after this many lines.").def(200000L).range(1, 100000000))
+                .arg(
+                    integer("max-lines", "Stop writing after this many lines.").def(200000L)
+                        .range(1, 100000000))
                 .arg(bool("stop", "Stop the watch called --name, or every watch.").def(Boolean.FALSE))
                 .returns(
                     "Adding: name, file and the first value. --stop: what stopped with its line counts. Neither path nor power: every running watch.")
                 .onDedicated()
                 .example("marionette watch --name heat --dim 180 --x 28 --y 92 --z 9 --path heat")
                 .build(),
-            CommandSpec
-                .of(
-                    "snapshot",
-                    WORLD,
-                    "Save a box of blocks and tile entities to a file, to put back with restore. Without a name, lists the saved ones.")
+            CommandSpec.of(
+                "snapshot",
+                WORLD,
+                "Save a box of blocks and tile entities to a file, to put back with restore. Without a name, lists the saved ones.")
                 .arg(string("name", "Snapshot name, letters, digits, dot, dash and underscore."))
                 .arg(integer("x", "One corner's x."))
                 .arg(integer("y", "One corner's y."))
@@ -751,21 +974,22 @@ public final class CommandTable {
                 .arg(integer("y2", "The opposite corner's y."))
                 .arg(integer("z2", "The opposite corner's z."))
                 .arg(integer("dim", "Dimension. Default is the overworld."))
-                .returns("name, file, dim, from, to, volume, blocks (not air), tiles and bytes. Without a name: dir and snapshots.")
+                .returns(
+                    "name, file, dim, from, to, volume, blocks (not air), tiles and bytes. Without a name: dir and snapshots.")
                 .onDedicated()
                 .example("marionette snapshot --name gates --dim 180 --x 26 --y 90 --z 3 --x2 48 --y2 101 --z2 20")
                 .build(),
-            CommandSpec
-                .of(
-                    "restore",
-                    WORLD,
-                    "Put a snapshot back: every block, its meta and its tile entity, multipart tiles included. Blocks that hang off a neighbour are placed again until they stay, without dropping items. Neighbours are updated at the end and again two ticks later, once tile entities have set themselves up, and the reply waits for that. Entities are not touched.")
+            CommandSpec.of(
+                "restore",
+                WORLD,
+                "Put a snapshot back: every block, its meta and its tile entity, multipart tiles included. Blocks that hang off a neighbour are placed again until they stay, without dropping items. Neighbours are updated at the end and again two ticks later, once tile entities have set themselves up, and the reply waits for that. Entities are not touched.")
                 .arg(string("name", "Snapshot name.").required())
                 .arg(integer("x", "Put it here instead, lowest corner x."))
                 .arg(integer("y", "Lowest corner y."))
                 .arg(integer("z", "Lowest corner z."))
                 .arg(integer("dim", "Dimension. Default is the one it was saved in."))
-                .returns("name, dim, from, to, blocksChanged, tilesRestored, and tilesFailed, missingBlocks or blocksThatWouldNotStay when something couldn't go back.")
+                .returns(
+                    "name, dim, from, to, blocksChanged, tilesRestored, and tilesFailed, missingBlocks or blocksThatWouldNotStay when something couldn't go back.")
                 .onDedicated()
                 .example("marionette restore --name gates")
                 .build(),
@@ -774,9 +998,14 @@ public final class CommandTable {
                 .arg(string("id", "Regex on the registry name."))
                 .arg(
                     integer("limit", "Most items to return.").def(30L)
-                        .range(1, 2000))
+                        .range(1, 100000))
+                .arg(
+                    integer("offset", "Skip this many matches first, for paging through a long list.").def(0L)
+                        .range(0, Integer.MAX_VALUE))
                 .atMostOneOf("search", "id")
-                .returns("key (id@meta, which is what recipes matches on), id, meta and name.")
+                .returns(
+                    "matched (every match, before offset and limit) and items with key (id@meta, which is what recipes"
+                        + " matches on), id, meta and name.")
                 .example("marionette items --search \"Electric Piston\"")
                 .build(),
             CommandSpec.of("recipes", WORLD, "Look recipes up in the live game and return them directly.")
@@ -863,12 +1092,209 @@ public final class CommandTable {
                     integer("amount", "Millibuckets of the fluid.").def(1000L)
                         .range(1, Integer.MAX_VALUE))
                 .arg(bool("fix", "Clear every maintenance problem on a multiblock.").def(Boolean.FALSE))
-                .arg(bool("run", "Keep it powered and wait for one recipe to start and finish.").def(Boolean.FALSE))
+                .arg(
+                    bool(
+                        "enable",
+                        "Switch it on, as a soft mallet would. A machine that shut down on power loss stays off until"
+                            + " then. run does this too.").def(Boolean.FALSE))
+                .arg(
+                    bool("run", "Switch it on, keep it powered and wait for one recipe to start and finish.")
+                        .def(Boolean.FALSE))
                 .arg(TIMEOUT_30)
                 .returns(
                     "What went in (item inserted, fluid filled, power), inventory, the same machine view as gt-machine, and with run: started, finished, recipeTicks and ticksWaited.")
                 .onDedicated()
                 .example("marionette gt-feed --x 10 --y 4 --z 10 --item minecraft:cobblestone --run")
+                .build(),
+            CommandSpec.of(
+                "quests",
+                QUESTS,
+                "List the BetterQuesting quest lines, or find quests by name, text or quest line in the live quest database.")
+                .arg(string("search", "Regex on the quest name, formatting codes stripped, case insensitive."))
+                .arg(string("text", "Regex on the name or the description, case insensitive."))
+                .arg(string("line", "Only quests in this quest line, by id or a regex on its name."))
+                .arg(
+                    integer("limit", "Most quests to return.").def(100L)
+                        .range(1, 100000))
+                .arg(
+                    integer("offset", "Skip this many matches first, for paging.").def(0L)
+                        .range(0, Integer.MAX_VALUE))
+                .returns(
+                    "Without search, text or line: lines (id, name, quests) and the quest total. Otherwise matched and"
+                        + " quests with id, name, lines, main and how many tasks, rewards and prerequisites it has, plus x,"
+                        + " y and size when line is given.")
+                .onDedicated()
+                .example("marionette quests --search \"Baked Potatoes\"")
+                .build(),
+            CommandSpec.of(
+                "quest",
+                QUESTS,
+                "Show one quest the way the quest book holds it: name, description, icon, properties, prerequisites,"
+                    + " tasks, rewards and where it sits in each quest line.")
+                .arg(QUEST_ARG)
+                .arg(
+                    bool("json", "Also return the quest as its DefaultQuests file has it, typed keys and all.")
+                        .def(Boolean.FALSE))
+                .arg(
+                    string(
+                        "out",
+                        "Write the quest in its DefaultQuests file form to this path, to edit and give back with quest-edit --from.")
+                            .localPath())
+                .returns(
+                    "id, name, desc, icon, props, prerequisites (id, name, type), tasks and rewards (index, type, items and"
+                        + " their other settings), lines (id, name, x, y, size) and file, where quest-save writes it.")
+                .onDedicated()
+                .example("marionette quest --quest AAAAAAAAAAAAAAAAAAABug==")
+                .build(),
+            questEdit(
+                CommandSpec.of(
+                    "quest-edit",
+                    QUESTS,
+                    "Change a quest through the same server path the in-game editor uses, so quest-save writes it exactly"
+                        + " as /bq_admin default save would after an edit in the GUI.")
+                    .arg(QUEST_ARG)
+                    .arg(string("name", "New name, with section sign formatting codes if it has colours.")))
+                        .arg(
+                            string(
+                                "from",
+                                "Replace the whole quest with this file, in the DefaultQuests form quest --out writes.")
+                                    .localPath())
+                        .arg(bool("dry-run", "Say what would change and change nothing.").def(Boolean.FALSE))
+                        .arg(QUEST_SAVE)
+                        .arg(QUEST_TIMEOUT)
+                        .returns(
+                            "id, name, changes (path, before, after, in the file form) and file. With save, the quest-save reply as saved.")
+                        .onDedicated()
+                        .example("marionette quest-edit --quest \"Baked Potatoes\" --props {\"isMain\":true} --save")
+                        .build(),
+            questEdit(
+                CommandSpec.of(
+                    "quest-create",
+                    QUESTS,
+                    "Make a new quest like the designer's New Quest tool: a blank quest (or a copy of one) placed in a"
+                        + " quest line, then any of quest-edit's changes on top.")
+                    .arg(string("name", "Name of the new quest.").required()))
+                        .arg(string("line", "Quest line to place it in, by id or a regex on its name."))
+                        .arg(integer("x", "Its x in the line.").def(0L))
+                        .arg(integer("y", "Its y in the line.").def(0L))
+                        .arg(
+                            integer("size", "Its icon size in the line.").def(24L)
+                                .range(1, 1024))
+                        .arg(string("copy-of", "Start from a copy of this quest instead of a blank one."))
+                        .arg(QUEST_SAVE)
+                        .arg(QUEST_TIMEOUT)
+                        .returns(
+                            "id, name, line, changes on top of the blank quest and file. With save, the quest-save reply.")
+                        .onDedicated()
+                        .example(
+                            "marionette quest-create --name \"New Quest\" --line \"So, It Begins\" --x 48 --y 96 --task-add bq_standard:retrieval --task-items minecraft:potato")
+                        .build(),
+            CommandSpec.of(
+                "quest-delete",
+                QUESTS,
+                "Delete a quest the way the editor does, which also takes it out of every quest line and every other"
+                    + " quest's prerequisites.")
+                .arg(QUEST_ARG)
+                .arg(QUEST_SAVE)
+                .arg(QUEST_TIMEOUT)
+                .returns("id, name and the lines it was in. With save, the quest-save reply.")
+                .onDedicated()
+                .example("marionette quest-delete --quest AAAAAAAAAAAAAAAAAAABug==")
+                .build(),
+            CommandSpec.of(
+                "quest-line",
+                QUESTS,
+                "Show a quest line or change it like the designer and line editor do: place, move or take out a quest,"
+                    + " rename the line, move it in the list, or make a new one.")
+                .arg(string("line", "Quest line id, or a regex on its name."))
+                .arg(bool("create", "Make a new quest line called --name at the end of the list.").def(Boolean.FALSE))
+                .arg(string("quest", "Quest to place, move or take out of the line."))
+                .arg(integer("x", "Where to put the quest."))
+                .arg(integer("y", "Where to put the quest."))
+                .arg(
+                    integer("size", "The quest's icon size. Default 24 for a quest new to the line, else what it has.")
+                        .range(1, 1024))
+                .arg(bool("remove", "Take --quest out of this line. The quest itself stays.").def(Boolean.FALSE))
+                .arg(string("name", "New name for the line."))
+                .arg(string("desc", "New description for the line. \\n becomes a new line."))
+                .arg(string("icon", "New icon item for the line, modid:name@meta."))
+                .arg(integer("order", "Move the line to this place in the list, 0 is the top.").range(0, 100000))
+                .arg(QUEST_SAVE)
+                .arg(QUEST_TIMEOUT)
+                .returns(
+                    "id, name, desc, icon, order and quests (id, name, x, y, size), plus changes when something changed. With save, the quest-save reply.")
+                .onDedicated()
+                .example("marionette quest-line --line \"So, It Begins\" --quest \"Baked Potatoes\" --x 120 --y 48")
+                .build(),
+            CommandSpec
+                .of(
+                    "quest-save",
+                    QUESTS,
+                    "Write the quest database out with BetterQuesting's own /bq_admin default save and wait until every"
+                        + " file is on disk. Optionally mirror the result into a modpack checkout.")
+                .arg(
+                    string(
+                        "to",
+                        "Then replace this DefaultQuests folder with the result, such as a modpack checkout's"
+                            + " config/betterquesting/DefaultQuests. It has to hold a quest database already, or be empty.")
+                                .localPath())
+                .arg(
+                    bool(
+                        "lang",
+                        "Also export template.lang like /bq_admin default exportlang. It stays in the game folder, to"
+                            + " never copies it.").def(Boolean.FALSE))
+                .arg(QUEST_TIMEOUT)
+                .returns(
+                    "dir, quests, lines, files and seconds, langFile with lang, and with to: target, added, removed,"
+                        + " changed and the first changed files.")
+                .onDedicated()
+                .example(
+                    "marionette quest-save --to C:/code/GT-New-Horizons-Modpack/config/betterquesting/DefaultQuests")
+                .build(),
+            CommandSpec
+                .of(
+                    "quest-load",
+                    QUESTS,
+                    "Load the quest database from DefaultQuests like /bq_admin default load, after copying another"
+                        + " DefaultQuests folder over it when from is given. Player progress stays.")
+                .arg(string("from", "DefaultQuests folder to copy in first, such as a modpack checkout's.").localPath())
+                .arg(bool("edit-mode", "Also switch the quest book's edit mode on or off, like /bq_admin edit."))
+                .arg(QUEST_TIMEOUT)
+                .returns("dir, quests, lines and editMode.")
+                .onDedicated()
+                .example(
+                    "marionette quest-load --from C:/code/GT-New-Horizons-Modpack/config/betterquesting/DefaultQuests --edit-mode true")
+                .build(),
+            CommandSpec
+                .of(
+                    "gt-ores",
+                    GREGTECH,
+                    "Place GregTech ores the way world gen does, so they count as natural and an ore drilling plant or"
+                        + " miner takes them. One block, or a box with x2, y2 and z2.")
+                .arg(
+                    string(
+                        "material",
+                        "Ore material by internal name, such as Copper or BandedIron. GT's own come first, bw: or gtpp:"
+                            + " in front picks a bartworks or GT++ one.").required())
+                .arg(bool("small", "Small ores instead.").def(Boolean.FALSE))
+                .arg(
+                    string(
+                        "stone",
+                        "Stone type for blocks that aren't a stone already, air included, such as Stone, Netherrack or"
+                            + " Endstone. Where there is stone, the ore takes on that stone like world gen does.")
+                                .def("Stone"))
+                .arg(integer("x", "Block x. Default is what the crosshair is on."))
+                .arg(integer("y", "Block y."))
+                .arg(integer("z", "Block z."))
+                .arg(integer("x2", "Opposite corner x, for a box."))
+                .arg(integer("y2", "Opposite corner y."))
+                .arg(integer("z2", "Opposite corner z."))
+                .arg(integer("dim", "Dimension. Default is the player's."))
+                .returns(
+                    "material, small, placed, skipped, the block and meta at x, y, z, and natural, isSmall and stone as"
+                        + " GT reads that ore back.")
+                .onDedicated()
+                .example("marionette gt-ores --material Copper --x 0 --y 10 --z 0 --x2 15 --y2 20 --z2 15")
                 .build(),
             CommandSpec.of("mods", CODE, "List the loaded mods with versions and jars.")
                 .arg(string("filter", "Only mods whose id or name matches this regex."))
@@ -939,12 +1365,23 @@ public final class CommandTable {
                             + " covers a dev run after gradlew classes."))
                 .arg(string("class", "Only classes whose name matches this regex."))
                 .arg(bool("dry-run", "Say what would be swapped and change nothing.").def(Boolean.FALSE))
+                .arg(
+                    bool(
+                        "build",
+                        "Build first, with the task that fits the game it talks to: gradlew classes for a dev run, gradlew"
+                            + " reobfJar and its build/libs for a pack. Fails with the compiler's errors when the build"
+                            + " breaks.").def(Boolean.FALSE))
+                .arg(
+                    string("project", "With build, the folder with gradlew in it. Default is the current folder.")
+                        .localPath())
                 .returns(
                     "sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet),"
                         + " added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with"
-                        + " the JVM's reason for each class it refused.")
+                        + " the JVM's reason for each class it refused. staticInitChanged lists swapped classes whose"
+                        + " static initialiser or constants changed, which need a relaunch to take effect. With build,"
+                        + " build (task and seconds).")
                 .onDedicated()
-                .example("marionette hotswap --from build/libs")
+                .example("marionette hotswap --build")
                 .build(),
             CommandSpec.of(
                 "sqlite",
@@ -1080,12 +1517,11 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette dump-ores --filter ^ingot")
                 .build(),
-            CommandSpec
-                .of(
-                    "dump-blocks",
-                    DUMP,
-                    "Write every registered block to a file with its class chain, material, render type, light and plant"
-                        + " interfaces. On a client it adds the icon name per meta.")
+            CommandSpec.of(
+                "dump-blocks",
+                DUMP,
+                "Write every registered block to a file with its class chain, material, render type, light and plant"
+                    + " interfaces. On a client it adds the icon name per meta.")
                 .arg(string("filter", "Only block names matching this regex."))
                 .arg(string("out", "Output file name, inside marionette/dumps."))
                 .arg(number("timeout", "Give up after this many seconds.").def(120L))

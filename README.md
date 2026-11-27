@@ -116,6 +116,20 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | reflection to see what power a block gets | `redstone`, per side, or `--x2 ..` for a whole box |
 | a hopper or a GUI to reset a machine's contents | `inv`, then `inv-set --slot n --item ... --nbt ...` |
 | relaunching or rebuilding a test area after each run | `snapshot` once, `restore` before every run |
+| editing a quest in the GUI, `/bq_admin default save`, then copying DefaultQuests by hand | `quest-edit ... --save`, or `quest-save --to <modpack>/config/betterquesting/DefaultQuests` |
+| hand editing a quest's JSON file, and its formatting drifting from BetterQuesting's | `quest --out q.json`, edit it, `quest-edit --from q.json` |
+| a loop of `peek` calls waiting for a value | `wait-for --peek path --equals value`, or `--changes` |
+| Python around a session to check its replies | `expect --path player.gameMode --equals creative` lines in the session file |
+| guessing what crosses the wire | `packets --seconds 5`, `--class` to dump fields |
+| a fresh world and a rebuilt test setup every run | `world --leave`, `world --snapshot base` once, `world --restore base` |
+| a second machine or account for a two player test | `world --lan`, then `launch --username Other --server localhost:25565` and `@client:Other` |
+| copying the Marionette jar into another repo's `mods/` | `launch --install` |
+| `gradlew reobfJar` then `hotswap --from build/libs` | `hotswap --build` |
+| `-XX` flags by hand so hotswap takes more than method bodies | `launch --structural`, and `--java jbr` for any change |
+| going through Gradle to relaunch a game that hasn't been rebuilt | `launch --replay` |
+| reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
+| `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |
+| ores placed with `use-item`, which miners ignore | `gt-ores --material Copper`, natural like world gen's |
 
 ## How it works
 
@@ -159,6 +173,30 @@ as in the pack, the text comes from its `TooltipContext` (`source: chromatictool
 end of NEI's handler chain (`source: nei`), which includes NEI's "Unnamed" fallback when `getTooltip` throws. The reply's
 `landed` field says whether the mouse really reached the slot, so an empty tooltip means something.
 
+### Quests
+
+GTNH edits its quest book in game and saves it with `/bq_admin default save`, so the files always come out in
+BetterQuesting's own format. The quest commands keep that: a change is made on a copy of the quest or line, the way the
+editor makes it, and handed to the same server code the editor's packets reach (`NetQuestEdit` and the chapter
+equivalent). `quest-save` is BetterQuesting's own save and waits for its IO threads to finish every file. Run them in a
+singleplayer world, or against a server with `@server`.
+
+```bash
+bin/marionette quest-load --from ../GT-New-Horizons-Modpack/config/betterquesting/DefaultQuests --edit-mode true
+bin/marionette quest --quest "Baked Potatoes"
+bin/marionette quest-edit --quest "Baked Potatoes" --desc "First line.\n\nSecond paragraph." --dry-run
+bin/marionette quest-edit --quest "Baked Potatoes" --task-add bq_standard:retrieval --task-items minecraft:carrot*3
+bin/marionette quest-save --to ../GT-New-Horizons-Modpack/config/betterquesting/DefaultQuests
+```
+
+`quest-save --to` makes the checkout's folder exactly what the save wrote, writing only files that changed, and says
+which. On Windows a quest whose name only changed case keeps its old file name, the same as git there would, and
+line endings don't count as a change. Bigger edits are easiest as a file: `quest --out q.json`, edit it, then
+`quest-edit --from q.json`, which reads it back the way loading DefaultQuests does.
+
+BetterQuesting is a compile time dependency only (3.9.4-GTNH). Without it the quest commands answer
+`no_betterquesting`.
+
 ### Hot swap
 
 `hotswap` puts rebuilt classes into the running game through the JVM's class redefinition, so trying a changed method
@@ -186,6 +224,11 @@ a table built in a static block, a recipe or block registered at load. That need
 Checked in the Java 8 full pack on 2026-11-16: a changed handler, a changed mixin body (its vanilla target rebuilt and
 swapped) and a new private static method all went live in about six seconds of `reobfJar` plus the swap, against two
 and a half minutes for a relaunch. A new field came back in `failed` with the JVM's reason.
+
+`hotswap --build` runs the right Gradle task for the game first. `staticInitChanged` in the reply lists swapped classes
+whose static initialiser or constants changed, which keep their old values until a relaunch. `launch --structural`
+starts a Java 9+ JVM with the flags above, and `launch --java jbr` replays the game on a JetBrains Runtime from
+`~/.gradle/jdks`, where a new field or method goes in too (checked 2026-11-27 with `runClient21`).
 
 ### Tick freeze
 
