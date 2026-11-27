@@ -244,6 +244,15 @@ public final class CommonCommands {
         String thread = (String) args.get("thread");
         if (thread == null) thread = client ? "Client thread" : "Server thread";
         if ("all".equals(thread)) thread = null;
+        if (!"cpu".equals(args.get("mode"))) {
+            return new WallProfile(
+                gameDir.get(),
+                ((Number) args.get("seconds")).doubleValue(),
+                thread,
+                ((Long) args.get("top")).intValue(),
+                ((Number) args.get("interval")).doubleValue(),
+                ((Number) args.get("timeout")).doubleValue());
+        }
         return new JfrProfile(
             gameDir.get(),
             ((Number) args.get("seconds")).doubleValue(),

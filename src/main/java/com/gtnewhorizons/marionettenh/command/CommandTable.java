@@ -1908,22 +1908,32 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette perf --seconds 10")
                 .build(),
-            CommandSpec
-                .of(
-                    "profile",
-                    PROFILE,
-                    "Run a JFR recording and return the hottest methods. The file is kept for anything deeper.")
+            CommandSpec.of(
+                "profile",
+                PROFILE,
+                "Sample where a thread spends its time and return the hottest methods. Wall clock by default, so time in file IO, sleeping, parked or blocked counts too. The file is kept for anything deeper.")
                 .arg(number("seconds", "How long to record.").def(15L))
                 .arg(
                     string(
                         "thread",
                         "Only samples from this thread. Default is the main game thread, use all for every thread."))
                 .arg(
+                    choice(
+                        "mode",
+                        "wall samples the thread every interval whatever it is doing, labelled running, native, blocked, waiting, sleeping or parked. cpu is a JFR recording, which only sees Java and native code: better for pure CPU hot spots, blind to waiting.",
+                        "wall",
+                        "cpu").def("wall"))
+                .arg(
+                    number(
+                        "interval",
+                        "With mode wall, milliseconds between samples. Each sample stops the thread briefly, so use 10 or more with thread all.")
+                            .def(2L))
+                .arg(
                     integer("top", "How many methods to list.").def(25L)
                         .range(1, 500))
                 .arg(number("timeout", "Give up after this many seconds, counting parsing the file.").def(180L))
                 .returns(
-                    "path to the .jfr, samples, self (hottest top frames) and inclusive (methods anywhere on the stack).")
+                    "mode, path to the file (folded stacks for wall, .jfr for cpu), samples, self (hottest top frames) and inclusive (methods anywhere on the stack). wall adds states (share of samples running, native, blocked, waiting, sleeping, parked), seconds and sweeps. cpu adds javaSamples and nativeSamples.")
                 .onDedicated()
                 .example("marionette profile --seconds 20")
                 .build(),

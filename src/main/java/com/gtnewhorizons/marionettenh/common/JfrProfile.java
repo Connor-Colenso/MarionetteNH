@@ -20,6 +20,10 @@ import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
 /**
  * A JFR recording driven through reflection, since the mod compiles against Java 8 API and JFR isn't on every JVM.
  * Parsing the file happens off the game thread so it doesn't show up as a stall in what was just measured.
+ * <p>
+ * JFR samples a thread only while it runs Java code (execution samples) or sits in a native method (native samples).
+ * Both are counted. Time sleeping, parked or blocked on a lock is never sampled, so for where a thread's time goes use
+ * {@link WallProfile} (mode wall) instead.
  */
 final class JfrProfile implements Deferred {
 
@@ -56,11 +60,13 @@ final class JfrProfile implements Deferred {
             .newInstance(profile);
         // JFR's sampler only visits a few threads each period, and a pack has around a hundred of them, so the default
         // 10 ms leaves the one thread anyone cares about with a handful of samples.
-        Object setting = recordingClass.getMethod("enable", String.class)
-            .invoke(recording, "jdk.ExecutionSample");
-        Class.forName("jdk.jfr.EventSettings")
-            .getMethod("withPeriod", Duration.class)
-            .invoke(setting, Duration.ofMillis(1));
+        Method enable = recordingClass.getMethod("enable", String.class);
+        Method withPeriod = Class.forName("jdk.jfr.EventSettings")
+            .getMethod("withPeriod", Duration.class);
+        withPeriod.invoke(enable.invoke(recording, "jdk.ExecutionSample"), Duration.ofMillis(1));
+        // Without these, a thread in a native call (file opens and writes, path checks, sockets) is invisible and the
+        // Java code around it looks like all of the time.
+        withPeriod.invoke(enable.invoke(recording, "jdk.NativeMethodSample"), Duration.ofMillis(1));
         recordingClass.getMethod("start")
             .invoke(recording);
     }
@@ -137,9 +143,11 @@ final class JfrProfile implements Deferred {
 
         Map<String, Long> self = new HashMap<>();
         Map<String, Long> inclusive = new HashMap<>();
-        long samples = 0;
+        long samples = 0, javaSamples = 0, nativeSamples = 0;
         for (Object record : (List<?>) readAll.invoke(null, file.toPath())) {
-            if (!"jdk.ExecutionSample".equals(typeName.invoke(getEventType.invoke(record)))) continue;
+            Object type = typeName.invoke(getEventType.invoke(record));
+            boolean isNative = "jdk.NativeMethodSample".equals(type);
+            if (!isNative && !"jdk.ExecutionSample".equals(type)) continue;
             if (thread != null) {
                 Object sampled = getThread.invoke(record, "sampledThread");
                 if (sampled == null || !thread.equals(javaName.invoke(sampled))) continue;
@@ -147,6 +155,8 @@ final class JfrProfile implements Deferred {
             Object stack = stackTrace.invoke(record);
             if (stack == null) continue;
             samples++;
+            if (isNative) nativeSamples++;
+            else javaSamples++;
             Set<String> onThisStack = new HashSet<>();
             boolean first = true;
             for (Object f : (List<?>) frames.invoke(stack)) {
@@ -158,15 +168,21 @@ final class JfrProfile implements Deferred {
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
+        out.put("mode", "cpu");
         out.put("path", file.getAbsolutePath());
         out.put("thread", thread == null ? "all" : thread);
         out.put("samples", samples);
-        out.put("self", ranked(self, samples));
-        out.put("inclusive", ranked(inclusive, samples));
+        out.put("javaSamples", javaSamples);
+        out.put("nativeSamples", nativeSamples);
+        out.put(
+            "note",
+            "JFR only samples threads running Java or native code. Time sleeping, parked or blocked isn't counted, use mode wall for where the time goes.");
+        out.put("self", ranked(self, samples, top));
+        out.put("inclusive", ranked(inclusive, samples, top));
         return out;
     }
 
-    private List<Object> ranked(Map<String, Long> counts, long samples) {
+    static List<Object> ranked(Map<String, Long> counts, long samples, int top) {
         List<Map.Entry<String, Long>> sorted = new ArrayList<>(counts.entrySet());
         sorted.sort(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder()));
         List<Object> out = new ArrayList<>();

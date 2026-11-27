@@ -221,7 +221,9 @@ def main():
     perf = must("perf", "--seconds", 2)
     check(perf.get("ticks", {}).get("count", 0) > 0 and "server" in perf, "perf measures ticks")
     profile = must("profile", "--seconds", 3, "--top", 5, "--timeout", 60)
-    check(profile.get("thread") == "Server thread" and os.path.isfile(profile.get("path", "")), f"profile records the server thread ({profile.get('samples')} samples)")
+    check(profile.get("thread") == "Server thread" and profile.get("mode") == "wall" and profile.get("states") and os.path.isfile(profile.get("path", "")), f"profile samples the server thread's wall clock ({profile.get('samples')} samples)")
+    cpu = must("profile", "--mode", "cpu", "--seconds", 3, "--top", 5, "--timeout", 60)
+    check(cpu.get("thread") == "Server thread" and os.path.isfile(cpu.get("path", "")), f"profile records the server thread with JFR ({cpu.get('samples')} samples, {cpu.get('nativeSamples')} native)")
 
     test_tools(sx, sz)
 
