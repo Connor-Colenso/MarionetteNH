@@ -547,7 +547,7 @@ public final class CommandTable {
                 .arg(
                     string(
                         "value",
-                        "New value as text: a number, true or false, a string, an enum constant's name, or null.")
+                        "New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), or null.")
                             .required())
                 .arg(
                     choice(

@@ -732,7 +732,7 @@ Also works on a dedicated server.
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--path` | string | yes |  | Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2]. |
-| `--value` | string | yes |  | New value as text: a number, true or false, a string, an enum constant's name, or null. |
+| `--value` | string | yes |  | New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), or null. |
 | `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
 | `--class` | string | no |  | For root class, the class whose static members to set. |
 | `--side` | server \| client | no | `server` | Which thread and world to write on. |

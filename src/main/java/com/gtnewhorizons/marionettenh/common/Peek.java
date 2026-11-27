@@ -13,6 +13,7 @@ import java.util.TreeSet;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTBase;
+import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.gtnewhorizons.marionettenh.client.Reflect;
@@ -246,6 +247,7 @@ public final class Peek {
                 else if (types[i] == String.class && text.startsWith("\"")) out[i] = unquote(text);
                 else if (types[i].isEnum() && enumConstant(types[i], text) != null)
                     out[i] = enumConstant(types[i], text);
+                else if (types[i] == FluidStack.class && fluidStack(text) != null) out[i] = fluidStack(text);
                 else if (!types[i].isPrimitive() && text.equals("null")) out[i] = null;
                 else return null;
             } catch (NumberFormatException e) {
@@ -381,9 +383,26 @@ public final class Peek {
                 "bad_args",
                 text + " is not one of " + java.util.Arrays.toString(type.getEnumConstants()));
         }
+        if (type == FluidStack.class) {
+            FluidStack fluid = fluidStack(text);
+            if (fluid != null) return fluid;
+            throw new CommandException("bad_args", "a fluid is name:amount with a registered name, got " + text);
+        }
         throw new CommandException(
             "bad_args",
             "can't make a " + type.getName() + " from text. Set a field inside it, or call a setter with peek");
+    }
+
+    /** A fluid written as name:amount, such as water:1000, or null when it isn't one. */
+    private static FluidStack fluidStack(String text) {
+        String plain = unquote(text);
+        int colon = plain.lastIndexOf(':');
+        if (colon <= 0) return null;
+        try {
+            return FluidRegistry.getFluidStack(plain.substring(0, colon), Integer.parseInt(plain.substring(colon + 1)));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** Names close to what was asked for, since a wrong guess is the usual reason for getting here. */
