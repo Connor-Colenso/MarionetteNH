@@ -1275,7 +1275,8 @@ public final class GameCommands {
             mouseButton((String) args.get("button")),
             (Boolean) args.get("shift"),
             intArg(args, "settle-ticks"),
-            Boolean.TRUE.equals(args.get("double")) ? 2 : 1);
+            Boolean.TRUE.equals(args.get("double")) ? 2 : 1,
+            Boolean.TRUE.equals(args.get("quick")));
     }
 
     private Object clickList(Map<String, Object> args) throws IllegalAccessException {
@@ -1649,6 +1650,8 @@ public final class GameCommands {
         private final boolean shift;
         private final int settleTicks;
         private final int clicks;
+        /** Down and up in the same frame, so one tick reads both. */
+        private final boolean quick;
         private int clicksDone;
         private int stage;
         private long waitUntilTick;
@@ -1664,6 +1667,11 @@ public final class GameCommands {
 
         ClickTask(GuiScreen screen, Slot target, int guiX, int guiY, int button, boolean shift, int settleTicks,
             int clicks) {
+            this(screen, target, guiX, guiY, button, shift, settleTicks, clicks, false);
+        }
+
+        ClickTask(GuiScreen screen, Slot target, int guiX, int guiY, int button, boolean shift, int settleTicks,
+            int clicks, boolean quick) {
             this.screen = screen;
             this.target = target;
             this.guiX = guiX;
@@ -1672,6 +1680,7 @@ public final class GameCommands {
             this.shift = shift;
             this.settleTicks = settleTicks;
             this.clicks = clicks;
+            this.quick = quick;
         }
 
         @Override
@@ -1695,6 +1704,14 @@ public final class GameCommands {
                 case 1:
                     // Let a frame draw with the mouse there first, things like NEI update their hover state in draw.
                     if (++frames < 2) return null;
+                    if (quick) {
+                        // Both go in before the next tick reads the queue, and the button never shows as held
+                        runtime.input.button(button, true);
+                        runtime.input.button(button, false);
+                        waitUntilTick = tick + 1;
+                        stage = 3;
+                        return null;
+                    }
                     // Held as well as sent, GuiSlot lists poll Mouse.isButtonDown in drawScreen and ignore the event
                     runtime.input.button(button, true);
                     runtime.input.holdButton(button);

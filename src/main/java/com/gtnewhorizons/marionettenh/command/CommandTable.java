@@ -416,6 +416,11 @@ public final class CommandTable {
                 .arg(
                     bool("double", "Double click, which joins a server or opens a world in a list.").def(Boolean.FALSE))
                 .arg(
+                    bool(
+                        "quick",
+                        "Press and let go in the same frame, so the game reads both in one tick, the way a fast real click often lands. Catches screens that open another from a click and break on the events left in that tick.")
+                            .def(Boolean.FALSE))
+                .arg(
                     integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
                         .range(0, 400))
                 .returns("The screen before and after.")

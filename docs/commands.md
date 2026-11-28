@@ -366,6 +366,7 @@ MCP tool: `click_at`
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
 | `--double` | boolean | no | `false` | Double click, which joins a server or opens a world in a list. |
+| `--quick` | boolean | no | `false` | Press and let go in the same frame, so the game reads both in one tick, the way a fast real click often lands. Catches screens that open another from a click and break on the events left in that tick. |
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
 
 Returns: The screen before and after.
