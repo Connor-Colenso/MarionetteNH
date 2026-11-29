@@ -27,6 +27,19 @@ public class EarlyMixinsLoader implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     static {
         loadRenderDoc();
+        acceptStartupQueries();
+    }
+
+    /**
+     * Says yes to FML's startup questions, like the missing blocks/items screen on a world made with other mods. The
+     * game
+     * sits on that screen until someone clicks, which hangs a launch. FML still backs the world up first. Pass
+     * -Dfml.queryResult=cancel to answer no instead.
+     */
+    private static void acceptStartupQueries() {
+        if (System.getProperty("fml.queryResult") != null) return;
+        System.setProperty("fml.queryResult", "confirm");
+        LOG.info("Set fml.queryResult=confirm, FML startup questions get answered yes");
     }
 
     private static void loadRenderDoc() {

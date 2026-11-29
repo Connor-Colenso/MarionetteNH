@@ -22,7 +22,7 @@ marionette hello
 
 ### `launch`
 
-Start the game from a Gradle task and block until it has loaded. Fails straight away if the launch dies.
+Start the game from a Gradle task and block until it has loaded. Fails straight away if the launch dies. FML's missing blocks/items screen and other startup questions get answered yes (pass --jvm -Dfml.queryResult=cancel for no).
 
 MCP tool: `launch`
 

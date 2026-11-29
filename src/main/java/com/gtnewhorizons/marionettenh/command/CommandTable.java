@@ -82,7 +82,7 @@ public final class CommandTable {
             CommandSpec.of(
                 "launch",
                 SESSION,
-                "Start the game from a Gradle task and block until it has loaded. Fails straight away if the launch dies.")
+                "Start the game from a Gradle task and block until it has loaded. Fails straight away if the launch dies. FML's missing blocks/items screen and other startup questions get answered yes (pass --jvm -Dfml.queryResult=cancel for no).")
                 .arg(string("task", "Gradle task to run.").def("runClient"))
                 .arg(string("command", "Run this shell command instead of Gradle. Needs --dir."))
                 .arg(string("project", "Folder with gradlew in it. Default is the current folder."))
