@@ -85,8 +85,20 @@ public final class Redstone {
                 in.put(SIDES[side], s);
             }
             // Vanilla asks a block for power with the side as seen from the receiver, so the opposite of ours.
-            int emitWeak = block.isProvidingWeakPower(world, x, y, z, d.getOpposite().ordinal());
-            int emitStrong = block.isProvidingStrongPower(world, x, y, z, d.getOpposite().ordinal());
+            int emitWeak = block.isProvidingWeakPower(
+                world,
+                x,
+                y,
+                z,
+                d.getOpposite()
+                    .ordinal());
+            int emitStrong = block.isProvidingStrongPower(
+                world,
+                x,
+                y,
+                z,
+                d.getOpposite()
+                    .ordinal());
             if (emitWeak > 0 || emitStrong > 0) {
                 Map<String, Object> s = new LinkedHashMap<>();
                 s.put("power", (long) emitWeak);

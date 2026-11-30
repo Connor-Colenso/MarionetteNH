@@ -129,7 +129,8 @@ public final class Inventories {
         if (nbt != null) {
             try {
                 NBTBase tag = JsonToNBT.func_150315_a(nbt);
-                if (!(tag instanceof NBTTagCompound)) throw new CommandException("bad_args", "nbt has to be a {compound}");
+                if (!(tag instanceof NBTTagCompound))
+                    throw new CommandException("bad_args", "nbt has to be a {compound}");
                 stack.setTagCompound((NBTTagCompound) tag);
             } catch (NBTException e) {
                 throw new CommandException("bad_args", "bad nbt: " + e.getMessage());

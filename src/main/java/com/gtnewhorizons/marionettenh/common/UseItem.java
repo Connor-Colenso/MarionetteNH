@@ -59,8 +59,7 @@ public final class UseItem {
         int before = stack.stackSize;
         boolean used;
         try {
-            used = player.theItemInWorldManager
-                .activateBlockOrUseItem(player, world, stack, x, y, z, side, hx, hy, hz);
+            used = player.theItemInWorldManager.activateBlockOrUseItem(player, world, stack, x, y, z, side, hx, hy, hz);
         } finally {
             player.setSneaking(false);
         }
@@ -82,8 +81,10 @@ public final class UseItem {
         out.put("y", (long) y);
         out.put("z", (long) z);
         Block block = world.getBlock(x, y, z);
-        out.put("block", GameData.getBlockRegistry()
-            .getNameForObject(block));
+        out.put(
+            "block",
+            GameData.getBlockRegistry()
+                .getNameForObject(block));
         out.put("meta", (long) world.getBlockMetadata(x, y, z));
         TileEntity tile = world.getTileEntity(x, y, z);
         if (tile != null) out.put(

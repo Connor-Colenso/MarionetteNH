@@ -17,7 +17,8 @@ import net.minecraft.tileentity.TileEntity;
 public final class Multiparts {
 
     /** codechicken.lib.vec.Rotation.sideRotMap: the absolute side a face part's rotation r points at. */
-    private static final int[] SIDE_ROT_MAP = { 3, 4, 2, 5, 3, 5, 2, 4, 1, 5, 0, 4, 1, 4, 0, 5, 1, 2, 0, 3, 1, 3, 0, 2 };
+    private static final int[] SIDE_ROT_MAP = { 3, 4, 2, 5, 3, 5, 2, 4, 1, 5, 0, 4, 1, 4, 0, 5, 1, 2, 0, 3, 1, 3, 0,
+        2 };
     static final String[] SIDES = Redstone.SIDES;
     private static final String[] COLOURS = { "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink",
         "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };

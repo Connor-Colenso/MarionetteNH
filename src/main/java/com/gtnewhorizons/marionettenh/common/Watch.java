@@ -185,8 +185,11 @@ public final class Watch {
 
     /** One log line. Newlines in a value would break the one-line-per-change format, so they become spaces. */
     public static String line(long tick, String name, String value) {
-        return tick + " " + name + " " + value.replace('\n', ' ')
-            .replace('\r', ' ');
+        return tick + " "
+            + name
+            + " "
+            + value.replace('\n', ' ')
+                .replace('\r', ' ');
     }
 
     private static String value(Watcher w) {

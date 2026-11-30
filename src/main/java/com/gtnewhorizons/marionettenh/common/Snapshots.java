@@ -303,8 +303,9 @@ public final class Snapshots {
         int y0 = Math.max(0, Math.min(y, y2)), y1 = Math.min(255, Math.max(y, y2));
         int[] box = { Math.min(x, x2), y0, Math.min(z, z2), Math.abs(x - x2) + 1, y1 - y0 + 1, Math.abs(z - z2) + 1 };
         long volume = (long) box[3] * box[4] * box[5];
-        if (volume > MAX_VOLUME)
-            throw new CommandException("too_big", volume + " blocks is more than the " + MAX_VOLUME + " a snapshot holds");
+        if (volume > MAX_VOLUME) throw new CommandException(
+            "too_big",
+            volume + " blocks is more than the " + MAX_VOLUME + " a snapshot holds");
         return box;
     }
 
