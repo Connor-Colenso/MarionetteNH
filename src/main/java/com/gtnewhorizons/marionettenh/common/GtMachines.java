@@ -8,6 +8,7 @@ import java.util.Map;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -135,7 +136,7 @@ final class GtMachines {
         if (hasField(meta, "mMachine")) {
             multiblock(meta, tile, check, out, problems);
         }
-        put(out, problems, "scanner", () -> plainLines(call(tile, "getInfoData")));
+        put(out, problems, "scanner", () -> scannerLines(tile));
         if (!problems.isEmpty()) out.put("problems", problems);
         return out;
     }
@@ -204,6 +205,22 @@ final class GtMachines {
             }
         }
         return String.valueOf(value);
+    }
+
+    /**
+     * Scanner lines as plain text. Newer GT5U fills a list of chat components, older builds return encoded strings.
+     */
+    private static List<Object> scannerLines(Object tile) throws ReflectiveOperationException {
+        if (find(tile, "getInfoData", 1) == null) return plainLines(call(tile, "getInfoData"));
+        List<Object> lines = new ArrayList<>();
+        call(tile, "getInfoData", lines);
+        List<Object> out = new ArrayList<>();
+        for (Object line : lines) {
+            if (!(line instanceof IChatComponent)) continue;
+            String text = ((IChatComponent) line).getUnformattedText();
+            if (text != null && !text.isEmpty()) out.add(ServerCommands.plain(text));
+        }
+        return out;
     }
 
     private static List<Object> plainLines(Object lines) {
