@@ -1301,6 +1301,34 @@ public final class CommandTable {
                 .onDedicated()
                 .example("marionette gt-ores --material Copper --x 0 --y 10 --z 0 --x2 15 --y2 20 --z2 15")
                 .build(),
+            CommandSpec.of(
+                "oc-analyze",
+                WORLD,
+                "What an OpenComputers geolyzer's analyze() reports for a block, without building a computer. Fires the same event the geolyzer does, so every mod's handler adds its fields.")
+                .arg(integer("x", "Block x.").required())
+                .arg(integer("y", "Block y.").required())
+                .arg(integer("z", "Block z.").required())
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .returns("cancelled and data, the table a Lua script would get.")
+                .onDedicated()
+                .example("marionette oc-analyze --x 10 --y 4 --z 10")
+                .build(),
+            CommandSpec.of(
+                "oc-call",
+                WORLD,
+                "Call a callback on the component OpenComputers gives a computer for a block face, such as getSensorInformation on a GT machine. The callback gets no context or arguments, so only ones that ignore them work.")
+                .arg(integer("x", "Block x.").required())
+                .arg(integer("y", "Block y.").required())
+                .arg(integer("z", "Block z.").required())
+                .arg(integer("dim", "Dimension. Default is the overworld."))
+                .arg(
+                    choice("side", "Face the computer touches.", "down", "up", "north", "south", "west", "east")
+                        .def("up"))
+                .arg(string("method", "Callback name.").required())
+                .returns("environment (the class that answered), result, and the callbacks the block has.")
+                .onDedicated()
+                .example("marionette oc-call --x 10 --y 4 --z 10 --method getSensorInformation")
+                .build(),
             CommandSpec.of("mods", CODE, "List the loaded mods with versions and jars.")
                 .arg(string("filter", "Only mods whose id or name matches this regex."))
                 .returns("count and mods with modid, name, version and jar.")

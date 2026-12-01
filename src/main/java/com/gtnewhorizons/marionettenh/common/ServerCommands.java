@@ -29,6 +29,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
@@ -63,6 +64,8 @@ public final class ServerCommands {
         h.put("gt-build", this::gtBuild);
         h.put("gt-place", this::gtPlace);
         h.put("gt-feed", this::gtFeed);
+        h.put("oc-analyze", this::ocAnalyze);
+        h.put("oc-call", this::ocCall);
         h.put("redstone", Redstone::run);
         h.put("inv", Inventories::list);
         h.put("inv-set", Inventories::set);
@@ -413,6 +416,21 @@ public final class ServerCommands {
         TileEntity tile = world(args)
             .getTileEntity(coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
         return GtMachines.describe(tile, Boolean.TRUE.equals(args.get("check")));
+    }
+
+    private Object ocAnalyze(Map<String, Object> args) throws ReflectiveOperationException {
+        return OcCommands.analyze(world(args), coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+    }
+
+    private Object ocCall(Map<String, Object> args) throws ReflectiveOperationException {
+        ForgeDirection side = ForgeDirection.valueOf(((String) args.get("side")).toUpperCase(java.util.Locale.ROOT));
+        return OcCommands.call(
+            world(args),
+            coordinate(args, "x"),
+            coordinate(args, "y"),
+            coordinate(args, "z"),
+            side,
+            (String) args.get("method"));
     }
 
     private Object gtBuild(Map<String, Object> args) throws ReflectiveOperationException {

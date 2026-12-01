@@ -1153,6 +1153,50 @@ Returns: recipes, matched (the total before limit) and problems.
 marionette recipes --output gt.metaitem.01@32642
 ```
 
+### `oc-analyze`
+
+What an OpenComputers geolyzer's analyze() reports for a block, without building a computer. Fires the same event the geolyzer does, so every mod's handler adds its fields.
+
+MCP tool: `oc_analyze`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+
+Returns: cancelled and data, the table a Lua script would get.
+
+```bash
+marionette oc-analyze --x 10 --y 4 --z 10
+```
+
+### `oc-call`
+
+Call a callback on the component OpenComputers gives a computer for a block face, such as getSensorInformation on a GT machine. The callback gets no context or arguments, so only ones that ignore them work.
+
+MCP tool: `oc_call`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+| `--side` | down \| up \| north \| south \| west \| east | no | `up` | Face the computer touches. |
+| `--method` | string | yes |  | Callback name. |
+
+Returns: environment (the class that answered), result, and the callbacks the block has.
+
+```bash
+marionette oc-call --x 10 --y 4 --z 10 --method getSensorInformation
+```
+
 ## GregTech
 
 ### `gt-machine`
