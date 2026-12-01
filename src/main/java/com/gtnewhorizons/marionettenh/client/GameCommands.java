@@ -103,6 +103,7 @@ public final class GameCommands {
         h.put("click-slot", this::clickSlot);
         h.put("click-at", this::clickAt);
         h.put("chat-click", this::chatClick);
+        h.put("chat-print", this::chatPrint);
         h.put("click-list", this::clickList);
         h.put("scroll", this::scroll);
         h.put("connect", this::connect);
@@ -1533,6 +1534,40 @@ public final class GameCommands {
         out.put("bidirectional", languages.isCurrentLanguageBidirectional());
         out.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
         runtime.event("language", out);
+        return out;
+    }
+
+    private Object chatPrint(Map<String, Object> args) {
+        if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
+        IChatComponent component;
+        try {
+            component = IChatComponent.Serializer.func_150699_a((String) args.get("json"));
+        } catch (RuntimeException e) {
+            throw new CommandException("bad_args", "could not read the component: " + e);
+        }
+        if (component == null) throw new CommandException("bad_args", "the JSON made no component");
+        Map<String, Object> out = map();
+        out.put(
+            "class",
+            component.getClass()
+                .getName());
+        if (Boolean.TRUE.equals(args.get("client-click"))) {
+            final String text = component.getUnformattedText();
+            try {
+                Object click = Class.forName("com.gtnewhorizon.gtnhlib.chat.ClientClickEvent")
+                    .getConstructor(Runnable.class)
+                    .newInstance((Runnable) () -> runtime.event("client_click", map("text", text)));
+                component.getChatStyle()
+                    .setChatClickEvent((net.minecraft.event.ClickEvent) click);
+                out.put("clientClick", Boolean.TRUE);
+            } catch (ReflectiveOperationException e) {
+                throw new CommandException("no_client_click", "this GTNHLib has no ClientClickEvent");
+            }
+        }
+        mc.ingameGUI.getChatGUI()
+            .printChatMessage(component);
+        out.put("formatted", component.getFormattedText());
+        out.put("text", component.getUnformattedText());
         return out;
     }
 

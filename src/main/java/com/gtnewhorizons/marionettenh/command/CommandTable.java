@@ -491,6 +491,20 @@ public final class CommandTable {
                     "The text, its click action and value if vanilla can see one, where it clicked, and the screen before and after. Leaves chat open, as a real click does.")
                 .example("marionette chat-click --text \"-605\"")
                 .build(),
+            CommandSpec.of(
+                "chat-print",
+                ACT,
+                "Print a chat component into your own chat from JSON, read the same way a chat packet is, to check how custom components (GTNHLib's and other mods') deserialise and draw.")
+                .arg(string("json", "The component as /tellraw JSON, custom components included.").required())
+                .arg(
+                    bool(
+                        "client-click",
+                        "Also give it GTNHLib's ClientClickEvent, which adds a client_click event when the text is clicked (try chat-click).")
+                            .def(Boolean.FALSE))
+                .returns(
+                    "class, the formatted and plain text as the client draws it, and clientClick when one was attached.")
+                .example("marionette chat-print --json '{\"text\":\"hello\"}' --client-click true")
+                .build(),
             CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
                 .arg(number("yaw", "Yaw in degrees."))
                 .arg(number("pitch", "Pitch in degrees, 90 is straight down."))

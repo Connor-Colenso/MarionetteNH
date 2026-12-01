@@ -466,6 +466,23 @@ Returns: The text, its click action and value if vanilla can see one, where it c
 marionette chat-click --text "-605"
 ```
 
+### `chat-print`
+
+Print a chat component into your own chat from JSON, read the same way a chat packet is, to check how custom components (GTNHLib's and other mods') deserialise and draw.
+
+MCP tool: `chat_print`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--json` | string | yes |  | The component as /tellraw JSON, custom components included. |
+| `--client-click` | boolean | no | `false` | Also give it GTNHLib's ClientClickEvent, which adds a client_click event when the text is clicked (try chat-click). |
+
+Returns: class, the formatted and plain text as the client draws it, and clientClick when one was attached.
+
+```bash
+marionette chat-print --json '{"text":"hello"}' --client-click true
+```
+
 ### `look`
 
 Turn the player, by angles or towards a world position.
