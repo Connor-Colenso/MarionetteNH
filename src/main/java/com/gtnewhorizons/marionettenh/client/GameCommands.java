@@ -1093,6 +1093,18 @@ public final class GameCommands {
 
     // ---- screenshot ----
 
+    private static final int HOVER_SETTLE_FRAMES = 4;
+
+    private static int[] hoverPoint(String arg) {
+        if (arg == null) return null;
+        String[] parts = arg.split(",");
+        try {
+            if (parts.length == 2)
+                return new int[] { Integer.parseInt(parts[0].trim()), Integer.parseInt(parts[1].trim()) };
+        } catch (NumberFormatException ignored) {}
+        throw new CommandException("bad_args", "hover wants x,y in GUI pixels, got " + arg);
+    }
+
     private Object screenshot(Map<String, Object> args) {
         String name = (String) args.get("name");
         if (name == null) name = "marionette-" + System.currentTimeMillis();
@@ -1112,6 +1124,7 @@ public final class GameCommands {
             if (!against.isFile()) throw new CommandException("not_found", "no earlier screenshot at " + against);
         }
         final File againstFile = against;
+        final int[] hover = hoverPoint((String) args.get("hover"));
         PixelCount.Spec counting;
         try {
             counting = PixelCount.spec(args);
@@ -1126,6 +1139,9 @@ public final class GameCommands {
             private boolean hudWasHidden;
             private boolean hudChanged;
             private String screen;
+            private boolean hovering;
+            // The first frames after a move can still draw the mouse where it was.
+            private int hoverFrames = HOVER_SETTLE_FRAMES;
 
             private void restoreHud() {
                 if (!hudChanged) return;
@@ -1133,14 +1149,32 @@ public final class GameCommands {
                 mc.gameSettings.hideGUI = hudWasHidden;
             }
 
+            private void stopHovering() {
+                if (!hovering) return;
+                hovering = false;
+                runtime.input.release(this);
+            }
+
             @Override
             public void cancel() {
                 restoreHud();
+                stopHovering();
             }
 
             @Override
             public Object poll(Phase phase) {
+                if (hover != null && !hovering && !saved) {
+                    if (phase != Phase.RENDER_START || !runtime.input.acquire(this)) return null;
+                    if (mc.currentScreen == null) throw new CommandException("no_screen", "hover needs an open screen");
+                    hovering = true;
+                    runtime.input.pin(rawX(hover[0]), rawY(hover[1]));
+                    return null;
+                }
                 if (phase != Phase.RENDER_END) return null;
+                if (hovering && hoverFrames > 0) {
+                    hoverFrames--;
+                    return null;
+                }
                 if (clean && !saved && settleFrames > 0) {
                     if (!hudChanged) {
                         hudChanged = true;
@@ -1157,6 +1191,7 @@ public final class GameCommands {
                     ScreenShotHelper
                         .saveScreenshot(mc.mcDataDir, fileName, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
                     restoreHud();
+                    stopHovering();
                     runtime.event("screenshot", map("path", file.getAbsolutePath()));
                 }
                 if (!file.isFile() || file.length() == 0) {

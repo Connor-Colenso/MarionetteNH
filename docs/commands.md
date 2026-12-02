@@ -325,6 +325,7 @@ MCP tool: `screenshot`
 | `--tolerance` | integer | no | `0` | With diff, how far apart a colour channel may be before a pixel counts. |
 | `--ignore` | string | no |  | With diff, regions to leave out, x0,y0,x1,y1 each, separated by ;. For clouds, the held item's bob or the HUD, which move between two shots of the same scene. |
 | `--diff-region` | string | no |  | With diff, only compare inside this region, x0,y0,x1,y1. |
+| `--hover` | string | no |  | Hold the mouse at this GUI point, x,y, for a few frames first and during the shot. Works on any open screen, for chat hovers and button tooltips that tooltip can't reach. |
 
 Returns: path, width, height, bytes and the open screen, with a warning when there is one. With count or a colour: region, total, matched, fraction and the mean colour of the region. With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image, a copy with the changed pixels in magenta.
 

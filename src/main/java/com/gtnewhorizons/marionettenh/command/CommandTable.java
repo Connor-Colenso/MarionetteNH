@@ -384,6 +384,11 @@ public final class CommandTable {
                         "With diff, regions to leave out, x0,y0,x1,y1 each, separated by ;. For clouds, the held item's"
                             + " bob or the HUD, which move between two shots of the same scene."))
                 .arg(string("diff-region", "With diff, only compare inside this region, x0,y0,x1,y1."))
+                .arg(
+                    string(
+                        "hover",
+                        "Hold the mouse at this GUI point, x,y, for a few frames first and during the shot. Works on any"
+                            + " open screen, for chat hovers and button tooltips that tooltip can't reach."))
                 .returns(
                     "path, width, height, bytes and the open screen, with a warning when there is one. With count or a colour: region, total, matched, fraction and the mean colour of the region."
                         + " With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image,"
