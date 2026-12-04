@@ -27,6 +27,8 @@ public final class Main {
     /** @client, @server or @folder given before the command, null for --dir and the usual search. */
     private String target;
     private long timeoutMs = DEFAULT_TIMEOUT_MS;
+    /** Drive a game another session launched, see Owners. */
+    private boolean takeOver;
 
     private Main(PrintStream out) {
         this.out = out;
@@ -45,6 +47,10 @@ public final class Main {
                 continue;
             }
             String flag = args.remove(0);
+            if ("--take-over".equals(flag)) {
+                takeOver = true;
+                continue;
+            }
             if (args.isEmpty()) return usage("missing value for " + flag);
             String value = args.remove(0);
             if ("--dir".equals(flag)) {
@@ -131,7 +137,7 @@ public final class Main {
             return printFailure("bad_args", e.getMessage());
         }
         if ("expect".equals(command)) return print(Expectations.check(null, args));
-        try (Targets targets = new Targets(dir, timeoutMs)) {
+        try (Targets targets = new Targets(dir, timeoutMs, takeOver)) {
             return print(targets.call(target, spec, args));
         }
     }
@@ -160,7 +166,7 @@ public final class Main {
         String current = target;
         Map<String, Object> last = null;
         int failedExpects = 0;
-        try (Targets targets = new Targets(dir, timeoutMs);
+        try (Targets targets = new Targets(dir, timeoutMs, takeOver);
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = stdin.readLine()) != null) {

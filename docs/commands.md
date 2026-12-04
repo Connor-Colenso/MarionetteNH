@@ -44,12 +44,13 @@ Answered by the CLI itself, no running game needed.
 | `--structural` | boolean | no | `false` | Start the JVM so hotswap takes more than method bodies: new private methods on Java 13+, and any change at all on a JetBrains Runtime (see java). Harmless on Java 8, which takes new private static methods anyway. |
 | `--replay` | boolean | no | `false` | Start the game from the command it recorded on its last launch, skipping Gradle and any build. |
 | `--username` | string | no |  | Start a second player under this name: the recorded command, as them, in a game folder of their own next to this one that shares its mods and config. Aim at it with @client:<name>. |
+| `--instance` | string | no |  | Start another game in a folder of its own next to the usual one, sharing its mods and config, so two sessions can each drive a game. Built and started through Gradle like a plain launch, or from the recorded command with replay. Aim at it with the target in the reply, @client:<name> for a client. |
 | `--java` | string | no |  | Replay on this JVM: a JDK folder, its java, or jbr for a JetBrains Runtime of the same Java version from ~/.gradle/jdks. With structural that takes any class change. |
 | `--timeout` | number | no | `600` | Give up after this many seconds. The game is left running. |
 
 Give at most one of `world`, `server`.
 
-Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply. withoutMods when jars were set aside, installed with install, redefinition with structural, replayed (the java it ran) and target for a second player. On failure, whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds.
+Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply. withoutMods when jars were set aside, installed with install, redefinition with structural, replayed (the java it ran), and instance and target for a second player or instance. On failure, other_session when another session's game is there, else whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds.
 
 ```bash
 marionette launch --task runFullPackClient --world mytest --restart

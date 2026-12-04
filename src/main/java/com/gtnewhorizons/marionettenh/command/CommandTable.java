@@ -127,6 +127,13 @@ public final class CommandTable {
                             + " own next to this one that shares its mods and config. Aim at it with @client:<name>."))
                 .arg(
                     string(
+                        "instance",
+                        "Start another game in a folder of its own next to the usual one, sharing its mods and config,"
+                            + " so two sessions can each drive a game. Built and started through Gradle like a plain"
+                            + " launch, or from the recorded command with replay. Aim at it with the target in the reply,"
+                            + " @client:<name> for a client."))
+                .arg(
+                    string(
                         "java",
                         "Replay on this JVM: a JDK folder, its java, or jbr for a JetBrains Runtime of the same Java"
                             + " version from ~/.gradle/jdks. With structural that takes any class change."))
@@ -136,7 +143,8 @@ public final class CommandTable {
                     "ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to"
                         + " logs --problems --cursor to see only what goes wrong from now on) and the hello reply."
                         + " withoutMods when jars were set aside, installed with install, redefinition with structural,"
-                        + " replayed (the java it ran) and target for a second player. On failure, whether the process is"
+                        + " replayed (the java it ran), and instance and target for a second player or instance. On"
+                        + " failure, other_session when another session's game is there, else whether the process is"
                         + " alive, its exit code, the end of its log, the newest crash report and usualSeconds.")
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")

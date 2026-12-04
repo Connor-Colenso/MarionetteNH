@@ -51,8 +51,20 @@ final class Replay {
         if (!username.matches("[A-Za-z0-9_]{1,16}")) {
             throw new IOException("a Minecraft name is 1 to 16 letters, digits or underscores: " + username);
         }
-        if (!base.isDirectory()) throw new IOException("no game folder " + base + " to share with " + username);
-        File clone = new File(base.getParentFile(), base.getName() + "-" + username);
+        return clone(base, username);
+    }
+
+    /** Another game of the same kind next to the first, for a second session to drive, made on first use. */
+    static File cloneInstance(File base, String instance) throws IOException {
+        if (!instance.matches("[A-Za-z0-9_]{1,32}")) {
+            throw new IOException("an instance name is 1 to 32 letters, digits or underscores: " + instance);
+        }
+        return clone(base, instance);
+    }
+
+    private static File clone(File base, String name) throws IOException {
+        if (!base.isDirectory()) throw new IOException("no game folder " + base + " to share with " + name);
+        File clone = new File(base.getParentFile(), base.getName() + "-" + name);
         clone.mkdirs();
         File[] inside = base.listFiles();
         if (inside == null) return clone;

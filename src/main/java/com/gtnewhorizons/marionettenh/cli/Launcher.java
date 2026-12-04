@@ -31,9 +31,13 @@ final class Launcher {
 
     private Launcher() {}
 
-    static Map<String, Object> run(CommandSpec spec, Map<String, Object> args, String explicitDir)
+    static Map<String, Object> run(CommandSpec spec, Map<String, Object> args, String explicitDir, boolean takeOver)
         throws IOException, InterruptedException {
-        if ("launch".equals(spec.name)) return launch(args, explicitDir);
+        if ("launch".equals(spec.name)) {
+            try (Owners.Claim claim = new Owners.Claim(Owners.caller())) {
+                return launch(args, explicitDir, claim, takeOver);
+            }
+        }
         if ("link-scan".equals(spec.name)) return LinkScan.run(args, explicitDir);
         if ("stop".equals(spec.name)) return stop(args, Connection.findGameDir(explicitDir));
         return failure("internal", spec.name + " has no CLI handler here");
@@ -41,13 +45,14 @@ final class Launcher {
 
     // ---- launch ----
 
-    private static Map<String, Object> launch(Map<String, Object> args, String explicitDir)
-        throws IOException, InterruptedException {
+    private static Map<String, Object> launch(Map<String, Object> args, String explicitDir, Owners.Claim claim,
+        boolean takeOver) throws IOException, InterruptedException {
         File project = new File(args.containsKey("project") ? MsysPaths.toNative((String) args.get("project")) : ".")
             .getCanonicalFile();
         String task = (String) args.get("task");
         String command = (String) args.get("command");
         String username = (String) args.get("username");
+        String instance = (String) args.get("instance");
         boolean replay = Boolean.TRUE.equals(args.get("replay")) || username != null || args.get("java") != null;
         boolean structural = Boolean.TRUE.equals(args.get("structural"));
         if (command != null && explicitDir == null) {
@@ -55,6 +60,9 @@ final class Launcher {
         }
         if (command != null && replay) {
             return failure("bad_args", "replay, username and java start the recorded command, not --command");
+        }
+        if (command != null && instance != null) {
+            return failure("bad_args", "--instance moves a Gradle run or a replay, not --command");
         }
         File baseDir = explicitDir != null ? new File(MsysPaths.toNative(explicitDir)).getCanonicalFile()
             : gameDirFor(project, task);
@@ -79,12 +87,17 @@ final class Launcher {
         }
         File gameDir;
         try {
-            gameDir = username == null ? baseDir
-                : Replay.cloneFolder(baseDir, username)
-                    .getCanonicalFile();
+            if (instance != null) gameDir = Replay.cloneInstance(baseDir, instance)
+                .getCanonicalFile();
+            else if (username != null) gameDir = Replay.cloneFolder(baseDir, username)
+                .getCanonicalFile();
+            else gameDir = baseDir;
         } catch (IOException e) {
             return failure("bad_args", e.getMessage());
         }
+        // Before anything is stopped, so another session's game is never the one --restart takes down
+        Map<String, Object> refused = claim.take(gameDir, takeOver);
+        if (refused != null) return refused;
         if (isUp(gameDir)) {
             if (!Boolean.TRUE.equals(args.get("restart"))) {
                 return failure("already_running", "a game is already running in " + gameDir + ", use --restart");
@@ -141,7 +154,9 @@ final class Launcher {
         if (replay) {
             builder = Replay.builder(record, gameDir, username, java, moreJvm);
         } else {
-            builder = new ProcessBuilder(launchCommand(project, task, command));
+            List<String> gradle = launchCommand(project, task, command);
+            if (instance != null) gradle.addAll(1 + gradle.indexOf("--console=plain"), instanceArgs(gameDir, task));
+            builder = new ProcessBuilder(gradle);
             builder.directory(project);
         }
         File log = new File(new File(gameDir, "marionette"), "launch.log");
@@ -210,6 +225,7 @@ final class Launcher {
             if (installed != null) error.put("installed", installed);
             return withRestore(failed, gameDir);
         }
+        claim.launched(gameDir);
         long readyMs = System.currentTimeMillis() - started;
         WaitHistory.record(gameDir, historyKey, readyMs);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -236,9 +252,11 @@ final class Launcher {
             "replayed",
             builder.command()
                 .get(0));
-        if (username != null) {
-            result.put("username", username);
-            result.put("target", "@client:" + username);
+        if (username != null) result.put("username", username);
+        if (instance != null) result.put("instance", instance);
+        if (instance != null || username != null) {
+            String folder = instance != null ? instance : username;
+            result.put("target", isServerTask(task) ? "@" + gameDir.getPath() : "@client:" + folder);
         }
         try (Connection connection = open(gameDir)) {
             Map<String, Object> hello = connection.call("hello", new LinkedHashMap<String, Object>(), 5_000);
@@ -459,6 +477,40 @@ final class Launcher {
             .contains("fullpack")) out.add("-PfullPack.acceptEula=true");
         out.add(task);
         return out;
+    }
+
+    /**
+     * Gradle arguments that run the task in an instance folder instead of its usual one. RetroFuturaGradle reads the
+     * working folder when the task starts and passes it on as --gameDir, so moving it before then is enough.
+     */
+    private static List<String> instanceArgs(File gameDir, String task) throws IOException {
+        File script = new File(new File(gameDir, "marionette"), "instance.init.gradle");
+        script.getParentFile()
+            .mkdirs();
+        String folder = groovyString(gameDir.getAbsolutePath());
+        String name = groovyString(task);
+        String text = String.join(
+            "\n",
+            "// Written by marionette launch --instance, rewritten on every launch",
+            "gradle.taskGraph.whenReady { graph ->",
+            "    def moved = graph.allTasks.findAll { (it.name == " + name
+                + " || it.path == "
+                + name
+                + ") && it instanceof JavaExec }",
+            "    if (moved.isEmpty()) throw new GradleException('marionette launch --instance: no JavaExec task called ' + "
+                + name
+                + ")",
+            "    moved.each { it.workingDir = new File(" + folder + ") }",
+            "}",
+            "");
+        Files.write(script.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        // The configuration cache would hand back the task as it was set up without the script
+        return new ArrayList<>(Arrays.asList("--init-script", script.getAbsolutePath(), "--no-configuration-cache"));
+    }
+
+    static String groovyString(String value) {
+        return "'" + value.replace("\\", "/")
+            .replace("'", "\\'") + "'";
     }
 
     private static boolean isServerTask(String task) {
@@ -694,7 +746,7 @@ final class Launcher {
     }
 
     // A stale control file's pid can belong to something else by now, so only ever touch a JVM
-    private static boolean isJavaProcess(long pid) throws IOException, InterruptedException {
+    static boolean isJavaProcess(long pid) throws IOException, InterruptedException {
         if (pid <= 0) return false;
         ProcessBuilder builder = WINDOWS ? new ProcessBuilder("tasklist", "/FI", "PID eq " + pid, "/NH")
             : new ProcessBuilder("ps", "-p", Long.toString(pid), "-o", "comm=");

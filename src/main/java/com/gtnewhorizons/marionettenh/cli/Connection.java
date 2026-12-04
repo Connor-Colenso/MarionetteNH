@@ -56,14 +56,23 @@ final class Connection implements Closeable {
         socket.close();
     }
 
-    /** Finds the game: --dir, then MARIONETTE_DIR, then the usual places under the current folder. */
+    private static final String[] USUAL_DIRS = { ".", "run/client", "run/fullpack/Client" };
+
+    /**
+     * Finds the game: --dir, then MARIONETTE_DIR, then a game this session launched in or next to the usual places
+     * under the current folder, then the newest game in the usual places that no other session holds.
+     */
     static File findGameDir(String explicit) {
         if (explicit != null) return new File(MsysPaths.toNative(explicit));
         String env = System.getenv("MARIONETTE_DIR");
         if (env != null && !env.isEmpty()) return new File(MsysPaths.toNative(env));
+        String caller = Owners.caller();
+        File own = Owners.ownedBy(caller, USUAL_DIRS);
+        if (own != null) return own;
         File newest = null;
-        for (String candidate : new String[] { ".", "run/client", "run/fullpack/Client" }) {
+        for (String candidate : USUAL_DIRS) {
             File dir = new File(candidate);
+            if (Owners.heldByOther(dir, caller)) continue;
             File control = ControlFile.location(dir);
             if (control.isFile() && (newest == null || control.lastModified() > ControlFile.location(newest)
                 .lastModified())) {

@@ -55,6 +55,31 @@ bin/marionette @client launch --task runClient --server localhost
 bin/marionette @server op --player Developer
 ```
 
+Several agent sessions can work in one checkout at once, each with a game of its own. A session is named by
+`MARIONETTE_SESSION`, or else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets for every command it runs. `launch` writes
+the session into `marionette/owner.json` in the game folder, and from then on:
+
+- a command with no target goes to this session's own game, wherever it is, before anything newer someone else started
+- another session's commands to that game are refused with `other_session` (`hello` and `logs` still work), and so is
+  their `launch` into that folder, `--restart` or not
+- `--take-over` before the command drives it anyway and makes it theirs
+- once the game is gone the folder is free again
+
+So a second session starts its own game next to the first rather than over it:
+
+```bash
+bin/marionette launch --instance b --world test
+bin/marionette state
+bin/marionette @client:b state
+```
+
+`--instance b` makes `run/client-b` on first use, sharing `mods/` and `config/` with `run/client` but with its own
+saves, logs and options. It builds and starts through Gradle like a plain launch (an init script moves the task's
+working folder), or from the recorded command with `--replay`. Both games run off the same build, so rebuilding while
+the other one runs can still break it.
+
+With neither variable set (a person at a terminal) nothing is checked, and a launch there clears any session's claim.
+
 Arguments that aren't ASCII (Cyrillic, CJK) get through on Windows too. Java reads its command line in the ANSI code
 page, so `bin/marionette` also hands them over in an environment variable, and from anywhere else the CLI asks Windows
 for its real command line when an argument has a `?` in it.
@@ -123,6 +148,7 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | guessing what crosses the wire | `packets --seconds 5`, `--class` to dump fields |
 | a fresh world and a rebuilt test setup every run | `world --leave`, `world --snapshot base` once, `world --restore base` |
 | a second machine or account for a two player test | `world --lan`, then `launch --username Other --server localhost:25565` and `@client:Other` |
+| two agent sessions sharing `run/client`, one's commands landing in the other's game | nothing, each session's commands go to its own game, and `launch --instance <name>` gives the second one a game of its own |
 | copying the Marionette jar into another repo's `mods/` | `launch --install` |
 | `gradlew reobfJar` then `hotswap --from build/libs` | `hotswap --build` |
 | `-XX` flags by hand so hotswap takes more than method bodies | `launch --structural`, and `--java jbr` for any change |

@@ -10,10 +10,15 @@ public final class Docs {
     public static String helpIndex() {
         StringBuilder out = new StringBuilder();
         out.append("marionette: drive a running GTNH client over its control socket\n\n");
-        out.append("Usage: marionette [--dir GAME_DIR] [--timeout SECONDS] [@TARGET] <command> [--arg value ...]\n");
+        out.append(
+            "Usage: marionette [--dir GAME_DIR] [--timeout SECONDS] [--take-over] [@TARGET] <command> [--arg value ...]\n");
         out.append("       marionette session     read commands from stdin, one JSON reply per line\n");
         out.append("       @client, @server or @GAME_DIR picks the game, also at the start of a session line.\n");
         out.append("       In a session, use @TARGET changes where lines without one go.\n");
+        out.append(
+            "       Under an agent session (MARIONETTE_SESSION or CLAUDE_CODE_SESSION_ID) a game belongs to the\n");
+        out.append("       session that launched it. Others are refused unless they pass --take-over, and launch\n");
+        out.append("       --instance NAME starts a game of their own next to it.\n");
         out.append("       marionette mcp         serve the command table over MCP on stdio\n");
         out.append("       marionette help [command]\n");
         for (String group : CommandTable.groups()) {

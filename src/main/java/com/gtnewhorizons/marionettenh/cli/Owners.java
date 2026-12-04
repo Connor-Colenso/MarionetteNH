@@ -1,0 +1,322 @@
+package com.gtnewhorizons.marionettenh.cli;
+
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.lang.management.ManagementFactory;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.Json;
+
+/**
+ * Which agent session launched the game in a folder, so several sessions on one machine can each drive a game of their
+ * own without picking up someone else's by accident. Marionette finds a game by its folder, so without this a second
+ * session launching into the same folder takes over the control file and the first one's commands land in the wrong
+ * game.
+ * <p>
+ * A session is named by MARIONETTE_SESSION, or else CLAUDE_CODE_SESSION_ID, which Claude Code sets for every command it
+ * runs. With neither (a person at a terminal) nothing is checked and every game can be driven as before.
+ */
+final class Owners {
+
+    static final String SESSION_ENV = "MARIONETTE_SESSION";
+    static final String CLAUDE_SESSION_ENV = "CLAUDE_CODE_SESSION_ID";
+    static final String RELATIVE_PATH = "marionette/owner.json";
+
+    /** Commands that only read, so any session may send them to any game. */
+    private static final Set<String> READ_ONLY = new HashSet<>(Arrays.asList("hello", "logs"));
+
+    private Owners() {}
+
+    static final class Owner {
+
+        final String session;
+        /** The CLI doing the launch, only looked at while launching is true. */
+        final long launcherPid;
+        final boolean launching;
+        /** The game it launched. A different game in the folder later on isn't theirs. */
+        final long gamePid;
+        final long since;
+
+        Owner(String session, long launcherPid, boolean launching, long gamePid, long since) {
+            this.session = session;
+            this.launcherPid = launcherPid;
+            this.launching = launching;
+            this.gamePid = gamePid;
+            this.since = since;
+        }
+    }
+
+    /** The session running this CLI, or null when nothing names one. */
+    static String caller() {
+        return caller(System.getenv());
+    }
+
+    static String caller(Map<String, String> env) {
+        for (String name : new String[] { SESSION_ENV, CLAUDE_SESSION_ENV }) {
+            String value = env.get(name);
+            if (value != null && !value.trim()
+                .isEmpty()) return value.trim();
+        }
+        return null;
+    }
+
+    static File location(File gameDir) {
+        return new File(gameDir, RELATIVE_PATH);
+    }
+
+    static Owner read(File gameDir) {
+        File file = location(gameDir);
+        if (!file.isFile()) return null;
+        try {
+            Object parsed = Json.parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            if (!(parsed instanceof Map)) return null;
+            Map<?, ?> json = (Map<?, ?>) parsed;
+            Object session = json.get("session");
+            if (!(session instanceof String)) return null;
+            return new Owner(
+                (String) session,
+                number(json.get("launcherPid")),
+                Boolean.TRUE.equals(json.get("launching")),
+                number(json.get("gamePid")),
+                number(json.get("since")));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static long number(Object value) {
+        return value instanceof Number ? ((Number) value).longValue() : -1;
+    }
+
+    static void write(File gameDir, String session, boolean launching, long gamePid) throws IOException {
+        File file = location(gameDir);
+        File parent = file.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("could not create " + parent);
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("session", session);
+        json.put("launcherPid", currentPid());
+        json.put("launching", launching);
+        json.put("gamePid", gamePid);
+        json.put("since", System.currentTimeMillis());
+        File temp = new File(parent, "owner.json.tmp");
+        Files.write(
+            temp.toPath(),
+            Json.write(json)
+                .getBytes(StandardCharsets.UTF_8));
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /**
+     * Whether the owner still has a claim: a launch of theirs is still going, or the game they launched is still up.
+     * Once both are gone the folder is free for anyone.
+     */
+    static boolean active(File gameDir, Owner owner) {
+        if (owner.gamePid > 0) {
+            ControlFile control = Targets.readControl(gameDir);
+            if (control != null && control.pid == owner.gamePid && listening(control.port)) return true;
+        }
+        if (!owner.launching) return false;
+        try {
+            return Launcher.isJavaProcess(owner.launcherPid);
+        } catch (IOException e) {
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread()
+                .interrupt();
+            return true;
+        }
+    }
+
+    /**
+     * Whether something accepts on the game's control port. A game that's up, even a hung one, does, and one that has
+     * crashed doesn't. Far quicker than asking the OS about the pid, which matters since every command looks.
+     */
+    static boolean listening(int port) {
+        if (port <= 0) return false;
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 500);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Whether a session other than the caller has a live claim on this folder. Never for a caller with no session. */
+    static boolean heldByOther(File gameDir, String caller) {
+        if (caller == null) return false;
+        Owner owner = read(gameDir);
+        return owner != null && !caller.equals(owner.session) && active(gameDir, owner);
+    }
+
+    /**
+     * Null when the caller may send this command to the game in that folder, otherwise the failure to hand back. With
+     * takeOver the caller claims the game first.
+     */
+    static Map<String, Object> check(File gameDir, String caller, boolean takeOver, String command) throws IOException {
+        if (caller == null) return null;
+        Owner owner = read(gameDir);
+        if (owner == null || caller.equals(owner.session)) return null;
+        if (takeOver) {
+            ControlFile control = Targets.readControl(gameDir);
+            write(gameDir, caller, false, control == null ? -1 : control.pid);
+            return null;
+        }
+        if (READ_ONLY.contains(command) || !active(gameDir, owner)) return null;
+        return refusal(gameDir, owner);
+    }
+
+    /**
+     * The folder, among these and the -name folders next to them that launch --instance and --username make, holding a
+     * live game this session launched. The newest if there are several, null if none.
+     */
+    static File ownedBy(String caller, String... bases) {
+        if (caller == null) return null;
+        File best = null;
+        long bestSince = Long.MIN_VALUE;
+        for (String base : bases) {
+            for (File folder : withSiblings(base)) {
+                Owner owner = read(folder);
+                if (owner == null || !caller.equals(owner.session) || owner.since <= bestSince) continue;
+                if (!active(folder, owner)) continue;
+                best = folder;
+                bestSince = owner.since;
+            }
+        }
+        return best;
+    }
+
+    /** The folder and the base-name folders next to it, keeping the folder's relative spelling. */
+    static List<File> withSiblings(String base) {
+        List<File> out = new ArrayList<>();
+        File folder = new File(base);
+        out.add(folder);
+        if (".".equals(base)) return out;
+        File absolute = folder.getAbsoluteFile();
+        File parent = absolute.getParentFile();
+        File[] siblings = parent == null ? null : parent.listFiles(File::isDirectory);
+        if (siblings == null) return out;
+        String prefix = absolute.getName() + "-";
+        for (File sibling : siblings) {
+            String name = sibling.getName();
+            if (name.startsWith(prefix) && name.length() > prefix.length()) {
+                out.add(new File(folder.getParentFile(), name));
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> refusal(File gameDir, Owner owner) {
+        Map<String, Object> failed = Launcher.failure(
+            "other_session",
+            "the game in " + gameDir
+                + " belongs to another session ("
+                + owner.session
+                + "). Start one of your own next to it with launch --instance <name>, or put --take-over before the"
+                + " command to drive this one anyway");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> error = (Map<String, Object>) failed.get("error");
+        error.put("owner", owner.session);
+        error.put("ownerSince", owner.since);
+        error.put("launching", owner.launching);
+        return failed;
+    }
+
+    static long currentPid() {
+        String name = ManagementFactory.getRuntimeMXBean()
+            .getName();
+        int at = name.indexOf('@');
+        try {
+            return Long.parseLong(at < 0 ? name : name.substring(0, at));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * A launch's hold on its folder. Taken before anything is stopped or started, so a second session launching into
+     * the same folder is told no instead of starting a game over this one. If the game never comes up the folder goes
+     * back to how it was.
+     */
+    static final class Claim implements Closeable {
+
+        private final String caller;
+        private File gameDir;
+        private byte[] previous;
+        private boolean launched;
+
+        Claim(String caller) {
+            this.caller = caller;
+        }
+
+        /** Null once the folder is the caller's, otherwise the failure to hand back. */
+        Map<String, Object> take(File gameDir, boolean takeOver) throws IOException {
+            if (caller == null) return null;
+            File file = location(gameDir);
+            File lockFile = new File(file.getParentFile(), "owner.lock");
+            if (!lockFile.getParentFile()
+                .isDirectory()
+                && !lockFile.getParentFile()
+                    .mkdirs())
+                throw new IOException("could not create " + lockFile.getParentFile());
+            // Read, check and write under one lock, so two sessions launching here at once can't both get it
+            try (RandomAccessFile raw = new RandomAccessFile(lockFile, "rw");
+                FileChannel channel = raw.getChannel();
+                FileLock ignored = channel.lock()) {
+                Owner owner = read(gameDir);
+                if (owner != null && !caller.equals(owner.session) && !takeOver && active(gameDir, owner)) {
+                    return refusal(gameDir, owner);
+                }
+                previous = file.isFile() ? Files.readAllBytes(file.toPath()) : null;
+                write(gameDir, caller, true, owner != null && caller.equals(owner.session) ? owner.gamePid : -1);
+                this.gameDir = gameDir;
+                return null;
+            }
+        }
+
+        /**
+         * The game is up, so it's the caller's from now on. A launch with no session clears any claim instead, the
+         * game that's there now belongs to nobody in particular.
+         */
+        void launched(File gameDir) {
+            launched = true;
+            try {
+                if (caller == null) {
+                    Files.deleteIfExists(location(gameDir).toPath());
+                    return;
+                }
+                ControlFile control = Targets.readControl(gameDir);
+                write(gameDir, caller, false, control == null ? -1 : control.pid);
+            } catch (IOException ignored) {
+                // The launching flag dies with this CLI anyway
+            }
+        }
+
+        @Override
+        public void close() {
+            if (gameDir == null || launched) return;
+            try {
+                if (previous == null) Files.deleteIfExists(location(gameDir).toPath());
+                else Files.write(location(gameDir).toPath(), previous);
+            } catch (IOException ignored) {
+                // The launching flag dies with this CLI anyway
+            }
+        }
+    }
+}

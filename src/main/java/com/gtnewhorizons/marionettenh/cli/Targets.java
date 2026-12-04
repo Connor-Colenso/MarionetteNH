@@ -29,11 +29,25 @@ final class Targets implements Closeable {
     /** --dir, used when a command names no target. */
     private final String defaultDir;
     private final long timeoutMs;
+    /** The session sending these commands, see Owners. */
+    private final String caller;
+    /** --take-over, drive another session's game anyway and make it this one's. */
+    private final boolean takeOver;
     private final Map<String, Connection> connections = new LinkedHashMap<>();
 
     Targets(String defaultDir, long timeoutMs) {
+        this(defaultDir, timeoutMs, false);
+    }
+
+    Targets(String defaultDir, long timeoutMs, boolean takeOver) {
+        this(defaultDir, timeoutMs, takeOver, Owners.caller());
+    }
+
+    Targets(String defaultDir, long timeoutMs, boolean takeOver, String caller) {
         this.defaultDir = defaultDir;
         this.timeoutMs = timeoutMs;
+        this.takeOver = takeOver;
+        this.caller = caller;
     }
 
     static boolean isTarget(String token) {
@@ -47,10 +61,10 @@ final class Targets implements Closeable {
     String dirFor(String target) {
         if (target == null) return defaultDir;
         String name = target.startsWith("@") ? target.substring(1) : target;
-        if ("client".equals(name)) return pick(CLIENT_DIRS, null);
+        if ("client".equals(name)) return pick(CLIENT_DIRS, null, caller);
         if ("client2".equals(name)) return secondPlayer(null);
         if (name.startsWith("client:")) return secondPlayer(name.substring("client:".length()));
-        if ("server".equals(name)) return pick(SERVER_DIRS, SERVER_DIRS[0]);
+        if ("server".equals(name)) return pick(SERVER_DIRS, SERVER_DIRS[0], caller);
         return MsysPaths.toNative(name);
     }
 
@@ -90,10 +104,17 @@ final class Targets implements Closeable {
         return "no-second-player-" + (username == null ? "running" : username);
     }
 
-    private static String pick(String[] candidates, String otherwise) {
+    /**
+     * The caller's own game among these folders and the instances next to them, else the newest game in them that no
+     * other session holds.
+     */
+    static String pick(String[] candidates, String otherwise, String caller) {
+        File own = Owners.ownedBy(caller, candidates);
+        if (own != null) return own.getPath();
         String newest = null;
         long newestTime = 0;
         for (String candidate : candidates) {
+            if (Owners.heldByOther(new File(candidate), caller)) continue;
             File control = ControlFile.location(new File(candidate));
             if (control.isFile() && control.lastModified() > newestTime) {
                 newest = candidate;
@@ -113,11 +134,18 @@ final class Targets implements Closeable {
         // launch works the folder out from its task, @server would only guess
         String dir = "launch".equals(spec.name) && isAlias(target) ? null : dirFor(target);
         try {
-            if (spec.cliOnly) {
+            if ("launch".equals(spec.name)) {
                 drop(Connection.findGameDir(dir));
-                return Launcher.run(spec, args, dir);
+                // Checked inside, once it knows which folder the game goes in
+                return Launcher.run(spec, args, dir, takeOver);
             }
             File gameDir = Connection.findGameDir(dir);
+            Map<String, Object> refused = Owners.check(gameDir, caller, takeOver, spec.name);
+            if (refused != null) return refused;
+            if (spec.cliOnly) {
+                drop(gameDir);
+                return Launcher.run(spec, args, dir, takeOver);
+            }
             if (Boolean.TRUE.equals(args.get("ready"))) {
                 drop(gameDir);
                 long limit = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
