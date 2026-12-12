@@ -48,6 +48,17 @@ public final class EventLog {
         return false;
     }
 
+    /** The data of the newest event of this type from the last withinMs, or null. */
+    public synchronized Map<String, Object> latest(String type, long withinMs) {
+        long after = System.currentTimeMillis() - withinMs;
+        for (java.util.Iterator<Entry> it = entries.descendingIterator(); it.hasNext();) {
+            Entry entry = it.next();
+            if (entry.timeMs < after) return null;
+            if (entry.type.equals(type)) return entry.data;
+        }
+        return null;
+    }
+
     public synchronized Map<String, Object> read(long since, int limit, String type) {
         List<Object> out = new ArrayList<>();
         long next = since;

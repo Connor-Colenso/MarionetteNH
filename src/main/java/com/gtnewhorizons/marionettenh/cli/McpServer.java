@@ -155,7 +155,16 @@ final class McpServer {
             return toolResult("interrupted", true);
         }
         boolean ok = Boolean.TRUE.equals(reply.get("ok"));
-        Map<String, Object> out = toolResult(Json.write(ok ? reply.get("result") : reply.get("error")), !ok);
+        Object body = ok ? reply.get("result") : reply.get("error");
+        if (reply.get("alerts") != null) {
+            // The game hands each alert out once, so they go back with whatever this tool returns.
+            Map<String, Object> withAlerts = new LinkedHashMap<>();
+            if (body instanceof Map) withAlerts.putAll((Map<String, Object>) body);
+            else withAlerts.put(ok ? "result" : "error", body);
+            withAlerts.put("alerts", reply.get("alerts"));
+            body = withAlerts;
+        }
+        Map<String, Object> out = toolResult(Json.write(body), !ok);
         if (ok && "screenshot".equals(spec.name)) attachImage(out, (Map<String, Object>) reply.get("result"));
         return out;
     }

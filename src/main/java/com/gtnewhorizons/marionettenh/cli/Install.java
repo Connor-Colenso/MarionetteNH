@@ -6,6 +6,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,14 +42,56 @@ final class Install {
         return !where.contains("fullpack");
     }
 
-    static Map<String, Object> run(File gameDir, String task, File project) throws IOException {
+    /**
+     * Why run leaves mods/ alone, or null when it installs. The Marionette repo's own Gradle runs put the jar in
+     * themselves, and its dev runs load Marionette from the classpath, so there only a full pack replay needs it.
+     */
+    private static String skipped(File repo, File project, File gameDir, String task, boolean replay)
+        throws IOException {
+        if (!repo.getCanonicalFile()
+            .equals(project.getCanonicalFile())) return null;
+        if (!replay) return "this is the Marionette repo, its own run tasks put the jar in";
+        if (wantsDevJar(gameDir, task)) return "this is the Marionette repo, its dev runs load it from the classpath";
+        return null;
+    }
+
+    /** Whether run would change anything in mods/: a different jar to copy, or an old one to take out. */
+    static boolean wouldChange(File gameDir, String task, File project, boolean replay) throws IOException {
+        File repo = repo();
+        if (repo == null || skipped(repo, project, gameDir, task, replay) != null) return false;
+        File jar = newest(new File(repo, "build/libs"), wantsDevJar(gameDir, task));
+        // run fails on its own before touching anything
+        if (jar == null) return false;
+        File[] inside = new File(gameDir, "mods").listFiles();
+        if (inside != null) {
+            for (File old : inside) {
+                if (isOtherMarionette(old, jar)) return true;
+            }
+        }
+        return !sameBytes(jar, new File(new File(gameDir, "mods"), jar.getName()));
+    }
+
+    private static boolean isOtherMarionette(File file, File jar) {
+        String name = file.getName()
+            .toLowerCase();
+        return name.startsWith("marionettenh") && name.endsWith(".jar")
+            && !file.getName()
+                .equals(jar.getName());
+    }
+
+    static boolean sameBytes(File a, File b) throws IOException {
+        if (!a.isFile() || !b.isFile() || a.length() != b.length()) return false;
+        return Arrays.equals(Files.readAllBytes(a.toPath()), Files.readAllBytes(b.toPath()));
+    }
+
+    static Map<String, Object> run(File gameDir, String task, File project, boolean replay) throws IOException {
         Map<String, Object> out = new LinkedHashMap<>();
         File repo = repo();
         if (repo == null)
             throw new IOException("can't tell which repo this CLI came from, run it as build/cli/marionette.jar");
-        if (repo.getCanonicalFile()
-            .equals(project.getCanonicalFile())) {
-            out.put("skipped", "this is the Marionette repo, its own run tasks put the jar in");
+        String skip = skipped(repo, project, gameDir, task, replay);
+        if (skip != null) {
+            out.put("skipped", skip);
             return out;
         }
         boolean dev = wantsDevJar(gameDir, task);
@@ -67,21 +110,22 @@ final class Install {
         File[] inside = mods.listFiles();
         if (inside != null) {
             for (File old : inside) {
-                String name = old.getName()
-                    .toLowerCase();
-                if (!name.startsWith("marionettenh") || !name.endsWith(".jar")
-                    || old.getName()
-                        .equals(jar.getName()))
-                    continue;
+                if (!isOtherMarionette(old, jar)) continue;
                 Files.delete(old.toPath());
                 replaced.add(old.getName());
             }
         }
-        Files.copy(
-            jar.toPath(),
-            new File(mods, jar.getName()).toPath(),
-            StandardCopyOption.REPLACE_EXISTING,
-            StandardCopyOption.COPY_ATTRIBUTES);
+        File dest = new File(mods, jar.getName());
+        if (sameBytes(jar, dest)) {
+            // Not even rewritten with the same bytes, another game may be reading it
+            out.put("unchanged", true);
+        } else {
+            Files.copy(
+                jar.toPath(),
+                dest.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.COPY_ATTRIBUTES);
+        }
         out.put("jar", jar.getName());
         out.put("flavour", dev ? "dev" : "reobfuscated");
         out.put("mods", mods.getPath());

@@ -74,7 +74,9 @@ public final class CommandTable {
             CommandSpec.of("hello", SESSION, "Check the connection and see which game is on the other end.")
                 .returns(
                     "Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is"
-                        + " pumping, how long since its last frame, and its stack when it looks stuck.")
+                        + " pumping, how long since its last frame, and its stack when it looks stuck. label is what"
+                        + " Marionette put in the title bar, trouble the death, crash or error screen open now (see"
+                        + " monitor).")
                 .socketThread()
                 .onDedicated()
                 .example("marionette hello")
@@ -93,7 +95,8 @@ public final class CommandTable {
                 .arg(
                     string(
                         "without-mod",
-                        "Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch."))
+                        "Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch."
+                            + " Refused while another game loads from the same mods/, see mods-in-use."))
                 .arg(
                     string(
                         "renderdoc",
@@ -105,10 +108,18 @@ public final class CommandTable {
                         "Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working.")
                             .def(Boolean.TRUE))
                 .arg(
+                    string(
+                        "label",
+                        "Put this in the window's title bar from the moment the mod loads, so you can tell whose game"
+                            + " it is. Under an agent session it is Claude: and the session's name when left out, with the"
+                            + " instance or username after it. See window-title."))
+                .arg(
                     bool(
                         "install",
                         "Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for"
-                            + " a full pack, and take any other Marionette jar out of there.").def(Boolean.FALSE))
+                            + " a full pack, and take any other Marionette jar out of there. Leaves an identical jar alone,"
+                            + " and is refused when it would change mods/ while another game loads from it.")
+                                .def(Boolean.FALSE))
                 .arg(
                     bool(
                         "structural",
@@ -118,8 +129,10 @@ public final class CommandTable {
                 .arg(
                     bool(
                         "replay",
-                        "Start the game from the command it recorded on its last launch, skipping Gradle and any build.")
-                            .def(Boolean.FALSE))
+                        "Start the game from the command it recorded on its last launch, skipping Gradle and any build."
+                            + " The newest record among the folder and its --instance and --username folders, with any"
+                            + " jar from a project's build/libs swapped for the newest build of the same mod there.")
+                                .def(Boolean.FALSE))
                 .arg(
                     string(
                         "username",
@@ -141,11 +154,19 @@ public final class CommandTable {
                 .atMostOneOf("world", "server")
                 .returns(
                     "ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to"
-                        + " logs --problems --cursor to see only what goes wrong from now on) and the hello reply."
+                        + " logs --problems --cursor to see only what goes wrong from now on) and the hello reply, whose"
+                        + " label is what the game put in its title bar."
                         + " withoutMods when jars were set aside, installed with install, redefinition with structural,"
-                        + " replayed (the java it ran), and instance and target for a second player or instance. On"
+                        + " replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars"
+                        + " swapped for newer builds), and instance and target for a second player or instance. On"
                         + " failure, other_session when another session's game is there, else whether the process is"
-                        + " alive, its exit code, the end of its log, the newest crash report and usualSeconds.")
+                        + " alive, its exit code, the end of its log, the newest crash report and usualSeconds. Fails"
+                        + " with code crashed as soon as the game writes a crash report while loading, even if it stays"
+                        + " up on a crash screen, and with code trouble when it comes up on a death, crash or error"
+                        + " screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before"
+                        + " touching anything, when --install, --without-mod or a Gradle full pack task would change the"
+                        + " jars in a mods/ folder another live game loads from, which --instance folders share with"
+                        + " their base.")
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")
                 .build(),
@@ -155,6 +176,42 @@ public final class CommandTable {
                 .returns("stopped, forced and seconds, and restoredMods when launch --without-mod had set jars aside.")
                 .cliOnly()
                 .example("marionette stop")
+                .build(),
+            CommandSpec.of(
+                "mods-in-use",
+                SESSION,
+                "List the live games loading their mods from this game folder's mods/, which --instance and --username"
+                    + " folders share with their base, whichever session they belong to. Run it before copying a jar"
+                    + " into a mods/ folder by hand: a jar changed under a running game breaks it.")
+                .returns(
+                    "mods (the real folder, links followed), games with dir, session, pid and mine for each, and free when"
+                        + " none is running.")
+                .cliOnly()
+                .example("marionette --dir run/fullpack/Client mods-in-use")
+                .build(),
+            CommandSpec.of(
+                "monitor",
+                SESSION,
+                "Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a"
+                    + " death, disconnect, crash or error screen), ready when a load finishes, world_load, world_unload,"
+                    + " connected, disconnected, crash_report for a new report, stalled when the client thread stops"
+                    + " drawing for 10 seconds, log for --log matches, and exited. Made for Claude Code's Monitor tool,"
+                    + " which turns each line into a notification, or a background run with --until that ends on the"
+                    + " first one. Only reads, so it also works on another session's game, and it never takes the"
+                    + " alerts meant for whoever drives it. Over MCP the lines come back together at the end.")
+                .arg(
+                    string(
+                        "until",
+                        "Stop at the first line of these types, comma separated, such as trouble,exited. Default: run"
+                            + " until the game exits or the timeout."))
+                .arg(number("timeout", "Stop after this many seconds. 0 for no limit.").def(0L))
+                .arg(string("events", "More event log types to pass on, comma separated, such as chat,gui_open."))
+                .arg(string("log", "Also print each new FML log line matching this regex."))
+                .returns(
+                    "One line per thing that happened, each with type and atSeconds. Then stopped (the type it stopped"
+                        + " at, timeout or exited), lines and seconds, and events with every line over MCP.")
+                .cliOnly()
+                .example("marionette monitor --until trouble,exited")
                 .build(),
             CommandSpec.of(
                 "expect",
@@ -258,7 +315,11 @@ public final class CommandTable {
                 .example("marionette tooltip --slot 9")
                 .build(),
             CommandSpec
-                .of("events", OBSERVE, "Read the event log from a cursor. Screen changes, chat, world changes, input.")
+                .of(
+                    "events",
+                    OBSERVE,
+                    "Read the event log from a cursor. Screen changes, chat, world changes, input, and trouble: a"
+                        + " death, disconnect, crash or error screen opening.")
                 .arg(integer("since", "Return events after this sequence number.").def(0L))
                 .arg(
                     integer("limit", "Most events to return.").def(200L)
@@ -363,7 +424,9 @@ public final class CommandTable {
                 .returns(
                     "matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with"
                         + " code timeout when the condition never held, says which screen is open or what the value was,"
-                        + " and how long the same wait has taken here before.")
+                        + " and how long the same wait has taken here before. Fails at once with code trouble when a"
+                        + " death, disconnect, crash or error screen opens meanwhile, unless that screen is what it waits"
+                        + " for, and so does every other command that takes a while.")
                 .onDedicated()
                 .example("marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10")
                 .build(),
@@ -620,6 +683,17 @@ public final class CommandTable {
                 .returns("inputLocked, and mouseGrabbed, which is false while locked.")
                 .example("marionette input-lock --off")
                 .build(),
+            CommandSpec
+                .of(
+                    "window-title",
+                    SESSION,
+                    "Read or set the game window's title bar, so someone with several games open can tell whose this"
+                        + " one is. launch sets it from --label already, this is for a game that's already up or one"
+                        + " you took over. It lasts until the game closes.")
+                .arg(string("text", "The new title. Leave out to read it."))
+                .returns("title, and before when it was set.")
+                .example("marionette window-title --text \"Claude: GT5U pr 9062 review\"")
+                .build(),
             CommandSpec.of("tick-freeze", TIME, "Stop the world in singleplayer. GUIs and rendering keep running.")
                 .returns("frozen:true and the world time it stopped at.")
                 .example("marionette tick-freeze")
@@ -687,6 +761,32 @@ public final class CommandTable {
                         + " With time, timeNow read back a few ticks later, and a warning when something set it back.")
                 .onDedicated()
                 .example("marionette weather --set clear --time 6000")
+                .build(),
+            CommandSpec.of(
+                "chunk-load",
+                WORLD,
+                "Hold chunks loaded with a Forge chunk ticket, so machines keep running on a server with nobody online."
+                    + " A dimension with no players and no tickets stops ticking entities and tile entities a minute after"
+                    + " it empties, and one ticket keeps every loaded chunk in that dimension ticking. Tickets are saved"
+                    + " with the world and come back after a restart, until released.")
+                .arg(integer("x", "Block x inside the chunk to hold, with z. Default is where the player stands."))
+                .arg(integer("z", "Block z, with x."))
+                .arg(integer("dim", "Dimension. Default is the player's, or the overworld on a server."))
+                .arg(
+                    integer("radius", "Also hold this many chunks out on every side.").def(0L)
+                        .range(0, 8))
+                .arg(
+                    bool(
+                        "release",
+                        "Let the chunks go instead. Without x and z, everything Marionette holds, in every dimension.")
+                            .def(Boolean.FALSE))
+                .arg(bool("list", "Only list what Marionette holds.").def(Boolean.FALSE))
+                .atMostOneOf("release", "list")
+                .returns(
+                    "dim, chunk (the centre chunk), forced and alreadyHeld, or released, and held: per dimension the"
+                        + " tickets and chunks Marionette holds.")
+                .onDedicated()
+                .example("marionette chunk-load --x -1560 --z 350 --radius 1")
                 .build(),
             CommandSpec.of(
                 "block",

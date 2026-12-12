@@ -3,6 +3,8 @@ package com.gtnewhorizons.marionettenh;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import com.gtnewhorizons.marionettenh.common.ChunkLoading;
+
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
@@ -27,6 +29,8 @@ public class MarionetteNH {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        // Both sides, a client's integrated server loads saved tickets through the same callback.
+        if (!Boolean.getBoolean("marionette.disable")) ChunkLoading.register(this);
         proxy.preInit(event);
     }
 }

@@ -78,6 +78,32 @@ saves, logs and options. It builds and starts through Gradle like a plain launch
 working folder), or from the recorded command with `--replay`. Both games run off the same build, so rebuilding while
 the other one runs can still break it.
 
+Every game records how it was started in its own folder, so once each session launches an instance of its own, the
+base folder's record falls behind. `--replay` starts from the newest record among the folder and its instances, and
+swaps any jar from a project's `build/libs` for the newest build of the same mod there, so a dev run replays what is
+built now. The reply's `replayRecord` and `newerBuilds` say which record it used and what it swapped. A full pack's
+mods live in `mods/`, which a replay leaves alone, so a new Marionette jar there needs `--install`.
+
+A jar changed under a running game breaks it, sometimes much later, on the next class it loads from that jar. So
+`launch` refuses with `mods_in_use`, before touching anything, when `--install`, `--without-mod` or a Gradle full pack
+task would change the jars in a `mods/` that another live game loads from, whichever session it belongs to. A second
+game next to a running one goes in with `--replay`, and `--install` of the same jar is fine. Before copying a jar into
+`mods/` by hand, `mods-in-use` lists who is using it:
+
+```bash
+bin/marionette --dir run/fullpack/Client mods-in-use
+```
+
+With several games open their windows all have the same title, so a session's game says whose it is in its title bar.
+`launch` puts `Claude: <session>` there as soon as the mod loads, with the instance or `--username` after it, and
+`--label` picks the text instead. `window-title --text` changes it on a game that's already up, such as one you took
+over. A person launching with no session gets the pack's usual title.
+
+```bash
+bin/marionette launch --label "Claude: GT5U pr 9062 review" --world test
+bin/marionette window-title --text "Claude: GT5U pr 9062 review (second try)"
+```
+
 With neither variable set (a person at a terminal) nothing is checked, and a launch there clears any session's claim.
 
 Arguments that aren't ASCII (Cyrillic, CJK) get through on Windows too. Java reads its command line in the ANSI code
@@ -97,6 +123,35 @@ bin/marionette click-slot --slot 36
 
 `python scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers.
 Use it after changing anything in `client/` or `common/`, with `--gt` when GregTech is there.
+
+### When it goes wrong
+
+A client notices the screens that mean something went wrong the moment they open: the death screen, a disconnect, a
+crash screen (BetterCrashes' in GTNH), FML's load error screens and vanilla's error and out of memory screens. Each one
+is trouble, and three things happen:
+
+- Any command that takes a while (`wait-for`, `world`, `connect`, `tick-step` and the rest) stops at once with code
+  `trouble` and the details, rather than sitting out its timeout on a death screen. A wait for that very screen still
+  gets its answer.
+- The next reply carries it in `alerts`, once, so nobody carries on blind. Trouble nobody has been told about stops the
+  next wait straight away too.
+- It goes in the event log as `trouble`.
+
+`launch` fails with code `crashed` as soon as the game writes a crash report while loading, even when it stays up on a
+crash screen, and with `trouble` when it comes up on one. `hello` has `trouble` while such a screen is open.
+
+To hear about it without asking, `monitor` prints a JSON line for each thing worth knowing as it happens: trouble,
+`ready` when a load finishes, world changes, a new crash report, `stalled` when the client thread stops drawing, log
+lines matching `--log`, and `exited`. In Claude Code, run it with the Monitor tool so each line arrives as a
+notification, or in the background with `--until` so it ends on the first one. It only reads, so it works on another
+session's game and never takes the alerts meant for whoever drives it. Alerts belong to the game they happened in,
+so with several sessions each one only hears about its own games, and `monitor` with no `--dir` picks the caller's own
+game like every other command.
+
+```bash
+bin/marionette monitor --until trouble,exited
+bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
+```
 
 ### What replaces what
 
@@ -121,6 +176,7 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | opening the inventory to read the held item's tooltip | `tooltip --held` or `tooltip --hotbar 3` |
 | a hand rolled PNG decoder to check a colour is on screen | `screenshot --count x0,y0,x1,y1 --rgb-min r,g,b --rgb-max r,g,b` |
 | rain or nightfall spoiling a batch of screenshots | `weather --set clear --time 6000` (holds by default) |
+| a player logged in so machines on a server keep ticking (an empty dimension stops a minute after it empties) | `chunk-load --x .. --z .. --radius 1`, `--release` when done |
 | opening a mod's SQLite log from Python | `sqlite --file <db> --query "..."`, read only |
 | GL probing to find which tile entity drew something | `render-list --frames 3 --class Portal --stack` |
 | F3 combos and Angelica's visualisers by hand | `key --key G --with F3`, `f3 --id minecraft:visualize_solid_faces --status alwaysOn` |
@@ -152,9 +208,11 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 | copying the Marionette jar into another repo's `mods/` | `launch --install` |
 | `gradlew reobfJar` then `hotswap --from build/libs` | `hotswap --build` |
 | `-XX` flags by hand so hotswap takes more than method bodies | `launch --structural`, and `--java jbr` for any change |
-| going through Gradle to relaunch a game that hasn't been rebuilt | `launch --replay` |
+| going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
+| copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |
+| polling `state` to spot a death, disconnect or crash screen, or a wait sitting out its timeout on one | nothing, waits stop with code `trouble` and replies carry `alerts`. `monitor --until trouble` to be told while doing something else |
 | ores placed with `use-item`, which miners ignore | `gt-ores --material Copper`, natural like world gen's |
 
 ## How it works

@@ -34,6 +34,8 @@ final class Targets implements Closeable {
     /** --take-over, drive another session's game anyway and make it this one's. */
     private final boolean takeOver;
     private final Map<String, Connection> connections = new LinkedHashMap<>();
+    /** Where monitor writes its lines as they happen. Null collects them into its reply instead, for MCP. */
+    private java.util.function.Consumer<Map<String, Object>> stream;
 
     Targets(String defaultDir, long timeoutMs) {
         this(defaultDir, timeoutMs, false);
@@ -48,6 +50,10 @@ final class Targets implements Closeable {
         this.timeoutMs = timeoutMs;
         this.takeOver = takeOver;
         this.caller = caller;
+    }
+
+    void streamTo(java.util.function.Consumer<Map<String, Object>> stream) {
+        this.stream = stream;
     }
 
     static boolean isTarget(String token) {
@@ -142,6 +148,10 @@ final class Targets implements Closeable {
             File gameDir = Connection.findGameDir(dir);
             Map<String, Object> refused = Owners.check(gameDir, caller, takeOver, spec.name);
             if (refused != null) return refused;
+            if ("monitor".equals(spec.name)) {
+                drop(gameDir);
+                return Monitor.run(args, gameDir, stream);
+            }
             if (spec.cliOnly) {
                 drop(gameDir);
                 return Launcher.run(spec, args, dir, takeOver);

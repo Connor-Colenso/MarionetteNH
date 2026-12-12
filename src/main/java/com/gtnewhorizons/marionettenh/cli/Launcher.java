@@ -40,6 +40,7 @@ final class Launcher {
         }
         if ("link-scan".equals(spec.name)) return LinkScan.run(args, explicitDir);
         if ("stop".equals(spec.name)) return stop(args, Connection.findGameDir(explicitDir));
+        if ("mods-in-use".equals(spec.name)) return SharedMods.report(Connection.findGameDir(explicitDir));
         return failure("internal", spec.name + " has no CLI handler here");
     }
 
@@ -67,8 +68,21 @@ final class Launcher {
         File baseDir = explicitDir != null ? new File(MsysPaths.toNative(explicitDir)).getCanonicalFile()
             : gameDirFor(project, task);
         LaunchRecord record = null;
+        // Which record a replay started from and the newer builds swapped in, both merged into the reply
+        Map<String, Object> replayed = null;
         if (replay) {
-            record = LaunchRecord.read(baseDir);
+            File recordDir = Replay.newestRecordFolder(baseDir);
+            record = recordDir == null ? null : LaunchRecord.read(recordDir);
+            if (record != null) {
+                replayed = new LinkedHashMap<>();
+                replayed.put(
+                    "replayRecord",
+                    LaunchRecord.location(recordDir)
+                        .getPath());
+                List<Map<String, Object>> swapped = new ArrayList<>();
+                record = record.withClasspath(Replay.newestBuilds(record.classpath, swapped));
+                if (!swapped.isEmpty()) replayed.put("newerBuilds", swapped);
+            }
             if (record == null) {
                 return failure(
                     "no_record",
@@ -98,6 +112,18 @@ final class Launcher {
         // Before anything is stopped, so another session's game is never the one --restart takes down
         Map<String, Object> refused = claim.take(gameDir, takeOver);
         if (refused != null) return refused;
+        // And before anything in mods/ moves, since instances share it with the base folder and each other
+        boolean install = Boolean.TRUE.equals(args.get("install"));
+        String change = SharedMods.change(
+            task,
+            replay,
+            command,
+            install && Install.wouldChange(gameDir, task, project, replay),
+            splitIds((String) args.get("without-mod")));
+        if (change != null) {
+            List<Map<String, Object>> users = SharedMods.liveUsers(gameDir, false);
+            if (!users.isEmpty()) return SharedMods.refusal(gameDir, change, users);
+        }
         if (isUp(gameDir)) {
             if (!Boolean.TRUE.equals(args.get("restart"))) {
                 return failure("already_running", "a game is already running in " + gameDir + ", use --restart");
@@ -121,9 +147,9 @@ final class Launcher {
         }
 
         Map<String, Object> installed = null;
-        if (Boolean.TRUE.equals(args.get("install"))) {
+        if (install) {
             try {
-                installed = Install.run(gameDir, task, project);
+                installed = Install.run(gameDir, task, project, replay);
             } catch (IOException e) {
                 restoreQuietly(gameDir);
                 return failure("install_failed", e.getMessage());
@@ -178,6 +204,9 @@ final class Launcher {
         }
         // Read by InputLock in the game.
         env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
+        // Read by WindowTitle in the game. With no label a title from the caller's own environment still goes through.
+        String label = label((String) args.get("label"), Owners.caller(), username != null ? username : instance);
+        if (label != null) env.put(TITLE_ENV, label);
         // An environment variable rather than -D, since Java 8 splits JAVA_TOOL_OPTIONS on the space in Program Files.
         env.remove(RENDERDOC_ENV);
         if (args.containsKey("renderdoc")) {
@@ -223,9 +252,13 @@ final class Launcher {
             Map<String, Object> error = (Map<String, Object>) failed.get("error");
             if (usualMs != null) error.put("usualSeconds", usualMs / 1000.0);
             if (installed != null) error.put("installed", installed);
+            if (replayed != null) error.putAll(replayed);
             return withRestore(failed, gameDir);
         }
         claim.launched(gameDir);
+        // Anything the waits were handed on the way, which nobody else will see now
+        List<Object> alerts = new ArrayList<>();
+        if (ready.get("alerts") instanceof List) alerts.addAll((List<?>) ready.get("alerts"));
         long readyMs = System.currentTimeMillis() - started;
         WaitHistory.record(gameDir, historyKey, readyMs);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -244,6 +277,7 @@ final class Launcher {
         result.put("seconds", readyMs / 1000.0);
         if (usualMs != null) result.put("usualSeconds", usualMs / 1000.0);
         result.put("gameDir", gameDir.getPath());
+        if (replayed != null) result.putAll(replayed);
         result.put("log", log.getPath());
         // Everything logged from here on is this session's, so logs --problems --cursor this skips the load.
         result.put("logCursor", LogReader.cursor(gameDir));
@@ -261,6 +295,16 @@ final class Launcher {
         try (Connection connection = open(gameDir)) {
             Map<String, Object> hello = connection.call("hello", new LinkedHashMap<String, Object>(), 5_000);
             result.put("hello", hello.get("result"));
+            Object trouble = hello.get("result") instanceof Map ? ((Map<?, ?>) hello.get("result")).get("trouble")
+                : null;
+            if (trouble instanceof Map) {
+                // A screen counts as loaded, so FML's load error or a crash screen would otherwise pass as ready.
+                Map<String, Object> failed = failure(
+                    "trouble",
+                    "the game came up on a screen that means it went wrong: " + ((Map<?, ?>) trouble).get("message"));
+                ((Map<String, Object>) failed.get("error")).put("trouble", trouble);
+                return withRestore(describeFailure(withAlerts(failed, alerts), process, log, gameDir), gameDir);
+            }
             if (structural && hello.get("result") instanceof Map) {
                 result.put("structural", structuralResult);
                 result.put("redefinition", ((Map<?, ?>) hello.get("result")).get("redefinition"));
@@ -273,7 +317,10 @@ final class Launcher {
                 } else {
                     Map<String, Object> entered = enterWorld(connection, (String) world, deadline);
                     if (!Boolean.TRUE.equals(entered.get("ok"))) {
-                        return withRestore(describeFailure(entered, process, log, gameDir), gameDir);
+                        alerts.addAll(connection.alerts());
+                        return withRestore(
+                            describeFailure(withAlerts(entered, alerts), process, log, gameDir),
+                            gameDir);
                     }
                     result.put("world", world);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
@@ -286,14 +333,16 @@ final class Launcher {
                 } else {
                     Map<String, Object> joined = joinServer(connection, (String) server, deadline);
                     if (!Boolean.TRUE.equals(joined.get("ok"))) {
-                        return withRestore(describeFailure(joined, process, log, gameDir), gameDir);
+                        alerts.addAll(connection.alerts());
+                        return withRestore(describeFailure(withAlerts(joined, alerts), process, log, gameDir), gameDir);
                     }
                     result.put("server", server);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
                 }
             }
+            alerts.addAll(connection.alerts());
         }
-        return success(result);
+        return withAlerts(success(result), alerts);
     }
 
     /**
@@ -327,6 +376,24 @@ final class Launcher {
 
     static final String RENDERDOC_ENV = "MARIONETTE_RENDERDOC";
     static final String INPUT_LOCK_ENV = "MARIONETTE_INPUT_LOCK";
+    static final String TITLE_ENV = "MARIONETTE_TITLE";
+
+    private static final java.util.regex.Pattern UUID = java.util.regex.Pattern
+        .compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    /**
+     * The window title launch asks for: --label as given, else under an agent session Claude: and the session's name,
+     * with the instance or second player's folder after it. A Claude Code session id is cut to its first part, the
+     * whole thing is too long for a title bar. Null when there's neither, a person at a terminal gets the pack's own.
+     */
+    static String label(String given, String session, String folder) {
+        if (given != null && !given.trim()
+            .isEmpty()) return given.trim();
+        if (session == null) return null;
+        String name = UUID.matcher(session)
+            .matches() ? session.substring(0, 8) : session;
+        return "Claude: " + name + (folder != null ? " (" + folder + ")" : "");
+    }
 
     static File renderDocLibrary(String value) {
         if (!"true".equalsIgnoreCase(value)) return new File(MsysPaths.toNative(value));
@@ -580,24 +647,18 @@ final class Launcher {
 
     static Map<String, Object> waitReady(File gameDir, long deadline, Process process, Runnable eachPoll)
         throws InterruptedException {
-        Map<String, Object> args = new LinkedHashMap<>();
-        args.put("ready", Boolean.TRUE);
+        long since = System.currentTimeMillis();
         String why = "no control file in " + gameDir;
         while (System.currentTimeMillis() < deadline) {
-            if (process != null && !process.isAlive()) {
-                return failure("exited", "the launch process ended before the game was ready");
-            }
+            Map<String, Object> stopped = loadStopped(gameDir, process, since);
+            if (stopped != null) return stopped;
             if (eachPoll != null) eachPoll.run();
             File file = ControlFile.location(gameDir);
             if (file.isFile()) {
-                long remainingMs = Math.max(1000, deadline - System.currentTimeMillis());
-                args.put("timeout", remainingMs / 1000.0);
                 try (Connection connection = new Connection(ControlFile.read(file))) {
-                    Map<String, Object> reply = connection.call("wait-for", args, remainingMs);
-                    if (Boolean.TRUE.equals(reply.get("ok"))) return reply;
-                    Map<?, ?> error = (Map<?, ?>) reply.get("error");
+                    Map<String, Object> reply = waitReadyOn(connection, gameDir, deadline, process, eachPoll, since);
+                    if (reply != null) return reply;
                     // A token mismatch is a stale file from a game that was killed, and its replacement is on the way.
-                    if (!"unauthorized".equals(error.get("code"))) return reply;
                     why = "the control file is stale";
                 } catch (ConnectException e) {
                     why = "the game is not listening yet";
@@ -610,6 +671,72 @@ final class Launcher {
             Thread.sleep(POLL_MS);
         }
         return failure("not_running", why);
+    }
+
+    /**
+     * Waits on a game that is listening. hello answers straight away even mid-load, so the process and crash reports
+     * get a look several times a second until the client thread runs, then wait-for --ready goes in short slices. A
+     * game sitting on a crash screen it wrote a report for ends the wait at once rather than at the timeout. Null when
+     * the control file turns out to be stale.
+     */
+    private static Map<String, Object> waitReadyOn(Connection connection, File gameDir, long deadline, Process process,
+        Runnable eachPoll, long since) throws IOException, InterruptedException {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("ready", Boolean.TRUE);
+        while (System.currentTimeMillis() < deadline) {
+            Map<String, Object> hello = connection.call("hello", new LinkedHashMap<String, Object>(), 5_000);
+            if (!Boolean.TRUE.equals(hello.get("ok"))) {
+                return "unauthorized".equals(((Map<?, ?>) hello.get("error")).get("code")) ? null : hello;
+            }
+            if (Boolean.TRUE.equals(((Map<?, ?>) hello.get("result")).get("clientThreadRunning"))) {
+                long slice = Math.max(1000, Math.min(READY_SLICE_MS, deadline - System.currentTimeMillis()));
+                args.put("timeout", slice / 1000.0);
+                Map<String, Object> reply = connection.call("wait-for", args, slice);
+                if (Boolean.TRUE.equals(reply.get("ok"))) return withAlerts(reply, connection.alerts());
+                if (!"timeout".equals(((Map<?, ?>) reply.get("error")).get("code"))) {
+                    return withAlerts(reply, connection.alerts());
+                }
+            } else {
+                Thread.sleep(LOADING_POLL_MS);
+            }
+            Map<String, Object> stopped = loadStopped(gameDir, process, since);
+            if (stopped != null) return withAlerts(stopped, connection.alerts());
+            if (eachPoll != null) eachPoll.run();
+        }
+        return withAlerts(
+            failure("timeout", "the game was still loading when the timeout ran out"),
+            connection.alerts());
+    }
+
+    private static final long READY_SLICE_MS = 2_000;
+    private static final long LOADING_POLL_MS = 250;
+
+    /** Why a load can't finish any more: the process ended, or the game wrote a crash report and sits on it. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> loadStopped(File gameDir, Process process, long since) {
+        if (process != null && !process.isAlive()) {
+            return failure("exited", "the launch process ended before the game was ready");
+        }
+        File crash = newestCrash(gameDir);
+        if (crash == null || crash.lastModified() < since) return null;
+        Map<String, Object> out = failure("crashed", "the game crashed while loading, see " + crash.getPath());
+        ((Map<String, Object>) out.get("error")).put("crashReport", crash.getPath());
+        return out;
+    }
+
+    /** Puts alerts the game handed out on the way onto the reply, so they reach whoever reads it. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> withAlerts(Map<String, Object> reply, List<Object> alerts) {
+        if (alerts.isEmpty()) return reply;
+        Object already = reply.get("alerts");
+        List<Object> all = new ArrayList<>(alerts);
+        if (already instanceof List) {
+            for (Object alert : (List<Object>) already) {
+                if (!all.contains(alert)) all.add(alert);
+            }
+        }
+        reply.put("alerts", all);
+        return reply;
     }
 
     private static boolean isUp(File gameDir) {
@@ -629,6 +756,11 @@ final class Launcher {
         Map<?, ?> error = (Map<?, ?>) reply.get("error");
         Map<String, Object> out = failure(String.valueOf(error.get("code")), String.valueOf(error.get("message")));
         Map<String, Object> detail = (Map<String, Object>) out.get("error");
+        // Such as the trouble that stopped a wait or the crash report a load died on
+        for (Map.Entry<?, ?> entry : error.entrySet()) {
+            detail.putIfAbsent(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        if (reply.get("alerts") != null) out.put("alerts", reply.get("alerts"));
         detail.put("processAlive", process.isAlive());
         if (!process.isAlive()) detail.put("exitCode", (long) process.exitValue());
         detail.put("log", log.getPath());

@@ -47,6 +47,7 @@ public final class ClientRuntime {
     final EventLog events = new EventLog();
     final TickControl ticks = new TickControl(this::pumpServerSide);
     final InputDriver input = new InputDriver();
+    final Trouble trouble = new Trouble(mc, events);
     private final Dispatcher dispatcher;
     private final Dispatcher serverSide = new Dispatcher(new ServerCommands().handlers());
     private final ControlServer server;
@@ -61,6 +62,8 @@ public final class ClientRuntime {
     public ClientRuntime() {
         dispatcher = new Dispatcher(new GameCommands(this).handlers());
         server = new ControlServer(dispatcher, this::hello, mc.mcDataDir);
+        dispatcher.setWatchdog(trouble);
+        server.setAlerts(trouble::drain);
     }
 
     public void start() {
@@ -72,6 +75,7 @@ public final class ClientRuntime {
             .register(ticks);
         MinecraftForge.EVENT_BUS.register(this);
         if (InputLock.on) setInputLock(true);
+        WindowTitle.applyFromEnvironment();
         LaunchRecord.write(mc.mcDataDir);
         try {
             server.start(Integer.getInteger("marionette.port", 0));
@@ -140,6 +144,8 @@ public final class ClientRuntime {
         out.put("nei", Loader.isModLoaded("NotEnoughItems"));
         out.put("frozen", ticks.frozen());
         out.put("inputLocked", InputLock.on);
+        out.put("label", WindowTitle.label);
+        out.put("trouble", trouble.open);
         out.put("deobf", Hotswap.isDev());
         out.put("redefinition", Clock.redefinition());
         Clock.stamp(out);
@@ -162,6 +168,8 @@ public final class ClientRuntime {
 
     private void pump(Phase phase) {
         try {
+            // First, so a wait that would only time out on a death or crash screen is stopped in this same pump
+            if (phase == Phase.CLIENT_END || phase == Phase.RENDER_START) trouble.check();
             dispatcher.pump(phase);
         } catch (Throwable t) {
             // A control tool must never be the thing that takes the game down.

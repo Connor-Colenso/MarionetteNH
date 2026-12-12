@@ -129,6 +129,11 @@ public final class LaunchRecord {
         return out;
     }
 
+    /** The same command on another classpath. */
+    public LaunchRecord withClasspath(String classpath) {
+        return new LaunchRecord(java, javaMajor, jvmArgs, classpath, main, args, workingDir);
+    }
+
     /** The program arguments with options replaced, added when missing. */
     public List<String> argsWith(Map<String, String> replace) {
         List<String> out = new ArrayList<>(args);

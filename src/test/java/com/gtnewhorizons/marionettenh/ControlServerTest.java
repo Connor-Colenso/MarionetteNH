@@ -52,6 +52,12 @@ class ControlServerTest {
         });
         handlers.put("chat", args -> { throw new CommandException("no_player", "not in a world"); });
         handlers.put("wait-for", args -> (Dispatcher.Deferred) phase -> null);
+        handlers.put("events", args -> Collections.singletonMap("events", Collections.emptyList()));
+        handlers.put("world", args -> {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("trouble", Collections.singletonMap("kind", "died"));
+            throw new CommandException("trouble", "stopped waiting", detail);
+        });
         Dispatcher dispatcher = new Dispatcher(handlers);
         File gameDir = temp.toFile();
         server = new ControlServer(dispatcher, () -> Collections.singletonMap("mod", "test"), gameDir);
@@ -109,6 +115,56 @@ class ControlServerTest {
         @Override
         public void close() throws IOException {
             socket.close();
+        }
+    }
+
+    @Test
+    void alertsRideOnTheNextReplyOnce() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger handedOut = new java.util.concurrent.atomic.AtomicInteger();
+        server.setAlerts(
+            () -> handedOut.getAndIncrement() == 0
+                ? Collections.<Object>singletonList(Collections.singletonMap("kind", "died"))
+                : Collections.emptyList());
+        try (Client client = new Client()) {
+            // events is what monitor polls, it must leave them for whoever drives the game
+            Map<String, Object> events = client.call("events", new LinkedHashMap<>(), control.token);
+            assertNull(events.get("alerts"));
+            Map<String, Object> first = client.call("state", new LinkedHashMap<>(), control.token);
+            assertEquals(Collections.singletonList(Collections.singletonMap("kind", "died")), first.get("alerts"));
+            Map<String, Object> second = client.call("state", new LinkedHashMap<>(), control.token);
+            assertNull(second.get("alerts"));
+        }
+    }
+
+    @Test
+    void aWatcherCanLeaveAlertsForTheDriver() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger handedOut = new java.util.concurrent.atomic.AtomicInteger();
+        server.setAlerts(
+            () -> handedOut.getAndIncrement() == 0
+                ? Collections.<Object>singletonList(Collections.singletonMap("kind", "died"))
+                : Collections.emptyList());
+        try (Client watcher = new Client(); Client driver = new Client()) {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("id", 7L);
+            request.put("token", control.token);
+            request.put("cmd", "state");
+            request.put("args", new LinkedHashMap<>());
+            request.put("alerts", false);
+            watcher.send(Json.write(request));
+            Map<?, ?> watched = (Map<?, ?>) Json.parse(watcher.in.readLine());
+            assertEquals(Boolean.TRUE, watched.get("ok"));
+            assertNull(watched.get("alerts"));
+            Map<String, Object> driven = driver.call("state", new LinkedHashMap<>(), control.token);
+            assertEquals(Collections.singletonList(Collections.singletonMap("kind", "died")), driven.get("alerts"));
+        }
+    }
+
+    @Test
+    void errorDetailGoesInTheErrorObject() throws Exception {
+        try (Client client = new Client()) {
+            Map<String, Object> reply = client.call("world", new LinkedHashMap<>(), control.token);
+            assertEquals("trouble", code(reply));
+            assertEquals("died", ((Map<?, ?>) ((Map<?, ?>) reply.get("error")).get("trouble")).get("kind"));
         }
     }
 

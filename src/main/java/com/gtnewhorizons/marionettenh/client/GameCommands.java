@@ -118,6 +118,7 @@ public final class GameCommands {
         h.put("world", this::world);
         h.put("tick-freeze", this::tickFreeze);
         h.put("input-lock", this::inputLock);
+        h.put("window-title", this::windowTitle);
         h.put("tick-unfreeze", this::tickUnfreeze);
         h.put("tick-step", this::tickStep);
         for (String name : new String[] { "redstone", "inv", "inv-set", "watch", "snapshot", "restore" }) {
@@ -189,6 +190,13 @@ public final class GameCommands {
         if (!takesPosition) return out;
         boolean rooted = !("peek".equals(name) || "poke".equals(name)) || "tile".equals(args.get("root"));
         if (out.containsKey("x") || !rooted) return out;
+        if ("chunk-load".equals(name)) {
+            // A bare release lets everything go and a list needs no place, only holding defaults to where you stand.
+            if (Boolean.TRUE.equals(out.get("release")) || Boolean.TRUE.equals(out.get("list"))) return out;
+            out.put("x", (long) Math.floor(mc.thePlayer.posX));
+            out.put("z", (long) Math.floor(mc.thePlayer.posZ));
+            return out;
+        }
         if ("scan".equals(name) || "entities".equals(name)) {
             out.put("x", (long) Math.floor(mc.thePlayer.posX));
             out.put("y", (long) Math.floor(mc.thePlayer.posY));
@@ -1495,7 +1503,7 @@ public final class GameCommands {
     }
 
     /** The reason on a disconnect screen, which only lives in private fields. */
-    private static String screenText(GuiScreen screen) {
+    static String screenText(GuiScreen screen) {
         List<String> parts = new ArrayList<>();
         for (Class<?> c = screen.getClass(); c != null && c != GuiScreen.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
@@ -2367,6 +2375,18 @@ public final class GameCommands {
         runtime.event(on ? "input_lock" : "input_unlock", map());
         Map<String, Object> out = map("inputLocked", on);
         out.put("mouseGrabbed", org.lwjgl.input.Mouse.isGrabbed());
+        return out;
+    }
+
+    private Object windowTitle(Map<String, Object> args) {
+        String before = org.lwjgl.opengl.Display.getTitle();
+        String text = (String) args.get("text");
+        if (text == null) return map("title", before);
+        if (text.trim()
+            .isEmpty()) throw new CommandException("bad_args", "an empty title can't tell anyone whose game it is");
+        WindowTitle.set(text.trim());
+        Map<String, Object> out = map("title", org.lwjgl.opengl.Display.getTitle());
+        out.put("before", before);
         return out;
     }
 

@@ -180,7 +180,7 @@ public final class LogReader {
         }
     }
 
-    static File newestCrashReport(File gameDir) {
+    public static File newestCrashReport(File gameDir) {
         File[] reports = new File(gameDir, "crash-reports").listFiles();
         if (reports == null) return null;
         File newest = null;

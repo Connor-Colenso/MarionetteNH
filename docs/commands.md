@@ -14,7 +14,7 @@ Answered on the socket thread, it never touches game state.
 
 Also works on a dedicated server.
 
-Returns: Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is pumping, how long since its last frame, and its stack when it looks stuck.
+Returns: Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is pumping, how long since its last frame, and its stack when it looks stuck. label is what Marionette put in the title bar, trouble the death, crash or error screen open now (see monitor).
 
 ```bash
 marionette hello
@@ -37,12 +37,13 @@ Answered by the CLI itself, no running game needed.
 | `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
 | `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
-| `--without-mod` | string | no |  | Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch. |
+| `--without-mod` | string | no |  | Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch. Refused while another game loads from the same mods/, see mods-in-use. |
 | `--renderdoc` | string | no |  | Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or librenderdoc.so, or true for the usual install folder. |
 | `--input-lock` | boolean | no | `true` | Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working. |
-| `--install` | boolean | no | `false` | Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for a full pack, and take any other Marionette jar out of there. |
+| `--label` | string | no |  | Put this in the window's title bar from the moment the mod loads, so you can tell whose game it is. Under an agent session it is Claude: and the session's name when left out, with the instance or username after it. See window-title. |
+| `--install` | boolean | no | `false` | Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for a full pack, and take any other Marionette jar out of there. Leaves an identical jar alone, and is refused when it would change mods/ while another game loads from it. |
 | `--structural` | boolean | no | `false` | Start the JVM so hotswap takes more than method bodies: new private methods on Java 13+, and any change at all on a JetBrains Runtime (see java). Harmless on Java 8, which takes new private static methods anyway. |
-| `--replay` | boolean | no | `false` | Start the game from the command it recorded on its last launch, skipping Gradle and any build. |
+| `--replay` | boolean | no | `false` | Start the game from the command it recorded on its last launch, skipping Gradle and any build. The newest record among the folder and its --instance and --username folders, with any jar from a project's build/libs swapped for the newest build of the same mod there. |
 | `--username` | string | no |  | Start a second player under this name: the recorded command, as them, in a game folder of their own next to this one that shares its mods and config. Aim at it with @client:<name>. |
 | `--instance` | string | no |  | Start another game in a folder of its own next to the usual one, sharing its mods and config, so two sessions can each drive a game. Built and started through Gradle like a plain launch, or from the recorded command with replay. Aim at it with the target in the reply, @client:<name> for a client. |
 | `--java` | string | no |  | Replay on this JVM: a JDK folder, its java, or jbr for a JetBrains Runtime of the same Java version from ~/.gradle/jdks. With structural that takes any class change. |
@@ -50,7 +51,7 @@ Answered by the CLI itself, no running game needed.
 
 Give at most one of `world`, `server`.
 
-Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply. withoutMods when jars were set aside, installed with install, redefinition with structural, replayed (the java it ran), and instance and target for a second player or instance. On failure, other_session when another session's game is there, else whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds.
+Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply, whose label is what the game put in its title bar. withoutMods when jars were set aside, installed with install, redefinition with structural, replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars swapped for newer builds), and instance and target for a second player or instance. On failure, other_session when another session's game is there, else whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds. Fails with code crashed as soon as the game writes a crash report while loading, even if it stays up on a crash screen, and with code trouble when it comes up on a death, crash or error screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before touching anything, when --install, --without-mod or a Gradle full pack task would change the jars in a mods/ folder another live game loads from, which --instance folders share with their base.
 
 ```bash
 marionette launch --task runFullPackClient --world mytest --restart
@@ -72,6 +73,41 @@ Returns: stopped, forced and seconds, and restoredMods when launch --without-mod
 
 ```bash
 marionette stop
+```
+
+### `mods-in-use`
+
+List the live games loading their mods from this game folder's mods/, which --instance and --username folders share with their base, whichever session they belong to. Run it before copying a jar into a mods/ folder by hand: a jar changed under a running game breaks it.
+
+MCP tool: `mods_in_use`
+
+Answered by the CLI itself, no running game needed.
+
+Returns: mods (the real folder, links followed), games with dir, session, pid and mine for each, and free when none is running.
+
+```bash
+marionette --dir run/fullpack/Client mods-in-use
+```
+
+### `monitor`
+
+Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a death, disconnect, crash or error screen), ready when a load finishes, world_load, world_unload, connected, disconnected, crash_report for a new report, stalled when the client thread stops drawing for 10 seconds, log for --log matches, and exited. Made for Claude Code's Monitor tool, which turns each line into a notification, or a background run with --until that ends on the first one. Only reads, so it also works on another session's game, and it never takes the alerts meant for whoever drives it. Over MCP the lines come back together at the end.
+
+MCP tool: `monitor`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--until` | string | no |  | Stop at the first line of these types, comma separated, such as trouble,exited. Default: run until the game exits or the timeout. |
+| `--timeout` | number | no | `0` | Stop after this many seconds. 0 for no limit. |
+| `--events` | string | no |  | More event log types to pass on, comma separated, such as chat,gui_open. |
+| `--log` | string | no |  | Also print each new FML log line matching this regex. |
+
+Returns: One line per thing that happened, each with type and atSeconds. Then stopped (the type it stopped at, timeout or exited), lines and seconds, and events with every line over MCP.
+
+```bash
+marionette monitor --until trouble,exited
 ```
 
 ### `expect`
@@ -110,6 +146,22 @@ MCP tool: `quit`
 Also works on a dedicated server.
 
 Returns: {stopping:true}. The socket closes shortly after.
+
+### `window-title`
+
+Read or set the game window's title bar, so someone with several games open can tell whose this one is. launch sets it from --label already, this is for a game that's already up or one you took over. It lasts until the game closes.
+
+MCP tool: `window_title`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--text` | string | no |  | The new title. Leave out to read it. |
+
+Returns: title, and before when it was set.
+
+```bash
+marionette window-title --text "Claude: GT5U pr 9062 review"
+```
 
 ## Observe
 
@@ -222,7 +274,7 @@ marionette tooltip --slot 9
 
 ### `events`
 
-Read the event log from a cursor. Screen changes, chat, world changes, input.
+Read the event log from a cursor. Screen changes, chat, world changes, input, and trouble: a death, disconnect, crash or error screen opening.
 
 MCP tool: `events`
 
@@ -303,7 +355,7 @@ Also works on a dedicated server.
 
 Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`, `peek`.
 
-Returns: matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with code timeout when the condition never held, says which screen is open or what the value was, and how long the same wait has taken here before.
+Returns: matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with code timeout when the condition never held, says which screen is open or what the value was, and how long the same wait has taken here before. Fails at once with code trouble when a death, disconnect, crash or error screen opens meanwhile, unless that screen is what it waits for, and so does every other command that takes a while.
 
 ```bash
 marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10
@@ -746,6 +798,31 @@ Returns: weather, time, held, and per dimension raining, thundering and the tick
 
 ```bash
 marionette weather --set clear --time 6000
+```
+
+### `chunk-load`
+
+Hold chunks loaded with a Forge chunk ticket, so machines keep running on a server with nobody online. A dimension with no players and no tickets stops ticking entities and tile entities a minute after it empties, and one ticket keeps every loaded chunk in that dimension ticking. Tickets are saved with the world and come back after a restart, until released.
+
+MCP tool: `chunk_load`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x inside the chunk to hold, with z. Default is where the player stands. |
+| `--z` | integer | no |  | Block z, with x. |
+| `--dim` | integer | no |  | Dimension. Default is the player's, or the overworld on a server. |
+| `--radius` | integer | no | `0` | Also hold this many chunks out on every side. |
+| `--release` | boolean | no | `false` | Let the chunks go instead. Without x and z, everything Marionette holds, in every dimension. |
+| `--list` | boolean | no | `false` | Only list what Marionette holds. |
+
+Give at most one of `release`, `list`.
+
+Returns: dim, chunk (the centre chunk), forced and alreadyHeld, or released, and held: per dimension the tickets and chunks Marionette holds.
+
+```bash
+marionette chunk-load --x -1560 --z 350 --radius 1
 ```
 
 ### `block`

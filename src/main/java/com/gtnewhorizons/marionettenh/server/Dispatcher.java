@@ -40,12 +40,26 @@ public final class Dispatcher {
         default void cancel() {}
     }
 
+    /**
+     * Stops a command that is waiting when the game hits trouble, a death or crash screen say, rather than letting it
+     * sit until its timeout. Only a client has one.
+     */
+    public interface Watchdog {
+
+        /** Where the trouble stands as a command starts. Trouble its caller hasn't been told about counts as new. */
+        long mark();
+
+        /** The failure for trouble newer than the mark, or null. */
+        CommandException troubleSince(long mark);
+    }
+
     private static final class Job {
 
         final CommandSpec spec;
         final Map<String, Object> args;
         final CompletableFuture<Object> future = new CompletableFuture<>();
         Deferred deferred;
+        long troubleMark;
 
         Job(CommandSpec spec, Map<String, Object> args) {
             this.spec = spec;
@@ -57,9 +71,15 @@ public final class Dispatcher {
     private final ConcurrentLinkedQueue<Job> inbox = new ConcurrentLinkedQueue<>();
     private final List<Job> active = new ArrayList<>();
     private volatile long lastPumpMs;
+    private Watchdog watchdog;
 
     public Dispatcher(Map<String, Handler> handlers) {
         this.handlers = new LinkedHashMap<>(handlers);
+    }
+
+    /** Before the first pump. */
+    public void setWatchdog(Watchdog watchdog) {
+        this.watchdog = watchdog;
     }
 
     public long lastPumpMs() {
@@ -94,6 +114,17 @@ public final class Dispatcher {
                 if (result != null) {
                     job.future.complete(result);
                     active.remove(job);
+                    continue;
+                }
+                // After the poll, so a wait for the very screen that counts as trouble still gets its answer. Only on
+                // the phases wait-for checks in, for the same reason.
+                if (watchdog != null && (phase == Phase.CLIENT_END || phase == Phase.RENDER_START)) {
+                    CommandException trouble = watchdog.troubleSince(job.troubleMark);
+                    if (trouble != null) {
+                        cancelQuietly(job);
+                        job.future.completeExceptionally(trouble);
+                        active.remove(job);
+                    }
                 }
             } catch (Throwable t) {
                 cancelQuietly(job);
@@ -114,6 +145,7 @@ public final class Dispatcher {
             return;
         }
         try {
+            if (watchdog != null) job.troubleMark = watchdog.mark();
             Object result = handler.run(job.args);
             if (result instanceof Deferred) {
                 job.deferred = (Deferred) result;

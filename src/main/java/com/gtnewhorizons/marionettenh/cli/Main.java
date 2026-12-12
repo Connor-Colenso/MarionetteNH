@@ -138,6 +138,7 @@ public final class Main {
         }
         if ("expect".equals(command)) return print(Expectations.check(null, args));
         try (Targets targets = new Targets(dir, timeoutMs, takeOver)) {
+            targets.streamTo(line -> out.println(Json.write(line)));
             return print(targets.call(target, spec, args));
         }
     }
@@ -168,6 +169,7 @@ public final class Main {
         int failedExpects = 0;
         try (Targets targets = new Targets(dir, timeoutMs, takeOver);
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+            targets.streamTo(watched -> out.println(Json.write(watched)));
             String line;
             while ((line = stdin.readLine()) != null) {
                 List<String> tokens = tokenize(line);

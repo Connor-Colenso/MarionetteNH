@@ -54,6 +54,13 @@ public final class ControlServer {
     private final String tokenText;
     private final AtomicInteger connections = new AtomicInteger();
     private ServerSocket socket;
+    /** Trouble no reply has carried yet, handed out once. Only a client has it. */
+    private volatile Supplier<List<Object>> alerts;
+
+    /** Before start. */
+    public void setAlerts(Supplier<List<Object>> alerts) {
+        this.alerts = alerts;
+    }
 
     public ControlServer(Dispatcher dispatcher, Supplier<Map<String, Object>> hello, File gameDir) {
         this.dispatcher = dispatcher;
@@ -206,7 +213,21 @@ public final class ControlServer {
             if ("threads".equals(spec.name)) return new Reply(threads(id, args), false);
             return new Reply(ok(id, hello.get()), false);
         }
-        return new Reply(runOnClientThread(id, spec, args, request.get("timeoutMs")), false);
+        Map<String, Object> reply = runOnClientThread(id, spec, args, request.get("timeoutMs"));
+        // "alerts":false leaves them for whoever drives the game, for a watcher such as monitor
+        return new Reply(Boolean.FALSE.equals(request.get("alerts")) ? reply : withAlerts(spec, reply), false);
+    }
+
+    /**
+     * Trouble since the last reply rides along on this one, so nobody carries on blind after a death or crash screen.
+     * Not on events, which monitor polls all the time and which lists the same trouble anyway.
+     */
+    private Map<String, Object> withAlerts(CommandSpec spec, Map<String, Object> reply) {
+        Supplier<List<Object>> source = alerts;
+        if (source == null || "events".equals(spec.name)) return reply;
+        List<Object> unseen = source.get();
+        if (!unseen.isEmpty()) reply.put("alerts", unseen);
+        return reply;
     }
 
     private static Map<String, Object> threads(Object id, Map<String, Object> args) {
@@ -244,7 +265,15 @@ public final class ControlServer {
 
     private static Map<String, Object> failure(Object id, Throwable t) {
         if (t instanceof CommandException) {
-            return error(id, ((CommandException) t).code, t.getMessage());
+            Map<String, Object> out = error(id, ((CommandException) t).code, t.getMessage());
+            Map<String, Object> detail = ((CommandException) t).detail;
+            if (detail != null) {
+                Map<String, Object> error = (Map<String, Object>) out.get("error");
+                for (Map.Entry<String, Object> entry : detail.entrySet()) {
+                    error.putIfAbsent(entry.getKey(), entry.getValue());
+                }
+            }
+            return out;
         }
         Map<String, Object> out = error(id, "internal", String.valueOf(t));
         List<StackTraceElement> frames = Arrays.asList(t.getStackTrace());

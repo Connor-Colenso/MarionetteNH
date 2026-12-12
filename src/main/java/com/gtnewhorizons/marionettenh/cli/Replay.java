@@ -46,6 +46,96 @@ final class Replay {
 
     private Replay() {}
 
+    /**
+     * The folder with the newest launch record among the base folder and the instance and player folders next to it,
+     * or null when none has one. Games launched with --instance record into their own folder, so the base folder's
+     * record falls behind once every session launches an instance of its own.
+     */
+    static File newestRecordFolder(File base) {
+        File best = null;
+        long bestTime = Long.MIN_VALUE;
+        for (File folder : Owners.withSiblings(base.getPath())) {
+            File record = LaunchRecord.location(folder);
+            if (record.isFile() && record.lastModified() > bestTime) {
+                best = folder;
+                bestTime = record.lastModified();
+            }
+        }
+        return best;
+    }
+
+    /**
+     * The classpath with every jar from a project's build/libs swapped for the newest build of the same mod there. A
+     * dev run's classpath names its mod's jar by version, so after a rebuild the record still points at the old one,
+     * and a replay would quietly run old code. Swapped as from and to file names.
+     */
+    static String newestBuilds(String classpath, List<Map<String, Object>> swapped) {
+        String[] parts = classpath.split(java.util.regex.Pattern.quote(File.pathSeparator), -1);
+        for (int i = 0; i < parts.length; i++) {
+            File jar = new File(parts[i]);
+            if (!isBuildOutput(jar)) continue;
+            File newest = newestBuild(jar);
+            if (newest == null || newest.equals(jar)) continue;
+            parts[i] = newest.getPath();
+            Map<String, Object> swap = new LinkedHashMap<>();
+            swap.put("from", jar.getName());
+            swap.put("to", newest.getName());
+            swapped.add(swap);
+        }
+        return String.join(File.pathSeparator, parts);
+    }
+
+    /** A jar Gradle built into a project's build/libs, the only classpath entries a rebuild leaves behind. */
+    static boolean isBuildOutput(File jar) {
+        File libs = jar.getParentFile();
+        File build = libs == null ? null : libs.getParentFile();
+        return jar.getName()
+            .endsWith(".jar") && libs != null
+            && "libs".equals(libs.getName())
+            && build != null
+            && "build".equals(build.getName());
+    }
+
+    /**
+     * The newest jar next to this one of the same kind (-dev, -sources, plain and so on) and the same mod, by its
+     * mcmod.info modids, or by the name before its first dash when the old jar is gone. Null when there's none.
+     */
+    static File newestBuild(File jar) {
+        File[] inside = jar.getParentFile()
+            .listFiles();
+        if (inside == null) return null;
+        String kind = kind(jar.getName());
+        java.util.Set<String> ids = jar.isFile() ? ModJars.modIds(jar) : new HashSet<String>();
+        String stem = stem(jar.getName());
+        File best = jar.isFile() ? jar : null;
+        long bestTime = best == null ? Long.MIN_VALUE : best.lastModified();
+        for (File other : inside) {
+            String name = other.getName();
+            if (!other.isFile() || !name.endsWith(".jar") || other.lastModified() <= bestTime) continue;
+            if (!kind(name).equals(kind)) continue;
+            if (ids.isEmpty() ? !stem(name).equals(stem)
+                : !ModJars.modIds(other)
+                    .equals(ids))
+                continue;
+            best = other;
+            bestTime = other.lastModified();
+        }
+        return best;
+    }
+
+    private static String kind(String name) {
+        String bare = name.substring(0, name.length() - ".jar".length());
+        for (String kind : new String[] { "-dev", "-sources", "-api", "-javadoc", "-deobf" }) {
+            if (bare.endsWith(kind)) return kind;
+        }
+        return "";
+    }
+
+    private static String stem(String name) {
+        int dash = name.indexOf('-');
+        return (dash < 0 ? name : name.substring(0, dash)).toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** The second player's folder next to the first, made on first use. */
     static File cloneFolder(File base, String username) throws IOException {
         if (!username.matches("[A-Za-z0-9_]{1,16}")) {

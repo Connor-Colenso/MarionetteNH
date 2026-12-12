@@ -9,7 +9,9 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
@@ -24,6 +26,8 @@ final class Connection implements Closeable {
     private final BufferedReader in;
     private final String token;
     private long nextId = 1;
+    private final List<Object> alerts = new ArrayList<>();
+    private boolean leaveAlerts;
 
     Connection(ControlFile control) throws IOException {
         token = control.token;
@@ -42,13 +46,34 @@ final class Connection implements Closeable {
         request.put("cmd", command);
         request.put("args", args);
         request.put("timeoutMs", timeoutMs);
+        if (leaveAlerts) request.put("alerts", false);
         out.write((Json.write(request) + "\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
         long wait = Math.max(timeoutMs, CommandTable.ownWaitMs(args));
         socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, wait + 15_000));
         String line = in.readLine();
         if (line == null) throw new IOException("the game closed the connection");
-        return (Map<String, Object>) Json.parse(line);
+        Map<String, Object> reply = (Map<String, Object>) Json.parse(line);
+        Object carried = reply.get("alerts");
+        if (carried instanceof List) alerts.addAll((List<?>) carried);
+        return reply;
+    }
+
+    /**
+     * Asks the game to keep its alerts for the session driving it. For a connection that only watches, which would
+     * otherwise take them from the replies they are meant for.
+     */
+    Connection leaveAlerts() {
+        leaveAlerts = true;
+        return this;
+    }
+
+    /**
+     * Every alert the replies on this connection carried. The game hands each one out once, so a caller that keeps a
+     * reply to itself passes these on.
+     */
+    List<Object> alerts() {
+        return alerts;
     }
 
     @Override

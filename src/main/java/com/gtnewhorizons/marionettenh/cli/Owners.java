@@ -40,7 +40,7 @@ final class Owners {
     static final String RELATIVE_PATH = "marionette/owner.json";
 
     /** Commands that only read, so any session may send them to any game. */
-    private static final Set<String> READ_ONLY = new HashSet<>(Arrays.asList("hello", "logs"));
+    private static final Set<String> READ_ONLY = new HashSet<>(Arrays.asList("hello", "logs", "monitor", "mods-in-use"));
 
     private Owners() {}
 
