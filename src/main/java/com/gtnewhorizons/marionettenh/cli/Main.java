@@ -57,6 +57,8 @@ public final class Main {
                 dir = MsysPaths.toNative(value);
             } else if ("--timeout".equals(flag)) {
                 timeoutMs = (long) (Double.parseDouble(value) * 1000);
+            } else if ("--stall".equals(flag)) {
+                Connection.stallLimitMs = (long) (Double.parseDouble(value) * 1000);
             } else {
                 return usage("unknown option " + flag);
             }

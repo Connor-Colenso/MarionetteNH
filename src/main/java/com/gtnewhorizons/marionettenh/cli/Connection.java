@@ -1,13 +1,17 @@
 package com.gtnewhorizons.marionettenh.cli;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,20 +25,41 @@ import com.gtnewhorizons.marionettenh.command.Json;
 /** One attached session with a running game. */
 final class Connection implements Closeable {
 
+    /**
+     * How long the game may go without running a frame (a client) or a tick (a server) before a call stops waiting for
+     * its reply, rather than sitting out the whole timeout on a game that's hung. 0 turns it off. --stall or
+     * MARIONETTE_STALL_SECONDS.
+     */
+    static long stallLimitMs = stallFromEnvironment();
+
+    /**
+     * The limit while the client is busy with something that blocks it for a long time on purpose: loading a world or
+     * reloading resources. Both can take a minute in a full pack with no frame at all.
+     */
+    static final long SLOW_STALL_MS = 300_000;
+
+    /** How often a call waiting for its reply checks the game is still running. */
+    static long probeEveryMs = 5_000;
+
+    private static final String[] SLOW_FRAMES = { "launchIntegratedServer", "func_71371_a", "refreshResources",
+        "func_110436_a", "loadWorld", "func_71353_a" };
+
+    private final ControlFile control;
     private final Socket socket;
     private final OutputStream out;
-    private final BufferedReader in;
+    private final InputStream in;
     private final String token;
     private long nextId = 1;
     private final List<Object> alerts = new ArrayList<>();
     private boolean leaveAlerts;
 
     Connection(ControlFile control) throws IOException {
+        this.control = control;
         token = control.token;
         socket = new Socket(InetAddress.getLoopbackAddress(), control.port);
         socket.setTcpNoDelay(true);
         out = socket.getOutputStream();
-        in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+        in = new BufferedInputStream(socket.getInputStream());
     }
 
     /** Sends a command and blocks for the reply. The socket read timeout backs up the server's own timeout. */
@@ -50,13 +75,104 @@ final class Connection implements Closeable {
         out.write((Json.write(request) + "\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
         long wait = Math.max(timeoutMs, CommandTable.ownWaitMs(args));
-        socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, wait + 15_000));
-        String line = in.readLine();
-        if (line == null) throw new IOException("the game closed the connection");
-        Map<String, Object> reply = (Map<String, Object>) Json.parse(line);
-        Object carried = reply.get("alerts");
-        if (carried instanceof List) alerts.addAll((List<?>) carried);
-        return reply;
+        long deadline = System.currentTimeMillis() + wait + 15_000;
+        Object id = request.get("id");
+        while (true) {
+            Map<String, Object> reply = readReply(deadline, command);
+            // A reply to an earlier call that stopped waiting on a stall, which came once the game did
+            if (reply.containsKey("id") && !id.equals(reply.get("id")) && !"stalled".equals(code(reply))) continue;
+            Object carried = reply.get("alerts");
+            if (carried instanceof List) alerts.addAll((List<?>) carried);
+            return reply;
+        }
+    }
+
+    /**
+     * Waits for the next reply line, checking every few seconds that the game is still running frames. Reads bytes
+     * itself so a check in the middle of a long reply loses none of it.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> readReply(long deadline, String command) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        long noAnswerSince = 0;
+        while (true) {
+            long left = deadline - System.currentTimeMillis();
+            if (left <= 0) throw new SocketTimeoutException("no reply from the game in time");
+            socket.setSoTimeout((int) Math.max(1, Math.min(left, probeEveryMs)));
+            try {
+                int b;
+                while ((b = in.read()) != -1) {
+                    if (b == '\n')
+                        return (Map<String, Object>) Json.parse(new String(line.toByteArray(), StandardCharsets.UTF_8));
+                    line.write(b);
+                }
+                throw new IOException("the game closed the connection");
+            } catch (SocketTimeoutException e) {
+                if (System.currentTimeMillis() >= deadline) throw e;
+                Map<String, Object> hello = probe("hello", new LinkedHashMap<>());
+                long now = System.currentTimeMillis();
+                if (hello == null) {
+                    if (noAnswerSince == 0) noAnswerSince = now;
+                } else {
+                    noAnswerSince = 0;
+                }
+                Map<String, Object> stalled = Stall
+                    .check(hello, noAnswerSince == 0 ? 0 : now - noAnswerSince, stallLimitMs);
+                if (stalled != null) return Stall.reply(stalled, command, this::probe);
+            }
+        }
+    }
+
+    /**
+     * One command on a connection of its own, for checking on the game while this one waits. Only for commands the
+     * game answers on its socket thread, which still answer when the game is hung. Null when it doesn't answer.
+     */
+    @SuppressWarnings("unchecked")
+    Map<String, Object> probe(String command, Map<String, Object> args) {
+        try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), control.port)) {
+            probe.setSoTimeout(5_000);
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("id", 1L);
+            request.put("token", token);
+            request.put("cmd", command);
+            request.put("args", args);
+            request.put("alerts", false);
+            OutputStream o = probe.getOutputStream();
+            o.write((Json.write(request) + "\n").getBytes(StandardCharsets.UTF_8));
+            o.flush();
+            String answer = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8))
+                .readLine();
+            if (answer == null) return null;
+            Map<String, Object> reply = (Map<String, Object>) Json.parse(answer);
+            return Boolean.TRUE.equals(reply.get("ok")) ? (Map<String, Object>) reply.get("result") : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Object code(Map<String, Object> reply) {
+        Object error = reply.get("error");
+        return error instanceof Map ? ((Map<?, ?>) error).get("code") : null;
+    }
+
+    static boolean slowFrame(List<?> stack) {
+        if (stack == null) return false;
+        for (Object frame : stack) {
+            for (String slow : SLOW_FRAMES) {
+                if (String.valueOf(frame)
+                    .contains("." + slow + "(")) return true;
+            }
+        }
+        return false;
+    }
+
+    private static long stallFromEnvironment() {
+        String value = System.getenv("MARIONETTE_STALL_SECONDS");
+        try {
+            return value == null || value.isEmpty() ? 90_000 : (long) (Double.parseDouble(value) * 1000);
+        } catch (NumberFormatException e) {
+            return 90_000;
+        }
     }
 
     /**
@@ -81,7 +197,7 @@ final class Connection implements Closeable {
         socket.close();
     }
 
-    private static final String[] USUAL_DIRS = { ".", "run/client", "run/fullpack/Client" };
+    private static final String[] USUAL_DIRS = { ".", "run/client", "run/fullpack/Client", "run/fullpack/Client17" };
 
     /**
      * Finds the game: --dir, then MARIONETTE_DIR, then a game this session launched in or next to the usual places
@@ -105,7 +221,7 @@ final class Connection implements Closeable {
             }
         }
         if (newest != null) return newest;
-        for (String candidate : new String[] { "run/client", "run/fullpack/Client" }) {
+        for (String candidate : new String[] { "run/client", "run/fullpack/Client", "run/fullpack/Client17" }) {
             if (new File(candidate, "logs").isDirectory()) return new File(candidate);
         }
         return new File(".");

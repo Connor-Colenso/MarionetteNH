@@ -87,6 +87,11 @@ public final class CommandTable {
                 "Start the game from a Gradle task and block until it has loaded. Fails straight away if the launch dies. FML's missing blocks/items screen and other startup questions get answered yes (pass --jvm -Dfml.queryResult=cancel for no).")
                 .arg(string("task", "Gradle task to run.").def("runClient"))
                 .arg(string("command", "Run this shell command instead of Gradle. Needs --dir."))
+                .arg(
+                    string(
+                        "gradle-args",
+                        "More Gradle arguments, space separated. To test another repo's mod in this repo's Java 17 pack:"
+                            + " --task runFullPackClient17 --gradle-args -PfullPack.extraMods=../GT5-Unofficial/build/libs/gregtech.jar"))
                 .arg(string("project", "Folder with gradlew in it. Default is the current folder."))
                 .arg(
                     string(
@@ -202,6 +207,21 @@ public final class CommandTable {
                         + " none is running.")
                 .cliOnly()
                 .example("marionette --dir run/fullpack/Client mods-in-use")
+                .build(),
+            CommandSpec.of(
+                "instances",
+                SESSION,
+                "List the folders launch --instance and --username made next to this game folder, or remove some. Most"
+                    + " of such a folder is links into the base (mods, config and more), so never delete one by hand:"
+                    + " --remove takes the links away first and only then deletes what's left.")
+                .arg(string("remove", "Instance names, comma separated, to remove. Refused while a game runs in one."))
+                .arg(bool("force", "Also remove one another session launched last, saves and all.").def(Boolean.FALSE))
+                .returns(
+                    "base, and instances with name, dir, session and mine (who launched it last), live, pid, lastUsed"
+                        + " and ownBytes (not counting what's behind a link). With remove, removed (freedBytes each)"
+                        + " and refused with a reason, or code refused when nothing could go.")
+                .cliOnly()
+                .example("marionette --dir run/fullpack/Client instances --remove titletest")
                 .build(),
             CommandSpec.of(
                 "monitor",

@@ -41,6 +41,7 @@ final class Launcher {
         if ("link-scan".equals(spec.name)) return LinkScan.run(args, explicitDir);
         if ("stop".equals(spec.name)) return stop(args, Connection.findGameDir(explicitDir));
         if ("mods-in-use".equals(spec.name)) return SharedMods.report(Connection.findGameDir(explicitDir));
+        if ("instances".equals(spec.name)) return Instances.run(args, Connection.findGameDir(explicitDir));
         return failure("internal", spec.name + " has no CLI handler here");
     }
 
@@ -182,6 +183,12 @@ final class Launcher {
         } else {
             List<String> gradle = launchCommand(project, task, command);
             if (instance != null) gradle.addAll(1 + gradle.indexOf("--console=plain"), instanceArgs(gameDir, task));
+            Object gradleArgs = args.get("gradle-args");
+            if (gradleArgs != null && command == null) gradle.addAll(
+                1 + gradle.indexOf("--console=plain"),
+                Arrays.asList(
+                    ((String) gradleArgs).trim()
+                        .split("\\s+")));
             builder = new ProcessBuilder(gradle);
             builder.directory(project);
         }
@@ -353,6 +360,11 @@ final class Launcher {
                     }
                     result.put("server", server);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
+                    // safe runs where the world is, which is the server's game, not this one
+                    result.put(
+                        "safe",
+                        "not run here, the world is on the server: marionette @server safe --player <name>, and read"
+                            + " its reply");
                 }
             }
             alerts.addAll(connection.alerts());
@@ -579,8 +591,8 @@ final class Launcher {
             "    def moved = graph.allTasks.findAll { (it.name == " + name
                 + " || it.path == "
                 + name
-                + ") && it instanceof JavaExec }",
-            "    if (moved.isEmpty()) throw new GradleException('marionette launch --instance: no JavaExec task called ' + "
+                + ") && it.hasProperty('workingDir') }",
+            "    if (moved.isEmpty()) throw new GradleException('marionette launch --instance: no task with a workingDir called ' + "
                 + name
                 + ")",
             "    moved.each { it.workingDir = new File(" + folder + ") }",

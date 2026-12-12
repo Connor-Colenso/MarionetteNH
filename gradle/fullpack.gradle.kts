@@ -7,6 +7,8 @@
  *
  * Tasks:
  *   runFullPackClient   Java 8 client from the mmcprism-java8 zip, launched like runObfClient
+ *   runFullPackClient17 Java 17+ client from the mmcprism-java17 zip, launched the way Prism would from the zip's
+ *                       patches, with the libraries they name downloaded into the cache below
  *   runFullPackServer   Java 17+ server from the server-java17 zip, launched via lwjgl3ify-forgePatches
  *
  * Both are JavaExec tasks: use --debug-jvm or IntelliJ's Debug action on the Gradle task to attach a debugger.
@@ -21,6 +23,7 @@
  *   fullPack.xmx          Max heap. Default: 6G
  *   fullPack.jvmArgs      Extra JVM args, space separated.
  *   fullPack.serverJava   Java version for the server. Default: 21
+ *   fullPack.clientJava   Java version for runFullPackClient17. Default: 21
  *   fullPack.acceptEula   true to write eula=true for the server, signifying you accept the Minecraft EULA.
  *   fullPack.repo         GitHub repo to pull releases from. Default: GTNewHorizons/GTNH-Daily-Builds
  *
@@ -38,6 +41,8 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 abstract class SetupFullPackTask : DefaultTask() {
     @get:Input
@@ -80,6 +85,13 @@ abstract class SetupFullPackTask : DefaultTask() {
         val tag = release?.get("tag_name") as String? ?: installed!!
         if (tag == installed) {
             logger.lifecycle("Full pack: using installed $tag in $instance")
+            // Installed before the launch files were kept: take them from the cached zip if it's still there
+            if (!File(instance, PRISM_DIR).isDirectory) {
+                val pattern = Regex(assetPattern.get())
+                cacheDir.get().asFile.listFiles()
+                    ?.firstOrNull { pattern.containsMatchIn(it.name) && it.name.contains(tag) }
+                    ?.let { extract(it, instance, keepExisting = true, launchFilesOnly = true) }
+            }
             return
         }
 
@@ -167,13 +179,23 @@ abstract class SetupFullPackTask : DefaultTask() {
         return target
     }
 
-    private fun extract(zip: File, instance: File, keepExisting: Boolean) {
+    private fun extract(zip: File, instance: File, keepExisting: Boolean, launchFilesOnly: Boolean = false) {
         val root = instance.canonicalFile
         ZipFile(zip).use { zf ->
             // Prism zips nest the game dir as "<instance name>/.minecraft/", server zips are flat.
             val nested = zf.entries().asSequence().any { "/.minecraft/" in it.name }
             for (entry in zf.entries()) {
-                val path = if (nested) entry.name.substringAfter("/.minecraft/", "") else entry.name
+                // Prism's launch recipe (patches, mmc-pack.json and the libraries it ships) sits next to .minecraft
+                val launchFile = nested && "/.minecraft/" !in entry.name &&
+                    entry.name.substringAfter('/', "").let {
+                        it.startsWith("patches/") || it.startsWith("libraries/") || it == "mmc-pack.json"
+                    }
+                val path = when {
+                    launchFile -> PRISM_DIR + "/" + entry.name.substringAfter('/')
+                    launchFilesOnly -> ""
+                    nested -> entry.name.substringAfter("/.minecraft/", "")
+                    else -> entry.name
+                }
                 if (path.isEmpty()) continue
                 val out = File(root, path).canonicalFile
                 if (!out.toPath().startsWith(root.toPath())) throw GradleException("Bad zip entry ${entry.name}")
@@ -199,6 +221,9 @@ abstract class SetupFullPackTask : DefaultTask() {
     }
 
     companion object {
+        /** Where a Prism zip's launch recipe is kept, for runFullPackClient17. */
+        const val PRISM_DIR = ".fullpack/prism"
+
         /** Files a player or server admin edits; never overwritten when updating to a new daily. */
         val USER_FILES = setOf(
             "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "eula.txt", "server.properties",
@@ -277,6 +302,213 @@ abstract class PrepareFullPackModsTask : DefaultTask() {
     }
 }
 
+/**
+ * Starts a client from a Prism zip's launch files (see [PrismLaunch]). A task of its own rather than a JavaExec: the
+ * classpath and main class are only known once setup has run, and a JavaExec with the configuration cache ignores a
+ * main class set while it runs.
+ */
+abstract class RunPrismClientTask : DefaultTask() {
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    @get:Internal
+    abstract val prismDir: DirectoryProperty
+
+    @get:Internal
+    abstract val libraryCache: DirectoryProperty
+
+    @get:Internal
+    abstract val assetsDir: DirectoryProperty
+
+    @get:Nested
+    abstract val javaLauncher: Property<JavaLauncher>
+
+    @get:Input
+    abstract val maxHeap: Property<String>
+
+    @get:Input
+    abstract val extraJvmArgs: ListProperty<String>
+
+    @get:Input
+    abstract val username: Property<String>
+
+    /** The game folder. Plain, so marionette launch --instance can point it at another folder. */
+    @get:Internal
+    var workingDir: File = File(".")
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun run() {
+        val gameDir = workingDir.absoluteFile
+        val launch = PrismLaunch.resolve(
+            prismDir.get().asFile, libraryCache.get().asFile, gameDir, assetsDir.get().asFile, username.get(), logger)
+        val java = javaLauncher.get().executablePath.asFile.absolutePath
+        val command = listOf("-Xms" + maxHeap.get(), "-Xmx" + maxHeap.get(), "-Dfml.readTimeout=180") +
+            launch.jvmArgs + extraJvmArgs.get() +
+            listOf("-cp", launch.classpath.joinToString(File.pathSeparator) { it.absolutePath }, launch.mainClass) +
+            launch.gameArgs
+        logger.lifecycle("Full pack: starting ${launch.mainClass} with ${launch.classpath.size} jars on $java")
+        val result = execOperations.exec {
+            executable = java
+            workingDir(gameDir)
+            args(command)
+            isIgnoreExitValue = true
+        }
+        logger.lifecycle("Full pack: the game exited with ${result.exitValue}")
+    }
+}
+
+/**
+ * Builds the launch Prism would make from a Prism zip's patches: classpath, JVM arguments, main class and game
+ * arguments. Libraries come from the URLs in the patches, checked against their sha1 and cached in [libraries], so it
+ * needs no launcher installed. Later components override earlier ones by group and artifact, as in Prism, so Forge's
+ * Guava replaces Minecraft's.
+ */
+class PrismLaunch(
+    val classpath: List<File>, val jvmArgs: List<String>, val mainClass: String, val gameArgs: List<String>) {
+    companion object {
+        fun resolve(
+            prism: File, libraries: File, gameDir: File, assets: File, username: String, logger: org.gradle.api.logging.Logger
+        ): PrismLaunch {
+            val patchDir = File(prism, "patches")
+            if (!patchDir.isDirectory) {
+                throw GradleException("No Prism launch files in $prism. Run with -PfullPack.update=true to reinstall the daily")
+            }
+            val slurper = JsonSlurper()
+            // In the order mmc-pack.json lists the components, as Prism does
+            val pack = File(prism, "mmc-pack.json")
+            val components = if (!pack.isFile) emptyList() else
+                ((slurper.parse(pack) as Map<*, *>)["components"] as List<*>).map { (it as Map<*, *>)["uid"] as String }
+            val patches = patchDir.listFiles { f -> f.name.endsWith(".json") }!!
+                .map { slurper.parse(it) as Map<*, *> }
+                .sortedWith(compareBy(
+                    { components.indexOf(it["uid"]).let { i -> if (i < 0) Int.MAX_VALUE else i } },
+                    { (it["order"] as Number?)?.toInt() ?: 0 }))
+            val os = System.getProperty("os.name").lowercase().let {
+                when {
+                    it.contains("win") -> "windows"
+                    it.contains("mac") -> "osx"
+                    else -> "linux"
+                }
+            }
+            val arm = System.getProperty("os.arch").lowercase().let { it.contains("aarch64") || it.contains("arm64") }
+            val http = java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()
+
+            val byArtifact = LinkedHashMap<String, File>()
+            val shipped = ArrayList<File>()
+            for (patch in patches) {
+                @Suppress("UNCHECKED_CAST")
+                val libs = ((patch["libraries"] ?: emptyList<Any>()) as List<Map<*, *>>) +
+                    ((patch["+libraries"] ?: emptyList<Any>()) as List<Map<*, *>>)
+                for (lib in libs) {
+                    if (!allowed(lib["rules"] as List<*>?, os, arm)) continue
+                    val name = lib["name"] as String
+                    val parts = name.split(':')
+                    if (!nativesMatch(parts[1], os, arm)) continue
+                    val artifact = (lib["downloads"] as Map<*, *>?)?.get("artifact") as Map<*, *>?
+                    val file = when {
+                        artifact != null -> fetch(http, artifact, File(libraries, mavenPath(parts)), logger)
+                        // Shipped in the zip's libraries folder, like lwjgl3ify's forgePatches
+                        lib["downloads"] == null -> File(prism, "libraries/" + parts[1] + "-" + parts[2] +
+                            (if (parts.size > 3) "-" + parts[3] else "") + ".jar")
+                            .also { if (!it.isFile) throw GradleException("$name isn't in the zip's libraries ($it)") }
+                        // Classifier-only natives of LWJGL 2, which a Java 17+ launch doesn't use
+                        else -> continue
+                    }
+                    if (lib["downloads"] == null) shipped.add(file)
+                    else byArtifact[parts[0] + ":" + parts[1] + ":" + (if (parts.size > 3) parts[3] else "")] = file
+                }
+            }
+            val minecraft = patches.first { it["uid"] == "net.minecraft" }
+            val mainJar = minecraft["mainJar"] as Map<*, *>
+            val jar = fetch(
+                http, (mainJar["downloads"] as Map<*, *>)["artifact"] as Map<*, *>,
+                File(libraries, mavenPath((mainJar["name"] as String).split(':'))), logger)
+
+            val jvm = patches.flatMap { (it["+jvmArgs"] as List<*>?)?.map { a -> a.toString() } ?: emptyList() }
+            val main = patches.mapNotNull { it["mainClass"] as String? }.last()
+            val assetIndex = (minecraft["assetIndex"] as Map<*, *>?)?.get("id") as String? ?: "1.7.10"
+            val values = mapOf(
+                "auth_player_name" to username, "version_name" to (minecraft["version"] as String? ?: "1.7.10"),
+                "game_directory" to gameDir.absolutePath, "assets_root" to assets.absolutePath,
+                "assets_index_name" to assetIndex, "auth_uuid" to "0", "auth_access_token" to "0",
+                "user_properties" to "{}", "user_type" to "legacy")
+            val game = (minecraft["minecraftArguments"] as String).split(' ').filter { it.isNotBlank() }
+                .map { arg -> Regex("\\$\\{(\\w+)}").replace(arg) { values[it.groupValues[1]] ?: it.value } }
+                .toMutableList()
+            patches.flatMap { (it["+tweakers"] as List<*>?) ?: emptyList<Any>() }
+                .forEach { game += listOf("--tweakClass", it.toString()) }
+            return PrismLaunch(shipped + byArtifact.values + jar, jvm, main, game)
+        }
+
+        /** Prism's rules: the last one that applies wins, os names like windows, windows-arm64, osx, linux. */
+        private fun allowed(rules: List<*>?, os: String, arm: Boolean): Boolean {
+            if (rules.isNullOrEmpty()) return true
+            var allow = false
+            for (rule in rules.map { it as Map<*, *> }) {
+                val name = (rule["os"] as Map<*, *>?)?.get("name") as String?
+                if (name == null || name == os || name == "$os-arm64" && arm) allow = rule["action"] == "allow"
+            }
+            return allow
+        }
+
+        /** LWJGL 3 ships a natives jar per os and arch, only this machine's goes on the classpath. */
+        private fun nativesMatch(artifact: String, os: String, arm: Boolean): Boolean {
+            val natives = Regex("natives-(windows|linux|macos|osx|freebsd)(?:-(.+))?$").find(artifact) ?: return true
+            val nativeOs = natives.groupValues[1].let { if (it == "macos") "osx" else it }
+            val arch = natives.groupValues[2]
+            return nativeOs == os && (if (arm) arch == "arm64" else arch.isEmpty())
+        }
+
+        private fun mavenPath(parts: List<String>): String {
+            val (group, artifact, version) = parts
+            val classifier = if (parts.size > 3) "-" + parts[3] else ""
+            return group.replace('.', '/') + "/$artifact/$version/$artifact-$version$classifier.jar"
+        }
+
+        private fun fetch(
+            http: java.net.http.HttpClient, artifact: Map<*, *>, target: File, logger: org.gradle.api.logging.Logger
+        ): File {
+            val sha1 = artifact["sha1"] as String?
+            if (target.isFile && (sha1 == null || sha1Of(target) == sha1)) return target
+            val url = artifact["url"] as String
+            logger.lifecycle("Full pack: downloading $url")
+            target.parentFile.mkdirs()
+            val part = File(target.parentFile, target.name + ".part")
+            val response = http.send(
+                java.net.http.HttpRequest.newBuilder(URI(url)).header("User-Agent", "gtnh-fullpack-gradle").build(),
+                java.net.http.HttpResponse.BodyHandlers.ofFile(part.toPath()))
+            if (response.statusCode() != 200) {
+                part.delete()
+                throw GradleException("Download of $url failed: HTTP ${response.statusCode()}")
+            }
+            if (sha1 != null && sha1Of(part) != sha1) {
+                part.delete()
+                throw GradleException("Download of $url is corrupt, sha1 isn't $sha1")
+            }
+            java.nio.file.Files.move(
+                part.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            return target
+        }
+
+        private fun sha1Of(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-1")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    }
+}
+
 fun fullPackProperty(name: String) = providers.gradleProperty("fullPack.$name")
 
 val fullPackDir = layout.projectDirectory.dir(fullPackProperty("dir").getOrElse("run/fullpack"))
@@ -328,6 +560,22 @@ tasks.register<RunMinecraftTask>("runFullPackClient", Distribution.CLIENT).confi
     mcExtExtraRunJvmArguments.set(emptyList())
     extraJvmArgs.set(fullPackJvmArgs)
     maxHeapSize = fullPackXmx
+}
+
+tasks.register<RunPrismClientTask>("runFullPackClient17") {
+    group = fullPackGroup
+    description = "Runs the GTNH daily client (Java 17+) with this mod, as Prism would"
+    dependsOn(prepareFullPackClient17, "downloadVanillaAssets")
+    workingDir = fullPackDir.dir("Client17").asFile
+    prismDir.set(fullPackDir.dir("Client17/" + SetupFullPackTask.PRISM_DIR))
+    libraryCache.set(File(fullPackCache, "libraries"))
+    assetsDir.set(File(gradle.gradleUserHomeDir, "caches/retro_futura_gradle/assets"))
+    javaLauncher.set(project.extensions.getByType<JavaToolchainService>().launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(fullPackProperty("clientJava").getOrElse("21")))
+    })
+    maxHeap.set(fullPackXmx)
+    extraJvmArgs.set(fullPackJvmArgs)
+    username.set("Developer")
 }
 
 tasks.register<JavaExec>("runFullPackServer") {

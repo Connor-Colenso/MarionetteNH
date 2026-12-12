@@ -94,6 +94,16 @@ game next to a running one goes in with `--replay`, and `--install` of the same 
 bin/marionette --dir run/fullpack/Client mods-in-use
 ```
 
+Instance and `--username` folders stay after their game stops. Most of one is links into its base folder, so deleting
+it by hand can delete through a link into the base's `mods/` or `config/`. `instances` lists them with who launched
+each last and how much is their own, and `--remove` takes the links away first and only then deletes the rest. It
+won't touch a folder a game is running in, or one another session launched last unless `--force`:
+
+```bash
+bin/marionette --dir run/fullpack/Client instances
+bin/marionette --dir run/fullpack/Client instances --remove titletest
+```
+
 With several games open their windows all have the same title, so a session's game says whose it is in its title bar.
 `launch` puts `Claude: <session>` there as soon as the mod loads, with the instance or `--username` after it, and
 `--label` picks the text instead. `window-title --text` changes it on a game that's already up, such as one you took
@@ -146,6 +156,13 @@ is trouble, and three things happen:
 
 `launch` fails with code `crashed` as soon as the game writes a crash report while loading, even when it stays up on a
 crash screen, and with `trouble` when it comes up on one. `hello` has `trouble` while such a screen is open.
+
+A game that hangs is caught too. A hung client thread never gets to a command or its timeout, so while a command waits
+for its reply the CLI checks every few seconds that the game still runs frames (ticks, for a server). Once it hasn't for
+90 seconds, the command stops with code `stalled` and the stacks of the client and server threads, which is usually
+enough to see the deadlock. Loading a world or reloading resources gets 300 seconds, since both run no frames for a
+while in a full pack. `--stall SECONDS` or `MARIONETTE_STALL_SECONDS` changes the limit, 0 turns it off. The command
+may still run if the game comes back, and its late reply is dropped rather than taken for the next one.
 
 To hear about it without asking, `monitor` prints a JSON line for each thing worth knowing as it happens: trouble,
 `ready` when a load finishes, world changes, a new crash report, `stalled` when the client thread stops drawing, log
@@ -218,6 +235,9 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
 | copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
+| deleting an `--instance` folder by hand | `instances --remove`, which never follows a link into the base |
+| sitting out a command's timeout on a hung game | nothing, a call stops with `stalled` and the stuck threads' stacks after 90 seconds without a frame |
+| `./gradlew runFullPackClient` and a few minutes' wait | `--task runFullPackClient17`, in a world in about a third of the time |
 | a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |
 | polling `state` to spot a death, disconnect or crash screen, or a wait sitting out its timeout on one | nothing, waits stop with code `trouble` and replies carry `alerts`. `monitor --until trouble` to be told while doing something else |
@@ -333,14 +353,18 @@ step or unfreeze, same as clicking while paused.
 
 ```bash
 ./gradlew runFullPackClient
+./gradlew runFullPackClient17
 ```
 
 `gradle/fullpack.gradle.kts` (from GT5-Unofficial) downloads a GTNH daily, swaps this mod's reobfuscated jar in and runs
-the whole pack on Java 8. Instances live in `run/fullpack`. Everything reflective goes through `Reflect` with MCP and SRG
-names, since a real pack only has SRG.
+the whole pack. Instances live in `run/fullpack`. Everything reflective goes through `Reflect` with MCP and SRG names,
+since a real pack only has SRG.
 
-For Java 17+, run `./gradlew prepareFullPackClient17`, then `scripts/run_fullpack17.py --zip <the daily's java17 zip>`.
-It builds the launch from the patches in the zip and takes libraries from Prism's cache.
+`runFullPackClient` runs the Java 8 pack in `run/fullpack/Client`. `runFullPackClient17` runs the Java 17+ pack in
+`run/fullpack/Client17` on Java 21 (`-PfullPack.clientJava`), started the way Prism would from the patches in the
+daily's zip, with the libraries they name downloaded once into Gradle's cache. Here a `launch --replay` of it is in a
+world in about 70 seconds, where the Java 8 pack takes 150 to 250. With `launch --structural --java jbr` it takes any
+class change in a hot swap. Use the Java 8 one when a bug might be Java 8's or LWJGL 2's.
 
 ## Building
 

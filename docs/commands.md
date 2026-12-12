@@ -32,6 +32,7 @@ Answered by the CLI itself, no running game needed.
 | --- | --- | --- | --- | --- |
 | `--task` | string | no | `runClient` | Gradle task to run. |
 | `--command` | string | no |  | Run this shell command instead of Gradle. Needs --dir. |
+| `--gradle-args` | string | no |  | More Gradle arguments, space separated. To test another repo's mod in this repo's Java 17 pack: --task runFullPackClient17 --gradle-args -PfullPack.extraMods=../GT5-Unofficial/build/libs/gregtech.jar |
 | `--project` | string | no |  | Folder with gradlew in it. Default is the current folder. |
 | `--world` | string | no |  | Also load or create this world and wait until you are in it, then make the player safe (see safe) unless --safe false. |
 | `--safe` | boolean | no | `true` | With --world, run safe once in the world: creative, flying, peaceful, no mob spawning and no hostile mob near. false for a test that needs survival or mobs. |
@@ -89,6 +90,25 @@ Returns: mods (the real folder, links followed), games with dir, session, pid an
 
 ```bash
 marionette --dir run/fullpack/Client mods-in-use
+```
+
+### `instances`
+
+List the folders launch --instance and --username made next to this game folder, or remove some. Most of such a folder is links into the base (mods, config and more), so never delete one by hand: --remove takes the links away first and only then deletes what's left.
+
+MCP tool: `instances`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--remove` | string | no |  | Instance names, comma separated, to remove. Refused while a game runs in one. |
+| `--force` | boolean | no | `false` | Also remove one another session launched last, saves and all. |
+
+Returns: base, and instances with name, dir, session and mine (who launched it last), live, pid, lastUsed and ownBytes (not counting what's behind a link). With remove, removed (freedBytes each) and refused with a reason, or code refused when nothing could go.
+
+```bash
+marionette --dir run/fullpack/Client instances --remove titletest
 ```
 
 ### `monitor`
