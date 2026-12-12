@@ -33,7 +33,9 @@ Answered by the CLI itself, no running game needed.
 | `--task` | string | no | `runClient` | Gradle task to run. |
 | `--command` | string | no |  | Run this shell command instead of Gradle. Needs --dir. |
 | `--project` | string | no |  | Folder with gradlew in it. Default is the current folder. |
-| `--world` | string | no |  | Also load or create this world and wait until you are in it. |
+| `--world` | string | no |  | Also load or create this world and wait until you are in it, then make the player safe (see safe) unless --safe false. |
+| `--safe` | boolean | no | `true` | With --world, run safe once in the world: creative, flying, peaceful, no mob spawning and no hostile mob near. false for a test that needs survival or mobs. |
+| `--sound` | boolean | no | `false` | Keep the game's sound on. By default it starts muted, saved in options.txt as well, and hello says muted. |
 | `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
 | `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
@@ -798,6 +800,26 @@ Returns: weather, time, held, and per dimension raining, thundering and the tick
 
 ```bash
 marionette weather --set clear --time 6000
+```
+
+### `safe`
+
+Make a test player safe in one go: creative, flying, full health, peaceful in every dimension, mob spawning off, and every hostile mob within the radius gone. Run it before driving a player, after a dimension change or respawn, and whenever state looks off. Same in a dev run, a full pack and on a dedicated server, no field names to get right.
+
+MCP tool: `safe`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--player` | string | no |  | Player name. Default is the only player on. |
+| `--radius` | integer | no | `64` | Kill hostile mobs this many blocks round the player. |
+| `--fly` | boolean | no | `true` | Turn flying on when the player is in the air. On the ground the game turns it off by itself. |
+
+Returns: player, gameMode, flying, onGround, health, difficulty, mobSpawning, killed (the mobs it removed), dimension, x, y, z, airBelow and overVoid, and warnings when there is no ground under the player.
+
+```bash
+marionette safe
 ```
 
 ### `chunk-load`

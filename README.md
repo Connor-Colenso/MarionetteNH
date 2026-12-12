@@ -121,6 +121,13 @@ bin/marionette tooltip --slot 36
 bin/marionette click-slot --slot 36
 ```
 
+A game Marionette launches starts muted, saved in `options.txt` as well, and `hello` says `muted` (`--sound` keeps
+sound on). With `--world` the player is made safe the moment they're in: `safe` makes them creative, flying if in the
+air, full health, peaceful everywhere with mob spawning off, and kills hostile mobs nearby, and its reply in `safe`
+says so, with a warning when there's no ground under them. `--safe false` is for a test that needs survival or mobs.
+Run `safe` again after a respawn, a dimension change or a long teleport. It runs on the server thread, so it works the
+same in a dev run, a full pack and on a dedicated server, with no field names to get right.
+
 `python scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers.
 Use it after changing anything in `client/` or `common/`, with `--gt` when GregTech is there.
 
@@ -211,6 +218,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
 | copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
+| a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |
 | polling `state` to spot a death, disconnect or crash screen, or a wait sitting out its timeout on one | nothing, waits stop with code `trouble` and replies carry `alerts`. `monitor --until trouble` to be told while doing something else |
 | ores placed with `use-item`, which miners ignore | `gt-ores --material Copper`, natural like world gen's |

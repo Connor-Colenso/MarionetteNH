@@ -51,6 +51,7 @@ public final class ServerCommands {
         h.put("op", this::op);
         h.put("weather", Weather::run);
         h.put("chunk-load", ChunkLoading::run);
+        h.put("safe", Safety::run);
         h.put("tick-warp", TickWarp::run);
         h.put("use-item", UseItem::run);
         h.put("block", this::block);

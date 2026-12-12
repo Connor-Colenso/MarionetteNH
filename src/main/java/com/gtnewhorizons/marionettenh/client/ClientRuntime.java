@@ -145,6 +145,7 @@ public final class ClientRuntime {
         out.put("frozen", ticks.frozen());
         out.put("inputLocked", InputLock.on);
         out.put("label", WindowTitle.label);
+        out.put("muted", Mute.muted(mc));
         out.put("trouble", trouble.open);
         out.put("deobf", Hotswap.isDev());
         out.put("redefinition", Clock.redefinition());
@@ -183,6 +184,7 @@ public final class ClientRuntime {
             if (firstTick) {
                 firstTick = false;
                 clientThread = Thread.currentThread();
+                if (Mute.wanted()) Mute.apply(mc);
             }
             // An agent's game window is rarely the focused one, and a paused world looks like a hang. Every tick since
             // the

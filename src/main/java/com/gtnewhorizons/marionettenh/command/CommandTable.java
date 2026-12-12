@@ -88,7 +88,21 @@ public final class CommandTable {
                 .arg(string("task", "Gradle task to run.").def("runClient"))
                 .arg(string("command", "Run this shell command instead of Gradle. Needs --dir."))
                 .arg(string("project", "Folder with gradlew in it. Default is the current folder."))
-                .arg(string("world", "Also load or create this world and wait until you are in it."))
+                .arg(
+                    string(
+                        "world",
+                        "Also load or create this world and wait until you are in it, then make the player safe (see"
+                            + " safe) unless --safe false."))
+                .arg(
+                    bool(
+                        "safe",
+                        "With --world, run safe once in the world: creative, flying, peaceful, no mob spawning and no"
+                            + " hostile mob near. false for a test that needs survival or mobs.").def(Boolean.TRUE))
+                .arg(
+                    bool(
+                        "sound",
+                        "Keep the game's sound on. By default it starts muted, saved in options.txt as well, and hello"
+                            + " says muted.").def(Boolean.FALSE))
                 .arg(string("server", "Also join this server, host or host:port, and wait until you are in."))
                 .arg(bool("restart", "Stop a game already running in that folder first.").def(Boolean.FALSE))
                 .arg(string("jvm", "Extra JVM arguments, such as -Duser.language=de."))
@@ -761,6 +775,28 @@ public final class CommandTable {
                         + " With time, timeNow read back a few ticks later, and a warning when something set it back.")
                 .onDedicated()
                 .example("marionette weather --set clear --time 6000")
+                .build(),
+            CommandSpec.of(
+                "safe",
+                WORLD,
+                "Make a test player safe in one go: creative, flying, full health, peaceful in every dimension, mob"
+                    + " spawning off, and every hostile mob within the radius gone. Run it before driving a player,"
+                    + " after a dimension change or respawn, and whenever state looks off. Same in a dev run, a full"
+                    + " pack and on a dedicated server, no field names to get right.")
+                .arg(string("player", "Player name. Default is the only player on."))
+                .arg(
+                    integer("radius", "Kill hostile mobs this many blocks round the player.").def(64L)
+                        .range(0, 256))
+                .arg(
+                    bool(
+                        "fly",
+                        "Turn flying on when the player is in the air. On the ground the game turns it off by itself.")
+                            .def(Boolean.TRUE))
+                .returns(
+                    "player, gameMode, flying, onGround, health, difficulty, mobSpawning, killed (the mobs it removed), dimension,"
+                        + " x, y, z, airBelow and overVoid, and warnings when there is no ground under the player.")
+                .onDedicated()
+                .example("marionette safe")
                 .build(),
             CommandSpec.of(
                 "chunk-load",

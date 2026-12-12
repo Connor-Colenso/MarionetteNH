@@ -71,6 +71,8 @@ def main():
                         help="only the 2026-11-14 wanted list commands, in the world that's loaded or a new one")
     parser.add_argument("--added-only", action="store_true",
                         help="only the 2026-11-16 additions (hotswap, poke, fill, entities, tp, give, diff, problems)")
+    parser.add_argument("--alerts-only", action="store_true",
+                        help="only the 2026-12-12 additions (trouble alerts, monitor, safe, mute, window-title, mods-in-use)")
     args = parser.parse_args()
 
     hello = must("hello")
@@ -85,7 +87,7 @@ def main():
         verify_gregtech_machine()
         verify_multiblock()
         return finish()
-    if args.new_only or args.added_only:
+    if args.new_only or args.added_only or args.alerts_only:
         if must("state").get("world") is None:
             must("world", "--name", args.world)
             must("wait-for", "--world", "true", "--timeout", 600, timeout=630)
@@ -98,6 +100,8 @@ def main():
             verify_new()
         if args.added_only:
             verify_added()
+        if args.alerts_only:
+            verify_alerts()
         return finish()
     state = must("state")
     check(state.get("screen") is not None and state.get("world") is None, f"at a menu ({state.get('screen')})")
@@ -237,6 +241,7 @@ def main():
     verify_world_tools()
     verify_new()
     verify_added()
+    verify_alerts()
     if args.gt:
         verify_gregtech_machine()
         verify_multiblock()
@@ -669,6 +674,69 @@ def verify_world_interaction():
     check(state.get("player", {}).get("target") is not None, "state reports the crosshair target")
     inventory = must("inventory")
     check(any(i["item"]["id"] == "minecraft:stone" for i in inventory.get("main", [])), "inventory works with no screen open")
+
+
+def verify_alerts():
+    """What was added on 2026-12-12: safe, hello's muted and label, window-title, trouble alerts, monitor, mods-in-use."""
+    close_screens()
+    hello = must("hello")
+    check("muted" in hello and "label" in hello and "trouble" in hello, "hello has muted, label and trouble")
+
+    # window-title: read, set, put back, and a blank one is refused
+    before = must("window-title").get("title")
+    check(bool(before), f"window-title reads the title ({before})")
+    must("window-title", "--text", "verify: window title")
+    check(must("window-title").get("title") == "verify: window title", "window-title sets it")
+    must("window-title", "--text", before)
+    blank = mar("window-title", "--text", " ")
+    check(not blank.get("ok") and blank["error"]["code"] == "bad_args", "a blank title is refused")
+
+    # safe: creative, peaceful, nothing spawning, and a hostile mob next to the player is gone
+    must("command", "--text", "difficulty 1")
+    must("command", "--text", "summon Zombie ~4 ~ ~")
+    safe = must("safe")
+    check(safe.get("gameMode") == "creative", f"safe makes the player creative ({safe.get('gameMode')})")
+    check(safe.get("difficulty") == "PEACEFUL" and safe.get("mobSpawning") is False, "safe sets peaceful, no spawning")
+    check("EntityZombie" in safe.get("killed", []), f"safe kills the zombie ({safe.get('killed')})")
+    check(must("state")["player"]["gameMode"] == "creative", "the client sees creative too")
+
+    # trouble: a death stops a long wait at once, the alert comes once, and Respawn works
+    mar("state")  # anything waiting goes now, so the next alert is this test's
+    must("command", "--text", "tp @p ~ -80 ~")
+    started = time.time()
+    died = mar("wait-for", "--ticks", 2000, "--timeout", 120, timeout=150)
+    waited = time.time() - started
+    error = died.get("error") or {}
+    check(error.get("code") == "trouble" and waited < 30, f"a death stops the wait ({error.get('code')}, {waited:.1f}s)")
+    check((error.get("trouble") or {}).get("kind") == "died", "the error says the player died")
+    check(any(a.get("kind") == "died" for a in died.get("alerts", [])), "the reply carries the alert")
+    again = mar("state")
+    check(not again.get("alerts"), "and only that reply")
+    check((must("hello").get("trouble") or {}).get("kind") == "died", "hello has the open trouble")
+    must("wait-for", "--ticks", 25, "--timeout", 30)
+    buttons = [b for b in must("ui").get("buttons", []) if b.get("text") == "Respawn"]
+    check(len(buttons) == 1, "the death screen has Respawn")
+    if buttons:
+        b = buttons[0]
+        clicked = mar("click-at", "--x", b["x"] + b["w"] // 2, "--y", b["y"] + b["h"] // 2)
+        check(clicked.get("ok"), f"clicking Respawn isn't taken for a second death ({json.dumps(clicked)[:200]})")
+        must("wait-for", "--screen", "none", "--timeout", 30)
+    safe = must("safe")
+    player = must("state")["player"]
+    check(player["health"] > 0 and player["gameMode"] == "creative", "alive and creative again")
+    check(must("hello").get("trouble") is None, "no trouble open after the respawn")
+
+    # monitor: one JSON line each, and it ends on its timeout
+    done = subprocess.run(["java", "-jar", CLI, "--dir", args.dir, "monitor", "--timeout", "3"],
+                          capture_output=True, text=True, encoding="utf-8")
+    lines = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    types = [line.get("type") for line in lines]
+    check(types[:2] == ["monitoring", "connected_to_game"], f"monitor connects ({types[:3]})")
+    check(lines and (lines[-1].get("result") or {}).get("stopped") == "timeout", "monitor stops on its timeout")
+
+    # mods-in-use: this game is listed, so its mods folder isn't free
+    used = must("mods-in-use")
+    check(used.get("free") is False and len(used.get("games", [])) >= 1, f"mods-in-use lists this game ({used.get('games')})")
 
 
 def close_screens():

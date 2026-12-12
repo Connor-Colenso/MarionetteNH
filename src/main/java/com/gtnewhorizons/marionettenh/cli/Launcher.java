@@ -204,6 +204,7 @@ final class Launcher {
         }
         // Read by InputLock in the game.
         env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
+        env.put(MUTE_ENV, String.valueOf(!Boolean.TRUE.equals(args.get("sound"))));
         // Read by WindowTitle in the game. With no label a title from the caller's own environment still goes through.
         String label = label((String) args.get("label"), Owners.caller(), username != null ? username : instance);
         if (label != null) env.put(TITLE_ENV, label);
@@ -324,6 +325,20 @@ final class Launcher {
                     }
                     result.put("world", world);
                     result.put("inWorldSeconds", (System.currentTimeMillis() - started) / 1000.0);
+                    if (!Boolean.FALSE.equals(args.get("safe"))) {
+                        Map<String, Object> safe = connection.call(
+                            "safe",
+                            CommandTable.get("safe")
+                                .validate(new LinkedHashMap<String, Object>()),
+                            30_000);
+                        if (!Boolean.TRUE.equals(safe.get("ok"))) {
+                            alerts.addAll(connection.alerts());
+                            return withRestore(
+                                describeFailure(withAlerts(safe, alerts), process, log, gameDir),
+                                gameDir);
+                        }
+                        result.put("safe", safe.get("result"));
+                    }
                 }
             }
             Object server = args.get("server");
@@ -376,6 +391,7 @@ final class Launcher {
 
     static final String RENDERDOC_ENV = "MARIONETTE_RENDERDOC";
     static final String INPUT_LOCK_ENV = "MARIONETTE_INPUT_LOCK";
+    static final String MUTE_ENV = "MARIONETTE_MUTE";
     static final String TITLE_ENV = "MARIONETTE_TITLE";
 
     private static final java.util.regex.Pattern UUID = java.util.regex.Pattern
