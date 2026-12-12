@@ -734,6 +734,27 @@ def verify_alerts():
     check(types[:2] == ["monitoring", "connected_to_game"], f"monitor connects ({types[:3]})")
     check(lines and (lines[-1].get("result") or {}).get("stopped") == "timeout", "monitor stops on its timeout")
 
+    # stalled: a client thread asleep for 15s stops a command at a 4s limit, with the stack, and the game comes back
+    sleeper = subprocess.Popen(["java", "-jar", CLI, "--dir", args.dir, "--stall", "4", "peek", "--root", "class",
+                                "--class", "java.lang.Thread", "--side", "client", "--path", "sleep(15000)"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    time.sleep(1)
+    started = time.time()
+    done = subprocess.run(["java", "-jar", CLI, "--dir", args.dir, "--stall", "4", "state"],
+                          capture_output=True, text=True, encoding="utf-8")
+    took = time.time() - started
+    stalled = json.loads(done.stdout) if done.stdout.strip() else {}
+    error = stalled.get("error") or {}
+    check(error.get("code") == "stalled" and took < 12, f"a hung client stops a command ({error.get('code')}, {took:.1f}s)")
+    client = [t for t in error.get("threads", []) if t.get("name") == "Client thread"]
+    check(bool(client) and any("sleep" in frame for frame in client[0].get("stack", [])), "with the client thread's stack")
+    sleeper.communicate(timeout=60)
+    for _ in range(30):
+        if 0 <= must("hello").get("lastFrameMsAgo", -1) < 2000:
+            break
+        time.sleep(1)
+    check(must("state")["player"]["health"] > 0, "the game runs again after the stall")
+
     # mods-in-use: this game is listed, so its mods folder isn't free
     used = must("mods-in-use")
     check(used.get("free") is False and len(used.get("games", [])) >= 1, f"mods-in-use lists this game ({used.get('games')})")
