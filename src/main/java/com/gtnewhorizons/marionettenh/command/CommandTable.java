@@ -537,6 +537,24 @@ public final class CommandTable {
                 .example("marionette click-at --x 200 --y 120")
                 .build(),
             CommandSpec.of(
+                "drag",
+                ACT,
+                "Press a mouse button at one GUI point, move to another a step a frame while it's held, and let go. Drags panels, sliders, item stacks and 3D views.")
+                .arg(integer("x", "GUI x to press at, as listed by ui.").required())
+                .arg(integer("y", "GUI y to press at.").required())
+                .arg(integer("x2", "GUI x to let go at.").required())
+                .arg(integer("y2", "GUI y to let go at.").required())
+                .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
+                .arg(
+                    integer("steps", "How many frames the move takes.").def(10L)
+                        .range(1, 600))
+                .arg(
+                    integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
+                        .range(0, 400))
+                .returns("Where it pressed and let go, and the screen before and after.")
+                .example("marionette drag --x 200 --y 120 --x2 260 --y2 120")
+                .build(),
+            CommandSpec.of(
                 "click-list",
                 ACT,
                 "Click a row of a scrolling list (GuiSlot) by index with a real mouse click, scrolling it into view first.")

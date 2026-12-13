@@ -5,6 +5,7 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -102,6 +103,7 @@ public final class GameCommands {
         h.put("screenshot", this::screenshot);
         h.put("click-slot", this::clickSlot);
         h.put("click-at", this::clickAt);
+        h.put("drag", this::drag);
         h.put("chat-click", this::chatClick);
         h.put("chat-print", this::chatPrint);
         h.put("click-list", this::clickList);
@@ -1321,6 +1323,91 @@ public final class GameCommands {
             intArg(args, "settle-ticks"),
             Boolean.TRUE.equals(args.get("double")) ? 2 : 1,
             Boolean.TRUE.equals(args.get("quick")));
+    }
+
+    private Object drag(Map<String, Object> args) {
+        GuiScreen screen = mc.currentScreen;
+        if (screen == null) throw new CommandException("no_screen", "drag needs an open screen");
+        int fromX = intArg(args, "x");
+        int fromY = intArg(args, "y");
+        int toX = intArg(args, "x2");
+        int toY = intArg(args, "y2");
+        int button = mouseButton((String) args.get("button"));
+        int steps = intArg(args, "steps");
+        int settleTicks = intArg(args, "settle-ticks");
+        return new Deferred() {
+
+            private int stage;
+            private int frames;
+            private int step;
+            private long waitUntilTick;
+            private String screenBefore;
+
+            @Override
+            public Object poll(Phase phase) {
+                if (phase != Phase.RENDER_START) return null;
+                long tick = runtime.clientTicks();
+                switch (stage) {
+                    case 0:
+                        if (!runtime.input.acquire(this)) return null;
+                        screenBefore = screenName();
+                        runtime.input.pin(rawX(fromX), rawY(fromY));
+                        stage = 1;
+                        return null;
+                    case 1:
+                        // A frame with the mouse there first, so hover state is right when the press lands
+                        if (++frames < 2) return null;
+                        runtime.input.button(button, true);
+                        runtime.input.holdButton(button);
+                        // The press is only read on the next tick, moving before then would start somewhere else
+                        waitUntilTick = tick + 1;
+                        stage = 2;
+                        return null;
+                    case 2:
+                        if (tick < waitUntilTick) return null;
+                        // One step a frame, the way a hand moves the mouse. Screens that follow it per frame or per
+                        // tick both see it go the whole way.
+                        step++;
+                        int x = fromX + (toX - fromX) * step / steps;
+                        int y = fromY + (toY - fromY) * step / steps;
+                        runtime.input.pin(rawX(x), rawY(y));
+                        if (step < steps) return null;
+                        waitUntilTick = tick + 1;
+                        stage = 3;
+                        return null;
+                    case 3:
+                        if (tick < waitUntilTick) return null;
+                        runtime.input.button(button, false);
+                        runtime.input.releaseButton(button);
+                        waitUntilTick = tick + 1;
+                        stage = 4;
+                        return null;
+                    case 4:
+                        if (tick < waitUntilTick) return null;
+                        runtime.input.release(this);
+                        waitUntilTick = tick + settleTicks;
+                        stage = 5;
+                        return null;
+                    default:
+                        if (tick < waitUntilTick) return null;
+                        Map<String, Object> out = map();
+                        out.put("from", Arrays.asList((long) fromX, (long) fromY));
+                        out.put("to", Arrays.asList((long) toX, (long) toY));
+                        out.put("button", (long) button);
+                        out.put("steps", (long) steps);
+                        out.put("screenBefore", screenBefore);
+                        out.put("screenAfter", screenName());
+                        runtime.event("drag", out);
+                        return out;
+                }
+            }
+
+            @Override
+            public void cancel() {
+                runtime.input.releaseButton(button);
+                runtime.input.release(this);
+            }
+        };
     }
 
     private Object clickList(Map<String, Object> args) throws IllegalAccessException {

@@ -451,6 +451,28 @@ Returns: The screen before and after.
 marionette click-at --x 200 --y 120
 ```
 
+### `drag`
+
+Press a mouse button at one GUI point, move to another a step a frame while it's held, and let go. Drags panels, sliders, item stacks and 3D views.
+
+MCP tool: `drag`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | GUI x to press at, as listed by ui. |
+| `--y` | integer | yes |  | GUI y to press at. |
+| `--x2` | integer | yes |  | GUI x to let go at. |
+| `--y2` | integer | yes |  | GUI y to let go at. |
+| `--button` | left \| right \| middle | no | `left` | Mouse button. |
+| `--steps` | integer | no | `10` | How many frames the move takes. |
+| `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
+
+Returns: Where it pressed and let go, and the screen before and after.
+
+```bash
+marionette drag --x 200 --y 120 --x2 260 --y2 120
+```
+
 ### `click-list`
 
 Click a row of a scrolling list (GuiSlot) by index with a real mouse click, scrolling it into view first.
