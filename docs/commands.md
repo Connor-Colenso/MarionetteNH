@@ -944,7 +944,7 @@ Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--path` | string | no |  | Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Empty shows the root. |
+| `--path` | string | no |  | Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, "quoted text", enum names or fluid:amount, and a varargs method takes its extra arguments as they are, like openRecipeGui("id") or format("key", 5). Empty shows the root. |
 | `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
 | `--class` | string | no |  | For root class, the class whose static members to read. |
 | `--side` | server \| client | no | `server` | Which thread and world to read. |

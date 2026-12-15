@@ -5,6 +5,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -220,9 +221,26 @@ public final class Peek {
         throws ReflectiveOperationException {
         for (Method method : Reflect.methods(type)) {
             if (!method.getName()
-                .equals(name) || method.getParameterCount() != args.size()) continue;
+                .equals(name)) continue;
             if (owner == null && !Modifier.isStatic(method.getModifiers())) continue;
-            Object[] converted = convert(method.getParameterTypes(), args);
+            Class<?>[] types = method.getParameterTypes();
+            Object[] converted = types.length == args.size() ? convert(types, args) : null;
+            if (converted == null && method.isVarArgs() && args.size() >= types.length - 1) {
+                // Pack the trailing arguments into the varargs array, as javac would. An argument count that already
+                // fits, such as an explicit null for the array, was tried as is above.
+                int fixed = types.length - 1;
+                Class<?> component = types[fixed].getComponentType();
+                Object[] head = convert(Arrays.copyOf(types, fixed), args.subList(0, fixed));
+                Class<?>[] tailTypes = new Class<?>[args.size() - fixed];
+                Arrays.fill(tailTypes, component);
+                Object[] tail = convert(tailTypes, args.subList(fixed, args.size()));
+                if (head != null && tail != null) {
+                    Object array = Array.newInstance(component, tail.length);
+                    for (int i = 0; i < tail.length; i++) Array.set(array, i, tail[i]);
+                    converted = Arrays.copyOf(head, types.length);
+                    converted[fixed] = array;
+                }
+            }
             if (converted == null || !accessible(method)) continue;
             return method.invoke(owner, converted);
         }
@@ -244,7 +262,12 @@ public final class Peek {
                 else if (types[i] == float.class) out[i] = Float.parseFloat(text);
                 else if (types[i] == boolean.class && (text.equals("true") || text.equals("false")))
                     out[i] = Boolean.parseBoolean(text);
-                else if (types[i] == String.class && text.startsWith("\"")) out[i] = unquote(text);
+                else if (types[i].isAssignableFrom(String.class) && text.startsWith("\"")) out[i] = unquote(text);
+                // Object parameters, such as format arguments, also take plain numbers and booleans.
+                else if (types[i] == Object.class && text.matches("-?\\d+")) out[i] = Integer.parseInt(text);
+                else if (types[i] == Object.class && text.matches("-?\\d*\\.\\d+")) out[i] = Double.parseDouble(text);
+                else if (types[i] == Object.class && (text.equals("true") || text.equals("false")))
+                    out[i] = Boolean.parseBoolean(text);
                 else if (types[i].isEnum() && enumConstant(types[i], text) != null)
                     out[i] = enumConstant(types[i], text);
                 else if (types[i] == FluidStack.class && fluidStack(text) != null) out[i] = fluidStack(text);

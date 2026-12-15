@@ -899,7 +899,7 @@ public final class CommandTable {
                 .arg(
                     string(
                         "path",
-                        "Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Empty shows the root."))
+                        "Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, \"quoted text\", enum names or fluid:amount, and a varargs method takes its extra arguments as they are, like openRecipeGui(\"id\") or format(\"key\", 5). Empty shows the root."))
                 .arg(
                     choice(
                         "root",
