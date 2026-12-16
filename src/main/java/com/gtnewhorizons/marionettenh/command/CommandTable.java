@@ -136,8 +136,10 @@ public final class CommandTable {
                     bool(
                         "install",
                         "Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for"
-                            + " a full pack, and take any other Marionette jar out of there. Leaves an identical jar alone,"
-                            + " and is refused when it would change mods/ while another game loads from it.")
+                            + " a full pack, and take any other Marionette jar out of mods/ and mods/1.7.10/, whatever it's"
+                            + " called, so two can't load as duplicates. Leaves an identical jar alone,"
+                            + " and is refused when it would change mods/ while another game loads from it. Needed the first"
+                            + " time in another repo's dev run, which launch refuses with no_marionette without it.")
                                 .def(Boolean.FALSE))
                 .arg(
                     bool(
@@ -185,7 +187,14 @@ public final class CommandTable {
                         + " screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before"
                         + " touching anything, when --install, --without-mod or a Gradle full pack task would change the"
                         + " jars in a mods/ folder another live game loads from, which --instance folders share with"
-                        + " their base.")
+                        + " their base. A Gradle dev run with no Marionette jar in mods/, and nothing in the project's"
+                        + " build or --gradle-args naming it, is refused with code no_marionette before Gradle starts:"
+                        + " pass --install. Fails with code fml_error as soon as FML stops before any mod's preInit"
+                        + " (duplicate mods, a missing dependency, wrong Minecraft version, a dependency cycle), with"
+                        + " fmlErrors saying which, since Marionette never starts there. A game that finishes loading"
+                        + " with no Marionette answering fails with code loaded_without_marionette ten seconds after FML"
+                        + " says it has loaded, with loadedLine. Either way that's well before the timeout, and launch"
+                        + " closes the game it started (closedGame) since nothing can drive it.")
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")
                 .build(),

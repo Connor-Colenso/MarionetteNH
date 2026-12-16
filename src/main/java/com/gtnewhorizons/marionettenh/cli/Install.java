@@ -3,6 +3,7 @@ package com.gtnewhorizons.marionettenh.cli;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -10,6 +11,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipFile;
+
+import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 
 /**
  * launch --install: puts the Marionette mod jar from this CLI's own repo into the game's mods/, the -dev one for a dev
@@ -62,21 +66,38 @@ final class Install {
         File jar = newest(new File(repo, "build/libs"), wantsDevJar(gameDir, task));
         // run fails on its own before touching anything
         if (jar == null) return false;
-        File[] inside = new File(gameDir, "mods").listFiles();
-        if (inside != null) {
-            for (File old : inside) {
-                if (isOtherMarionette(old, jar)) return true;
-            }
-        }
-        return !sameBytes(jar, new File(new File(gameDir, "mods"), jar.getName()));
+        File mods = new File(gameDir, "mods");
+        return !otherCopies(mods, new File(mods, jar.getName())).isEmpty()
+            || !sameBytes(jar, new File(mods, jar.getName()));
     }
 
-    private static boolean isOtherMarionette(File file, File jar) {
+    /**
+     * Every Marionette jar FML would load from mods/ and mods/1.7.10/ except keep, told apart by the mod class inside
+     * rather than the name, so a copy renamed to marionette-dev.jar can't load next to the new one as a duplicate.
+     */
+    static List<File> otherCopies(File mods, File keep) {
+        List<File> out = new ArrayList<>();
+        for (File folder : new File[] { mods, new File(mods, "1.7.10") }) {
+            File[] files = folder.listFiles(File::isFile);
+            if (files == null) continue;
+            for (File file : files) {
+                if (!file.equals(keep) && hasModClass(file)) out.add(file);
+            }
+        }
+        return out;
+    }
+
+    /** Whether a jar or zip has Marionette's mod class in it. */
+    static boolean hasModClass(File file) {
         String name = file.getName()
             .toLowerCase();
-        return name.startsWith("marionettenh") && name.endsWith(".jar")
-            && !file.getName()
-                .equals(jar.getName());
+        if (!name.endsWith(".jar") && !name.endsWith(".zip")) return false;
+        try (ZipFile zip = new ZipFile(file)) {
+            return zip.getEntry(MOD_CLASS) != null;
+        } catch (IOException e) {
+            // Not a jar FML could load either
+            return false;
+        }
     }
 
     static boolean sameBytes(File a, File b) throws IOException {
@@ -107,15 +128,14 @@ final class Install {
         File mods = new File(gameDir, "mods");
         mods.mkdirs();
         List<Object> replaced = new ArrayList<>();
-        File[] inside = mods.listFiles();
-        if (inside != null) {
-            for (File old : inside) {
-                if (!isOtherMarionette(old, jar)) continue;
-                Files.delete(old.toPath());
-                replaced.add(old.getName());
-            }
-        }
         File dest = new File(mods, jar.getName());
+        for (File old : otherCopies(mods, dest)) {
+            Files.delete(old.toPath());
+            replaced.add(
+                mods.toPath()
+                    .relativize(old.toPath())
+                    .toString());
+        }
         if (sameBytes(jar, dest)) {
             // Not even rewritten with the same bytes, another game may be reading it
             out.put("unchanged", true);
@@ -131,6 +151,82 @@ final class Install {
         out.put("mods", mods.getPath());
         if (!replaced.isEmpty()) out.put("replaced", replaced);
         return out;
+    }
+
+    /** In every Marionette jar, whatever it's called. */
+    private static final String MOD_CLASS = "com/gtnewhorizons/marionettenh/MarionetteNH.class";
+
+    /** The build files a dependency on Marionette would be in. */
+    private static final String[] BUILD_FILES = { "build.gradle", "build.gradle.kts", "dependencies.gradle",
+        "dependencies.gradle.kts", "addon.gradle", "addon.gradle.kts", "settings.gradle", "settings.gradle.kts",
+        "gradle.properties" };
+
+    /**
+     * Whether a Gradle dev run of project in gameDir gets Marionette without --install: a Marionette jar in mods/, or
+     * the project's build, its Gradle arguments or the game's last recorded classpath naming it. Leans towards yes,
+     * since a wrong no refuses a launch that would have worked, where a wrong yes only waits until the game has
+     * loaded (see LoadWatch).
+     */
+    static boolean devRunHasIt(File gameDir, File project, String gradleArgs) throws IOException {
+        File repo = repo();
+        if (repo != null && repo.getCanonicalFile()
+            .equals(project.getCanonicalFile())) return true;
+        if (findInMods(gameDir) != null) return true;
+        if (gradleArgs != null && gradleArgs.toLowerCase()
+            .contains("marionette")) return true;
+        for (String name : BUILD_FILES) {
+            File file = new File(project, name);
+            if (file.isFile()
+                && new String(Files.readAllBytes(file.toPath()), StandardCharsets.ISO_8859_1).toLowerCase()
+                    .contains("marionette"))
+                return true;
+        }
+        try {
+            LaunchRecord record = LaunchRecord.read(gameDir);
+            return record != null && record.classpath.toLowerCase()
+                .contains("marionette");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** A Marionette jar in mods/ or mods/1.7.10/, by name or by what's in it, or null. */
+    static File findInMods(File gameDir) {
+        File mods = new File(gameDir, "mods");
+        for (File folder : new File[] { mods, new File(mods, "1.7.10") }) {
+            File[] files = folder.listFiles(File::isFile);
+            if (files == null) continue;
+            for (File file : files) {
+                String name = file.getName()
+                    .toLowerCase();
+                if (name.startsWith("marionette") && (name.endsWith(".jar") || name.endsWith(".zip"))) return file;
+                if (hasModClass(file)) return file;
+            }
+        }
+        return null;
+    }
+
+    /** launch's refusal for a dev run that would come up without Marionette. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> missing(File gameDir, String task) {
+        File mods = new File(gameDir, "mods");
+        File repo = repo();
+        File jar = repo == null ? null : newest(new File(repo, "build/libs"), true);
+        String fix = jar != null ? "Pass --install to put " + jar.getName() + " there"
+            : repo != null ? "Run gradlew build in " + repo + ", then pass --install to put its -dev jar there"
+                : "Pass --install to put the -dev jar there";
+        Map<String, Object> failed = Launcher.failure(
+            "no_marionette",
+            "no Marionette jar in " + mods
+                + " and nothing in the build puts it on the classpath, so "
+                + task
+                + " would start the game without it and launch would wait out its timeout. "
+                + fix
+                + ". Nothing was started.");
+        Map<String, Object> error = (Map<String, Object>) failed.get("error");
+        error.put("mods", mods.getPath());
+        if (jar != null) error.put("wouldInstall", jar.getPath());
+        return failed;
     }
 
     static File newest(File libs, boolean dev) {

@@ -125,6 +125,14 @@ final class Launcher {
             List<Map<String, Object>> users = SharedMods.liveUsers(gameDir, false);
             if (!users.isEmpty()) return SharedMods.refusal(gameDir, change, users);
         }
+        // Without it the game loads and sits at the main menu, with nothing to tell launch it never will be ready.
+        // Before --restart, so a game that's up isn't stopped for a launch that can't work.
+        if (!install && command == null
+            && !replay
+            && Install.wantsDevJar(gameDir, task)
+            && !Install.devRunHasIt(gameDir, project, (String) args.get("gradle-args"))) {
+            return Install.missing(gameDir, task);
+        }
         if (isUp(gameDir)) {
             if (!Boolean.TRUE.equals(args.get("restart"))) {
                 return failure("already_running", "a game is already running in " + gameDir + ", use --restart");
@@ -253,8 +261,9 @@ final class Launcher {
                 }
             }
         };
-        Map<String, Object> ready = waitReady(gameDir, deadline, process, sweep);
+        Map<String, Object> ready = waitReady(gameDir, deadline, process, sweep, new LoadWatch(log, started));
         if (!Boolean.TRUE.equals(ready.get("ok"))) {
+            closeUndrivable(ready, process);
             Map<String, Object> failed = describeFailure(ready, process, log, gameDir);
             @SuppressWarnings("unchecked")
             Map<String, Object> error = (Map<String, Object>) failed.get("error");
@@ -465,6 +474,43 @@ final class Launcher {
         }
     }
 
+    /**
+     * A game this launch started that nothing can ever drive, up without Marionette or stuck on FML's error screen, is
+     * closed rather than left for someone to find, since stop can't reach it either. Only the processes LoadWatch
+     * matched: started since this launch began, with --gameDir set to this folder, which the launch holds.
+     */
+    @SuppressWarnings("unchecked")
+    private static void closeUndrivable(Map<String, Object> reply, Process process) throws InterruptedException {
+        Map<String, Object> error = (Map<String, Object>) reply.get("error");
+        Object code = error == null ? null : error.get("code");
+        if (!"loaded_without_marionette".equals(code) && !"fml_error".equals(code)) return;
+        Object pids = error.remove("gamePids");
+        List<Long> closed = new ArrayList<>();
+        if (pids instanceof List) {
+            for (Object pid : (List<?>) pids) {
+                try {
+                    kill(((Number) pid).longValue());
+                    closed.add(((Number) pid).longValue());
+                } catch (IOException e) {
+                    // Reported below as not closed
+                }
+            }
+        }
+        String message = String.valueOf(error.get("message"));
+        if (closed.isEmpty()) {
+            error.put(
+                "message",
+                message + " Couldn't find the game's process to close it, so if it's still up, stop can't reach it"
+                    + " either. Close it before launching again.");
+            return;
+        }
+        error.put("closedGame", closed);
+        error.put("message", message + " Closed the game (pid " + closed.get(0) + ") since nothing can drive it.");
+        // Gradle or the replay ends with it, and then the log tail has the whole story
+        long until = System.currentTimeMillis() + 15_000;
+        while (process.isAlive() && System.currentTimeMillis() < until) Thread.sleep(PROCESS_POLL_MS);
+    }
+
     /** A failed launch with the game dead puts the jars straight back. A live game keeps them aside until stop. */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> withRestore(Map<String, Object> reply, File gameDir) {
@@ -670,17 +716,24 @@ final class Launcher {
 
     /** Blocks until the game says it has loaded. A dead process fails right away instead of running out the clock. */
     static Map<String, Object> waitReady(File gameDir, long deadline, Process process) throws InterruptedException {
-        return waitReady(gameDir, deadline, process, null);
+        return waitReady(gameDir, deadline, process, null, null);
     }
 
-    static Map<String, Object> waitReady(File gameDir, long deadline, Process process, Runnable eachPoll)
-        throws InterruptedException {
+    /** watch, when there is one, ends the wait once the game's log says it loaded and still nothing answers. */
+    static Map<String, Object> waitReady(File gameDir, long deadline, Process process, Runnable eachPoll,
+        LoadWatch watch) throws InterruptedException {
         long since = System.currentTimeMillis();
         String why = "no control file in " + gameDir;
         while (System.currentTimeMillis() < deadline) {
             Map<String, Object> stopped = loadStopped(gameDir, process, since);
             if (stopped != null) return stopped;
             if (eachPoll != null) eachPoll.run();
+            if (watch != null) {
+                long now = System.currentTimeMillis();
+                watch.poll(now);
+                Map<String, Object> without = watch.failure(now, gameDir);
+                if (without != null) return without;
+            }
             File file = ControlFile.location(gameDir);
             if (file.isFile()) {
                 try (Connection connection = new Connection(ControlFile.read(file))) {

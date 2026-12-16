@@ -28,11 +28,23 @@ bin/marionette state
 bin/marionette --dir run/fullpack/Client help
 ```
 
-`bin/marionette launch` starts the game from a Gradle task and blocks until it has loaded, in any GTNH repo that has this
-mod on its runtime classpath:
+`bin/marionette launch` starts the game from a Gradle task and blocks until it has loaded, in any GTNH repo whose game
+has this mod in it, on the runtime classpath or in `mods/`:
 
 ```bash
 bin/marionette launch --task runFullPackClient --world mytest --restart
+```
+
+Another repo's dev run loads it from `mods/`, and `--install` puts this repo's `-dev` jar there (`./gradlew build` here
+first). It takes any other Marionette jar out of `mods/` first, whatever it's called, so two can't load as duplicates.
+Without it, and with nothing in that repo's build naming Marionette, `launch` refuses with `no_marionette` before Gradle
+starts, since the game would load without it and nothing would ever answer. A game Marionette can't start in fails
+fast instead of at `--timeout`: `fml_error` as soon as FML stops on its own error screen before any mod's preInit
+(duplicate mods, a missing dependency), and `loaded_without_marionette` ten seconds after FML has loaded with nothing
+answering. Either way `launch` closes that game, since nothing can drive it.
+
+```bash
+bin/marionette launch --project ../MatterManipulator --install --world test
 ```
 
 It fails straight away with the end of the log and the newest crash report if the launch dies. `bin/marionette stop` quits
@@ -230,6 +242,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | a second machine or account for a two player test | `world --lan`, then `launch --username Other --server localhost:25565` and `@client:Other` |
 | two agent sessions sharing `run/client`, one's commands landing in the other's game | nothing, each session's commands go to its own game, and `launch --instance <name>` gives the second one a game of its own |
 | copying the Marionette jar into another repo's `mods/` | `launch --install` |
+| sitting out `launch`'s whole timeout on a game that came up without Marionette, or stuck on FML's duplicate or missing mods screen | nothing, a dev run with no Marionette jar in `mods/` is refused with `no_marionette` (pass `--install`), FML's screen fails at once with `fml_error`, and a game that loads without Marionette fails with `loaded_without_marionette`. launch closes the game in both |
 | `gradlew reobfJar` then `hotswap --from build/libs` | `hotswap --build` |
 | `-XX` flags by hand so hotswap takes more than method bodies | `launch --structural`, and `--java jbr` for any change |
 | going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
