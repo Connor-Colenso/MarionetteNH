@@ -213,6 +213,11 @@ final class Owners {
         File parent = absolute.getParentFile();
         File[] siblings = parent == null ? null : parent.listFiles(File::isDirectory);
         if (siblings == null) return out;
+        // listFiles has no order of its own (sorted on Windows, hash order on Linux), so sort for a stable list
+        Arrays.sort(
+            siblings,
+            (a, b) -> a.getName()
+                .compareTo(b.getName()));
         String prefix = absolute.getName() + "-";
         for (File sibling : siblings) {
             String name = sibling.getName();
