@@ -1,0 +1,14 @@
+#!/bin/sh
+# The working tree's build, for working on Marionette itself: gradlew cliJar makes it. bin/marionette runs the
+# release built from master.
+# Git Bash would otherwise turn a leading slash, as in /give, into a Windows path.
+export MSYS_NO_PATHCONV=1
+# Java on Windows reads its arguments in the ANSI code page, so Cyrillic and the like turn into ?. The environment
+# comes through as UTF-16, so the arguments go that way too, split by the unit separator.
+MARIONETTE_ARGV="$(printf '%s\037' "$@")"
+export MARIONETTE_ARGV
+root="$(dirname "$0")/.."
+jar="$root/build/cli/marionette.jar"
+# That also stops the jar's own path being converted, so java.exe needs a Windows one.
+command -v cygpath >/dev/null 2>&1 && jar="$(cygpath -w "$jar")"
+exec java -jar "$jar" "$@"

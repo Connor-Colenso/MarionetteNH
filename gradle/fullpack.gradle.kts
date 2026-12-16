@@ -18,6 +18,8 @@
  *                         or the latest daily if nothing is installed yet.
  *   fullPack.update       true to switch to the latest daily.
  *   fullPack.extraMods    Comma separated jar paths to inject as well, e.g. a local build of a dependency.
+ *   fullPack.selfJar      A built jar of this mod to inject instead of building reobfJar from the working tree.
+ *                         Marionette's own release CLI passes its release's jar here.
  *   fullPack.removeMods   Comma separated regexes; pack jars whose file name matches are disabled.
  *   fullPack.dir          Instance root. Default: run/fullpack
  *   fullPack.xmx          Max heap. Default: 6G
@@ -533,7 +535,8 @@ fun registerFullPackSide(side: String, assetPattern: String): TaskProvider<Prepa
         group = fullPackGroup
         description = "Injects this mod into the GTNH daily $side"
         dependsOn(setup)
-        injectedMods.from(tasks.named("reobfJar"))
+        val selfJar = fullPackProperty("selfJar").orNull
+        if (selfJar != null) injectedMods.from(selfJar) else injectedMods.from(tasks.named("reobfJar"))
         injectedMods.from(fullPackProperty("extraMods").map { mods -> mods.split(',').filter { it.isNotBlank() } }.orElse(emptyList()))
         removePatterns.set(fullPackProperty("removeMods").map { it.split(',').filter { p -> p.isNotBlank() } }
             .orElse(emptyList()))

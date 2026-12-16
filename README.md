@@ -8,14 +8,24 @@ release pack and don't run it on a machine you share.
 
 ## Using it
 
-Put the jar in `mods/` next to NEI, or use a dev run:
+`bin/marionette` runs the release built from master. Every commit, merge or amend that moves master starts
+`scripts/release.py` in the background, which builds that commit in `releases/build` (a clone, so nobody's half done
+working tree gets in), runs the tests, and puts the CLI and both mod jars in `releases/<commit>/`. Once it passes,
+`releases/current` points at it and the next `bin/marionette` call runs it. A commit that fails keeps the last good
+release, and `bin/marionette version` says which release this is, whether master has moved on, and why it hasn't
+moved yet (building, or failed with the log). Releases are never changed once built, so a running CLI or game is never
+pulled out from under. After cloning, run `python scripts/release.py --install-hooks` once, then
+`python scripts/release.py` for the first release.
+
+So finish a change, test it, and commit it on master, or no other session ever sees it. A Stop hook in
+`~/.claude/settings.json` runs `scripts/commit_check.py`, which stops a session from ending its turn while files it
+edited here sit uncommitted, once per state of the tree.
+
+Working on Marionette itself, `bin/marionette-dev` runs `build/cli/marionette.jar` from the working tree instead
+(`./gradlew cliJar`), with `--install` taking the newest jars in `build/libs`. A dev run loads the working tree too:
 
 ```bash
 ./gradlew runClient
-```
-
-```bash
-./gradlew cliJar
 ```
 
 Then, from this repo or anywhere with `--dir`:
@@ -35,8 +45,7 @@ has this mod in it, on the runtime classpath or in `mods/`:
 bin/marionette launch --task runFullPackClient --world mytest --restart
 ```
 
-Another repo's dev run loads it from `mods/`, and `--install` puts this repo's `-dev` jar there (`./gradlew build` here
-first). It takes any other Marionette jar out of `mods/` first, whatever it's called, so two can't load as duplicates.
+Another repo's dev run loads it from `mods/`, and `--install` puts the release's `-dev` jar there. It takes any other Marionette jar out of `mods/` first, whatever it's called, so two can't load as duplicates.
 Without it, and with nothing in that repo's build naming Marionette, `launch` refuses with `no_marionette` before Gradle
 starts, since the game would load without it and nothing would ever answer. A game Marionette can't start in fails
 fast instead of at `--timeout`: `fml_error` as soon as FML stops on its own error screen before any mod's preInit
@@ -50,6 +59,9 @@ bin/marionette launch --project ../MatterManipulator --install --world test
 It fails straight away with the end of the log and the newest crash report if the launch dies. `bin/marionette stop` quits
 and waits for the process to end, and kills it if it hangs. Both also work on a dedicated server (`--task runServer` or
 `runFullPackServer`, EULA accepted for you).
+
+A full pack launched from this repo (`runFullPackClient17` and the rest) gets the release's own reobfuscated jar through
+`-PfullPack.selfJar`, rather than building whatever the working tree holds. Launch's reply says so in `selfJar`.
 
 `bin/marionette help` lists everything, `docs/commands.md` is the full reference (generated, don't edit it). Each
 command prints one JSON object and exits non-zero if it says `"ok":false`.
@@ -326,7 +338,7 @@ BetterQuesting is a compile time dependency only (3.9.4-GTNH). Without it the qu
 
 `hotswap` puts rebuilt classes into the running game through the JVM's class redefinition, so trying a changed method
 doesn't cost a relaunch. That needs a Java agent, and the game can't give itself one, so the first `hotswap` has the CLI
-attach to the game and load `build/cli/marionette.jar` as the agent (through a JDK from `~/.gradle/jdks` when the CLI's
+attach to the game and load its own jar as the agent (through a JDK from `~/.gradle/jdks` when the CLI's
 own Java is a bare JRE).
 
 New bytes don't go to the JVM as they are. They go through `LaunchClassLoader`'s transformer chain first, the same as

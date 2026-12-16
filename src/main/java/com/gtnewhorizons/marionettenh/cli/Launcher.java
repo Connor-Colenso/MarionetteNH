@@ -186,11 +186,15 @@ final class Launcher {
                 ((String) args.get("jvm")).trim()
                     .split("\\s+")));
         ProcessBuilder builder;
+        File selfJar = null;
         if (replay) {
             builder = Replay.builder(record, gameDir, username, java, moreJvm);
         } else {
             List<String> gradle = launchCommand(project, task, command);
             if (instance != null) gradle.addAll(1 + gradle.indexOf("--console=plain"), instanceArgs(gameDir, task));
+            // The release's own mod in this repo's full pack, rather than whatever the working tree holds right now
+            if (command == null) selfJar = Release.selfJar(project, gameDir, task, (String) args.get("gradle-args"));
+            if (selfJar != null) gradle.add(1 + gradle.indexOf("--console=plain"), "-PfullPack.selfJar=" + selfJar);
             Object gradleArgs = args.get("gradle-args");
             if (gradleArgs != null && command == null) gradle.addAll(
                 1 + gradle.indexOf("--console=plain"),
@@ -299,6 +303,7 @@ final class Launcher {
         // Everything logged from here on is this session's, so logs --problems --cursor this skips the load.
         result.put("logCursor", LogReader.cursor(gameDir));
         if (installed != null) result.put("installed", installed);
+        if (selfJar != null) result.put("selfJar", selfJar.getPath());
         if (replay) result.put(
             "replayed",
             builder.command()

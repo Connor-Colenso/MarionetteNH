@@ -137,6 +137,8 @@ final class Targets implements Closeable {
     /** Runs one command on a target and always hands back a reply, ok or not. */
     Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args) throws InterruptedException {
         args = withLocalPaths(spec, args);
+        // About this CLI, no game needed
+        if ("version".equals(spec.name)) return Release.version();
         // launch works the folder out from its task, @server would only guess
         String dir = "launch".equals(spec.name) && isAlias(target) ? null : dirFor(target);
         try {

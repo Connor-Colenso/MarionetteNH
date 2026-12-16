@@ -4,6 +4,20 @@ Generated from `CommandTable`. Do not edit by hand. Run `gradlew generateDocs` a
 
 ## Session
 
+### `version`
+
+Which Marionette this CLI is. bin/marionette runs the release built from master's last commit that built and passed its tests (scripts/release.py, started by the git hooks after every commit), bin/marionette-dev the working tree's build/cli. Needs no game.
+
+MCP tool: `version`
+
+Answered by the CLI itself, no running game needed.
+
+Returns: cli (the jar), release, commit, subject and built, or release null with a note for a working tree build. master is master's commit now and upToDate whether this release is it, and when it isn't, current (a newer release the next call runs), failed (master's commit didn't build, with its log) or building, and a hint.
+
+```bash
+marionette version
+```
+
 ### `hello`
 
 Check the connection and see which game is on the other end.
@@ -44,7 +58,7 @@ Answered by the CLI itself, no running game needed.
 | `--renderdoc` | string | no |  | Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or librenderdoc.so, or true for the usual install folder. |
 | `--input-lock` | boolean | no | `true` | Lock the real mouse and keyboard out from the first frame, see input-lock. false leaves them working. |
 | `--label` | string | no |  | Put this in the window's title bar from the moment the mod loads, so you can tell whose game it is. Under an agent session it is Claude: and the session's name when left out, with the instance or username after it. See window-title. |
-| `--install` | boolean | no | `false` | Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for a full pack, and take any other Marionette jar out of mods/ and mods/1.7.10/, whatever it's called, so two can't load as duplicates. Leaves an identical jar alone, and is refused when it would change mods/ while another game loads from it. Needed the first time in another repo's dev run, which launch refuses with no_marionette without it. |
+| `--install` | boolean | no | `false` | Put the Marionette jar that goes with this CLI in the game's mods/ first (its release's for bin/marionette, the newest in build/libs for bin/marionette-dev), -dev for a dev run and reobfuscated for a full pack, and take any other Marionette jar out of mods/ and mods/1.7.10/, whatever it's called, so two can't load as duplicates. Leaves an identical jar alone, and is refused when it would change mods/ while another game loads from it. Needed the first time in another repo's dev run, which launch refuses with no_marionette without it. |
 | `--structural` | boolean | no | `false` | Start the JVM so hotswap takes more than method bodies: new private methods on Java 13+, and any change at all on a JetBrains Runtime (see java). Harmless on Java 8, which takes new private static methods anyway. |
 | `--replay` | boolean | no | `false` | Start the game from the command it recorded on its last launch, skipping Gradle and any build. The newest record among the folder and its --instance and --username folders, with any jar from a project's build/libs swapped for the newest build of the same mod there. |
 | `--username` | string | no |  | Start a second player under this name: the recorded command, as them, in a game folder of their own next to this one that shares its mods and config. Aim at it with @client:<name>. |
@@ -54,7 +68,7 @@ Answered by the CLI itself, no running game needed.
 
 Give at most one of `world`, `server`.
 
-Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply, whose label is what the game put in its title bar. withoutMods when jars were set aside, installed with install, redefinition with structural, replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars swapped for newer builds), and instance and target for a second player or instance. On failure, other_session when another session's game is there, else whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds. Fails with code crashed as soon as the game writes a crash report while loading, even if it stays up on a crash screen, and with code trouble when it comes up on a death, crash or error screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before touching anything, when --install, --without-mod or a Gradle full pack task would change the jars in a mods/ folder another live game loads from, which --instance folders share with their base. A Gradle dev run with no Marionette jar in mods/, and nothing in the project's build or --gradle-args naming it, is refused with code no_marionette before Gradle starts: pass --install. Fails with code fml_error as soon as FML stops before any mod's preInit (duplicate mods, a missing dependency, wrong Minecraft version, a dependency cycle), with fmlErrors saying which, since Marionette never starts there. A game that finishes loading with no Marionette answering fails with code loaded_without_marionette ten seconds after FML says it has loaded, with loadedLine. Either way that's well before the timeout, and launch closes the game it started (closedGame) since nothing can drive it.
+Returns: ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to logs --problems --cursor to see only what goes wrong from now on) and the hello reply, whose label is what the game put in its title bar. withoutMods when jars were set aside, installed with install, selfJar when this repo's full pack got the release's own mod jar (-PfullPack.selfJar) rather than building the working tree, redefinition with structural, replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars swapped for newer builds), and instance and target for a second player or instance. On failure, other_session when another session's game is there, else whether the process is alive, its exit code, the end of its log, the newest crash report and usualSeconds. Fails with code crashed as soon as the game writes a crash report while loading, even if it stays up on a crash screen, and with code trouble when it comes up on a death, crash or error screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before touching anything, when --install, --without-mod or a Gradle full pack task would change the jars in a mods/ folder another live game loads from, which --instance folders share with their base. A Gradle dev run with no Marionette jar in mods/, and nothing in the project's build or --gradle-args naming it, is refused with code no_marionette before Gradle starts: pass --install. Fails with code fml_error as soon as FML stops before any mod's preInit (duplicate mods, a missing dependency, wrong Minecraft version, a dependency cycle), with fmlErrors saying which, since Marionette never starts there. A game that finishes loading with no Marionette answering fails with code loaded_without_marionette ten seconds after FML says it has loaded, with loadedLine. Either way that's well before the timeout, and launch closes the game it started (closedGame) since nothing can drive it.
 
 ```bash
 marionette launch --task runFullPackClient --world mytest --restart

@@ -1,11 +1,20 @@
 #!/bin/sh
+# Runs the release built from master (releases/current, see scripts/release.py). bin/marionette-dev runs the
+# working tree's build instead.
 # Git Bash would otherwise turn a leading slash, as in /give, into a Windows path.
 export MSYS_NO_PATHCONV=1
 # Java on Windows reads its arguments in the ANSI code page, so Cyrillic and the like turn into ?. The environment
 # comes through as UTF-16, so the arguments go that way too, split by the unit separator.
 MARIONETTE_ARGV="$(printf '%s\037' "$@")"
 export MARIONETTE_ARGV
-jar="$(dirname "$0")/../build/cli/marionette.jar"
+root="$(dirname "$0")/.."
+release="$(cat "$root/releases/current" 2>/dev/null)"
+if [ -n "$release" ] && [ -f "$root/releases/$release/marionette.jar" ]; then
+    jar="$root/releases/$release/marionette.jar"
+else
+    echo "marionette: no release in releases yet, running the working tree build. python scripts/release.py makes one." >&2
+    jar="$root/build/cli/marionette.jar"
+fi
 # That also stops the jar's own path being converted, so java.exe needs a Windows one.
 command -v cygpath >/dev/null 2>&1 && jar="$(cygpath -w "$jar")"
 exec java -jar "$jar" "$@"

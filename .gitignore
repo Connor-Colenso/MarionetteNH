@@ -104,3 +104,9 @@ addon.late.local.gradle.kts
 *.ipr
 *.iws
 layout.json
+
+# Releases built from master by scripts/release.py, and the launchers for the working tree build
+/releases/
+!/bin/marionette.cmd
+!/bin/marionette-dev
+!/bin/marionette-dev.cmd

@@ -71,6 +71,20 @@ public final class CommandTable {
 
     public static final List<CommandSpec> ALL = Collections.unmodifiableList(
         Arrays.asList(
+            CommandSpec.of(
+                "version",
+                SESSION,
+                "Which Marionette this CLI is. bin/marionette runs the release built from master's last commit that"
+                    + " built and passed its tests (scripts/release.py, started by the git hooks after every commit),"
+                    + " bin/marionette-dev the working tree's build/cli. Needs no game.")
+                .returns(
+                    "cli (the jar), release, commit, subject and built, or release null with a note for a working tree"
+                        + " build. master is master's commit now and upToDate whether this release is it, and when it"
+                        + " isn't, current (a newer release the next call runs), failed (master's commit didn't build,"
+                        + " with its log) or building, and a hint.")
+                .cliOnly()
+                .example("marionette version")
+                .build(),
             CommandSpec.of("hello", SESSION, "Check the connection and see which game is on the other end.")
                 .returns(
                     "Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is"
@@ -135,8 +149,10 @@ public final class CommandTable {
                 .arg(
                     bool(
                         "install",
-                        "Put this repo's Marionette jar in the game's mods/ first, -dev for a dev run and reobfuscated for"
-                            + " a full pack, and take any other Marionette jar out of mods/ and mods/1.7.10/, whatever it's"
+                        "Put the Marionette jar that goes with this CLI in the game's mods/ first (its release's for"
+                            + " bin/marionette, the newest in build/libs for bin/marionette-dev), -dev for a dev run and"
+                            + " reobfuscated for a full pack, and take any other Marionette jar out of mods/ and"
+                            + " mods/1.7.10/, whatever it's"
                             + " called, so two can't load as duplicates. Leaves an identical jar alone,"
                             + " and is refused when it would change mods/ while another game loads from it. Needed the first"
                             + " time in another repo's dev run, which launch refuses with no_marionette without it.")
@@ -177,7 +193,9 @@ public final class CommandTable {
                     "ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to"
                         + " logs --problems --cursor to see only what goes wrong from now on) and the hello reply, whose"
                         + " label is what the game put in its title bar."
-                        + " withoutMods when jars were set aside, installed with install, redefinition with structural,"
+                        + " withoutMods when jars were set aside, installed with install, selfJar when this repo's full"
+                        + " pack got the release's own mod jar (-PfullPack.selfJar) rather than building the working"
+                        + " tree, redefinition with structural,"
                         + " replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars"
                         + " swapped for newer builds), and instance and target for a second player or instance. On"
                         + " failure, other_session when another session's game is there, else whether the process is"

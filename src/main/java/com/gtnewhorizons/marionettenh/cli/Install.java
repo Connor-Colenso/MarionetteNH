@@ -2,7 +2,6 @@ package com.gtnewhorizons.marionettenh.cli;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -16,28 +15,29 @@ import java.util.zip.ZipFile;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 
 /**
- * launch --install: puts the Marionette mod jar from this CLI's own repo into the game's mods/, the -dev one for a dev
- * run and the reobfuscated one for a pack, and takes out any other Marionette jar there so an old copy can't load.
+ * launch --install: puts the Marionette mod jar that goes with this CLI into the game's mods/, the -dev one for a dev
+ * run and the reobfuscated one for a pack, and takes out any other Marionette jar there so an old copy can't load. A
+ * release CLI (bin/marionette) brings its own release's jars, a working tree one (bin/marionette-dev) the newest in
+ * build/libs.
  */
 final class Install {
 
     private Install() {}
 
-    /** The repo this CLI was built in, from build/cli/marionette.jar. Null when run some other way. */
+    /** The Marionette repo this CLI belongs to. Null when run some other way. */
     static File repo() {
-        try {
-            File jar = new File(
-                Install.class.getProtectionDomain()
-                    .getCodeSource()
-                    .getLocation()
-                    .toURI());
-            File cli = jar.getParentFile();
-            if (cli == null || !"cli".equals(cli.getName())) return null;
-            return cli.getParentFile()
-                .getParentFile();
-        } catch (URISyntaxException | RuntimeException e) {
-            return null;
-        }
+        return Release.repoOf(Release.cliJar());
+    }
+
+    /** Where the mod jars that go with this CLI are: its release folder, or build/libs. */
+    static File libs() {
+        return Release.libsOf(Release.cliJar());
+    }
+
+    /** What to do about a jar missing from libs. */
+    private static String rebuild(File libs, File repo) {
+        return Release.isRelease(libs) ? "the release is broken, run python scripts/release.py --retry in " + repo
+            : "run gradlew build in " + repo;
     }
 
     /** A full pack runs reobfuscated mods, anything else from a Gradle run is a dev run. */
@@ -63,7 +63,7 @@ final class Install {
     static boolean wouldChange(File gameDir, String task, File project, boolean replay) throws IOException {
         File repo = repo();
         if (repo == null || skipped(repo, project, gameDir, task, replay) != null) return false;
-        File jar = newest(new File(repo, "build/libs"), wantsDevJar(gameDir, task));
+        File jar = newest(libs(), wantsDevJar(gameDir, task));
         // run fails on its own before touching anything
         if (jar == null) return false;
         File mods = new File(gameDir, "mods");
@@ -108,22 +108,18 @@ final class Install {
     static Map<String, Object> run(File gameDir, String task, File project, boolean replay) throws IOException {
         Map<String, Object> out = new LinkedHashMap<>();
         File repo = repo();
-        if (repo == null)
-            throw new IOException("can't tell which repo this CLI came from, run it as build/cli/marionette.jar");
+        if (repo == null) throw new IOException("can't tell which repo this CLI came from, run it with bin/marionette");
         String skip = skipped(repo, project, gameDir, task, replay);
         if (skip != null) {
             out.put("skipped", skip);
             return out;
         }
         boolean dev = wantsDevJar(gameDir, task);
-        File jar = newest(new File(repo, "build/libs"), dev);
+        File libs = libs();
+        File jar = newest(libs, dev);
         if (jar == null) {
             throw new IOException(
-                "no " + (dev ? "-dev " : "reobfuscated ")
-                    + "Marionette jar in "
-                    + new File(repo, "build/libs")
-                    + ", run gradlew build in "
-                    + repo);
+                "no " + (dev ? "-dev " : "reobfuscated ") + "Marionette jar in " + libs + ", " + rebuild(libs, repo));
         }
         File mods = new File(gameDir, "mods");
         mods.mkdirs();
@@ -211,9 +207,10 @@ final class Install {
     static Map<String, Object> missing(File gameDir, String task) {
         File mods = new File(gameDir, "mods");
         File repo = repo();
-        File jar = repo == null ? null : newest(new File(repo, "build/libs"), true);
+        File libs = libs();
+        File jar = libs == null ? null : newest(libs, true);
         String fix = jar != null ? "Pass --install to put " + jar.getName() + " there"
-            : repo != null ? "Run gradlew build in " + repo + ", then pass --install to put its -dev jar there"
+            : repo != null ? "No -dev jar in " + libs + " either, " + rebuild(libs, repo)
                 : "Pass --install to put the -dev jar there";
         Map<String, Object> failed = Launcher.failure(
             "no_marionette",
@@ -230,7 +227,7 @@ final class Install {
     }
 
     static File newest(File libs, boolean dev) {
-        File[] files = libs.listFiles();
+        File[] files = libs == null ? null : libs.listFiles();
         if (files == null) return null;
         File newest = null;
         for (File file : files) {
