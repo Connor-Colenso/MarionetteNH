@@ -183,8 +183,9 @@ public final class Main {
                 }
                 String command = tokens.remove(0);
                 if ("exit".equals(command) || "quit-session".equals(command)) return failedExpects > 0 ? 1 : 0;
-                if ("use".equals(command)) {
-                    if (tokens.size() != 1 || !Targets.isTarget(tokens.get(0))) {
+                // use @target is the directive. use on its own or with --ticks is the right click command.
+                if ("use".equals(command) && !tokens.isEmpty() && Targets.isTarget(tokens.get(0))) {
+                    if (tokens.size() != 1) {
                         printFailure("bad_args", "use @client, use @server or use @<game folder>");
                         continue;
                     }
