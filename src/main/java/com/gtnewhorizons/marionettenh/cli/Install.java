@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipFile;
 
@@ -40,10 +41,26 @@ final class Install {
             : "run gradlew build in " + repo;
     }
 
-    /** A full pack runs reobfuscated mods, anything else from a Gradle run is a dev run. */
+    /**
+     * A full pack runs reobfuscated mods, anything else from a Gradle run is a dev run. Only the game folder itself
+     * counts, never the folders above it, so a dev run in a checkout under a folder like uie-fullpack still gets the
+     * -dev jar. The task alone can't tell either, since it defaults to runClient for a replay or --command too.
+     */
     static boolean wantsDevJar(File gameDir, String task) {
-        String where = (gameDir.getPath() + " " + (task == null ? "" : task)).toLowerCase();
-        return !where.contains("fullpack");
+        if (task != null && task.toLowerCase(Locale.ROOT)
+            .contains("fullpack")) return false;
+        // Every folder a full pack task has set up, and the instance and player folders next to it
+        if (new File(gameDir, ".fullpack").isDirectory()) return false;
+        // run/fullpack/Client before its first run, and a pack folder named for what it is
+        File parent = gameDir.getAbsoluteFile()
+            .getParentFile();
+        return !namesPack(gameDir) && (parent == null || !namesPack(parent));
+    }
+
+    private static boolean namesPack(File folder) {
+        return folder.getName()
+            .toLowerCase(Locale.ROOT)
+            .contains("fullpack");
     }
 
     /**

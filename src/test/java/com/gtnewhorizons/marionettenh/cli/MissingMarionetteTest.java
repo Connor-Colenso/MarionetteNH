@@ -191,6 +191,25 @@ class MissingMarionetteTest {
     }
 
     @Test
+    void onlyTheGameFolderSaysItIsAPack() throws Exception {
+        // A checkout under a folder with fullpack in its name is still a dev run
+        File checkout = new File(temp.toFile(), "uie-fullpack/SomeMod");
+        File dev = new File(checkout, "run/client");
+        assertTrue(dev.mkdirs());
+        assertTrue(Install.wantsDevJar(dev, "runClient"));
+        assertTrue(Install.wantsDevJar(dev, null));
+        assertFalse(Install.wantsDevJar(dev, "runFullPackClient17"));
+
+        // The usual pack folders, before and after their first run, and an instance next to one
+        File pack = new File(checkout, "run/fullpack/Client17");
+        assertFalse(Install.wantsDevJar(pack, "runClient"), "replay and --command keep the default task");
+        File other = new File(temp.toFile(), "packs/Client17-alt");
+        assertTrue(new File(other, ".fullpack").mkdirs());
+        assertFalse(Install.wantsDevJar(other, "runClient"));
+        assertFalse(Install.wantsDevJar(new File(temp.toFile(), "gtnh-fullpack"), "runClient"));
+    }
+
+    @Test
     void psElapsedTimeBecomesAStartTime() {
         assertEquals(1_000_000 - 307_000, LoadWatch.startedFromElapsed("05:07", 1_000_000));
         assertEquals(10_000_000 - 3_723_000, LoadWatch.startedFromElapsed("1:02:03", 10_000_000));
