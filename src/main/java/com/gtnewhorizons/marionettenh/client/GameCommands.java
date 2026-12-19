@@ -2152,11 +2152,15 @@ public final class GameCommands {
                             throw e;
                         }
                         runtime.input.key(code, keyChar(code), true);
+                        // Down for isKeyDown as well as in the event, for the whole hold, like a real key. With only
+                        // the event, sneak never read as held in a Java 17+ pack.
+                        if (!withCodes.contains(code)) runtime.input.hold(code);
                         waitUntil = tick + holdTicks;
                         stage = 2;
                         return null;
                     case 2:
                         if (tick < waitUntil) return null;
+                        if (!withCodes.contains(code)) runtime.input.unhold(code);
                         runtime.input.key(code, '\0', false);
                         waitUntil = tick + 1;
                         stage = 3;
