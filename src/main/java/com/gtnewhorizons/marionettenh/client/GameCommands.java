@@ -111,6 +111,7 @@ public final class GameCommands {
         h.put("connect", this::connect);
         h.put("language", this::language);
         h.put("key", this::key);
+        h.put("close", this::close);
         h.put("type", this::type);
         h.put("look", this::look);
         h.put("use", args -> new WorldClickTask(1, intArg(args, "ticks")));
@@ -157,6 +158,13 @@ public final class GameCommands {
     private Deferred server(String name, Map<String, Object> args) {
         if (!mc.isSingleplayer() || MinecraftServer.getServer() == null || mc.theWorld == null) {
             throw new CommandException("no_server", name + " needs a singleplayer world or a dedicated server");
+        }
+        if (mc.isGamePaused()) {
+            throw new CommandException(
+                "game_paused",
+                screenName() + " pauses the singleplayer server, so "
+                    + name
+                    + " would never run. Close it with close first");
         }
         CompletableFuture<Object> future = runtime.onServerThread(name, args);
         long deadline = System.currentTimeMillis() + SERVER_REPLY_MS + CommandTable.ownWaitMs(args);
@@ -1966,10 +1974,52 @@ public final class GameCommands {
         return code == Keyboard.KEY_SPACE ? ' ' : '\0';
     }
 
+    /**
+     * Escape with no screen open opens the pause menu, and in singleplayer that stops the integrated server, so every
+     * server command after it waits for nothing. Closing a screen is what a test nearly always means, so that's close.
+     */
+    private void refuseBareEscape(int code, Map<String, Object> args) {
+        if (code != Keyboard.KEY_ESCAPE || mc.currentScreen != null || mc.theWorld == null) return;
+        if (Boolean.TRUE.equals(args.get("allow-pause"))) return;
+        throw new CommandException(
+            "would_pause",
+            "no screen is open, so Escape would open the pause menu, and in singleplayer that pauses the server."
+                + " Use close to close a screen, or pass --allow-pause true to open the pause menu on purpose");
+    }
+
+    /** Closes the open screen with a real Escape, the way a player would. Does nothing when no screen is open. */
+    private Object close(Map<String, Object> args) {
+        if (mc.currentScreen == null) {
+            Map<String, Object> out = map("closed", null);
+            out.put("screen", null);
+            return out;
+        }
+        String before = screenName();
+        Map<String, Object> keyArgs = map("key", "ESCAPE");
+        keyArgs.put("hold-ticks", 1L);
+        Deferred press = (Deferred) key(keyArgs);
+        return new Deferred() {
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (press.poll(phase) == null) return null;
+                Map<String, Object> out = map("closed", before);
+                out.put("screen", screenName());
+                return out;
+            }
+
+            @Override
+            public void cancel() {
+                press.cancel();
+            }
+        };
+    }
+
     private Object key(Map<String, Object> args) {
         String name = ((String) args.get("key")).toUpperCase(java.util.Locale.ROOT);
         int code = Keyboard.getKeyIndex(name);
         if (code == Keyboard.KEY_NONE) throw new CommandException("bad_args", "unknown key: " + name);
+        refuseBareEscape(code, args);
         int holdTicks = intArg(args, "hold-ticks");
         List<String> withNames = new ArrayList<>();
         List<Integer> withCodes = new ArrayList<>();
@@ -2012,6 +2062,17 @@ public final class GameCommands {
                         return null;
                     case 1:
                         if (tick < waitUntil) return null;
+                        try {
+                            // The screen can have closed since the command came in.
+                            refuseBareEscape(code, args);
+                        } catch (CommandException e) {
+                            for (int i = withCodes.size() - 1; i >= 0; i--) {
+                                runtime.input.unhold(withCodes.get(i));
+                                runtime.input.key(withCodes.get(i), '\0', false);
+                            }
+                            runtime.input.release(this);
+                            throw e;
+                        }
                         runtime.input.key(code, keyChar(code), true);
                         waitUntil = tick + holdTicks;
                         stage = 2;
@@ -2147,7 +2208,8 @@ public final class GameCommands {
 
         WorldClickTask(int button, int holdTicks) {
             if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
-            if (mc.currentScreen != null) throw new CommandException("screen_open", "close " + screenName() + " first");
+            if (mc.currentScreen != null)
+                throw new CommandException("screen_open", "close " + screenName() + " first, with close");
             this.button = button;
             this.holdTicks = holdTicks;
         }

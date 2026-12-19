@@ -381,7 +381,11 @@ public final class CommandTable {
                     OBSERVE,
                     "Read the event log from a cursor. Screen changes, chat, world changes, input, and trouble: a"
                         + " death, disconnect, crash or error screen opening.")
-                .arg(integer("since", "Return events after this sequence number.").def(0L))
+                .arg(
+                    integer(
+                        "since",
+                        "Return events after this sequence number. state's eventCursor is the newest, to see only what comes after it.")
+                            .def(0L))
                 .arg(
                     integer("limit", "Most events to return.").def(200L)
                         .range(1, 4096))
@@ -615,7 +619,10 @@ public final class CommandTable {
                     "The screen, the hotbar slot before and after with no screen, and each list's scroll before and after.")
                 .example("marionette scroll --amount -3 --x 200 --y 100")
                 .build(),
-            CommandSpec.of("key", ACT, "Press a key with a real keyboard event. KeyBindings and GUIs see it normally.")
+            CommandSpec.of(
+                "key",
+                ACT,
+                "Press a key with a real keyboard event. KeyBindings and GUIs see it normally. To close a screen use close: Escape with no screen open is refused, since it opens the pause menu and that pauses a singleplayer server.")
                 .arg(string("key", "LWJGL key name such as E, ESCAPE or RETURN.").required())
                 .arg(
                     string(
@@ -624,8 +631,18 @@ public final class CommandTable {
                 .arg(
                     integer("hold-ticks", "Client ticks to hold it down.").def(1L)
                         .range(1, 1200))
+                .arg(
+                    bool("allow-pause", "Press Escape even with no screen open, to open the pause menu on purpose.")
+                        .def(Boolean.FALSE))
                 .returns("key, code, the keys held with it and the screen afterwards.")
                 .example("marionette key --key G --with F3")
+                .build(),
+            CommandSpec.of(
+                "close",
+                ACT,
+                "Close the open screen with a real Escape, the way a player would. Does nothing when no screen is open, so unlike key --key ESCAPE it can never open the pause menu.")
+                .returns("closed, the screen it closed (null when none was open), and screen, what's open afterwards.")
+                .example("marionette close")
                 .build(),
             CommandSpec.of("type", ACT, "Type text with real keyboard events, into whatever has focus.")
                 .arg(string("text", "ASCII letters, digits, space and common punctuation.").required())

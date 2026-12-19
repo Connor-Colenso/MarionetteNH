@@ -247,6 +247,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | relaunching or rebuilding a test area after each run | `snapshot` once, `restore` before every run |
 | editing a quest in the GUI, `/bq_admin default save`, then copying DefaultQuests by hand | `quest-edit ... --save`, or `quest-save --to <modpack>/config/betterquesting/DefaultQuests` |
 | hand editing a quest's JSON file, and its formatting drifting from BetterQuesting's | `quest --out q.json`, edit it, `quest-edit --from q.json` |
+| `key --key ESCAPE` to close a screen, which opens the pause menu and pauses a singleplayer server when none is open | `close`, which does nothing with no screen open. A bare Escape is refused (`would_pause`), and server commands fail with `game_paused` while the pause menu is up |
 | a loop of `peek` calls waiting for a value | `wait-for --peek path --equals value`, or `--changes` |
 | Python around a session to check its replies | `expect --path player.gameMode --equals creative` lines in the session file |
 | guessing what crosses the wire | `packets --seconds 5`, `--class` to dump fields |

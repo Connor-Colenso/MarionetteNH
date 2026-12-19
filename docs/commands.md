@@ -316,7 +316,7 @@ MCP tool: `events`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--since` | integer | no | `0` | Return events after this sequence number. |
+| `--since` | integer | no | `0` | Return events after this sequence number. state's eventCursor is the newest, to see only what comes after it. |
 | `--limit` | integer | no | `200` | Most events to return. |
 | `--type` | string | no |  | Only this event type. |
 
@@ -527,7 +527,7 @@ marionette scroll --amount -3 --x 200 --y 100
 
 ### `key`
 
-Press a key with a real keyboard event. KeyBindings and GUIs see it normally.
+Press a key with a real keyboard event. KeyBindings and GUIs see it normally. To close a screen use close: Escape with no screen open is refused, since it opens the pause menu and that pauses a singleplayer server.
 
 MCP tool: `key`
 
@@ -536,11 +536,24 @@ MCP tool: `key`
 | `--key` | string | yes |  | LWJGL key name such as E, ESCAPE or RETURN. |
 | `--with` | string | no |  | Keys held around it, comma separated, such as F3 for F3+G or LSHIFT,LCONTROL. Pressed first, let go last. |
 | `--hold-ticks` | integer | no | `1` | Client ticks to hold it down. |
+| `--allow-pause` | boolean | no | `false` | Press Escape even with no screen open, to open the pause menu on purpose. |
 
 Returns: key, code, the keys held with it and the screen afterwards.
 
 ```bash
 marionette key --key G --with F3
+```
+
+### `close`
+
+Close the open screen with a real Escape, the way a player would. Does nothing when no screen is open, so unlike key --key ESCAPE it can never open the pause menu.
+
+MCP tool: `close`
+
+Returns: closed, the screen it closed (null when none was open), and screen, what's open afterwards.
+
+```bash
+marionette close
 ```
 
 ### `type`
