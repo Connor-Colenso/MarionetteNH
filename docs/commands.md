@@ -549,7 +549,7 @@ MCP tool: `key`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--key` | string | yes |  | LWJGL key name such as E, ESCAPE or RETURN. |
+| `--key` | string | yes |  | LWJGL key name such as E, ESCAPE, RETURN or LSHIFT. The keyboard layout's name, such as LEFT SHIFT, works too. |
 | `--with` | string | no |  | Keys held around it, comma separated, such as F3 for F3+G or LSHIFT,LCONTROL. Pressed first, let go last. |
 | `--hold-ticks` | integer | no | `1` | Client ticks to hold it down. |
 | `--allow-pause` | boolean | no | `false` | Press Escape even with no screen open, to open the pause menu on purpose. |

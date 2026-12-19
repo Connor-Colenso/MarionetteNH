@@ -2095,7 +2095,7 @@ public final class GameCommands {
 
     private Object key(Map<String, Object> args) {
         String name = ((String) args.get("key")).toUpperCase(java.util.Locale.ROOT);
-        int code = Keyboard.getKeyIndex(name);
+        int code = KeyNames.code(name);
         if (code == Keyboard.KEY_NONE) throw new CommandException("bad_args", "unknown key: " + name);
         refuseBareEscape(code, args);
         int holdTicks = intArg(args, "hold-ticks");
@@ -2106,7 +2106,7 @@ public final class GameCommands {
                 String modifier = part.trim()
                     .toUpperCase(java.util.Locale.ROOT);
                 if (modifier.isEmpty()) continue;
-                int modifierCode = Keyboard.getKeyIndex(modifier);
+                int modifierCode = KeyNames.code(modifier);
                 if (modifierCode == Keyboard.KEY_NONE) {
                     throw new CommandException("bad_args", "unknown key in with: " + modifier);
                 }
@@ -2225,7 +2225,7 @@ public final class GameCommands {
 
     private static int charKey(char c) {
         if (Character.isLetterOrDigit(c) && c < 128) {
-            return Keyboard.getKeyIndex(String.valueOf(Character.toUpperCase(c)));
+            return KeyNames.code(String.valueOf(Character.toUpperCase(c)));
         }
         switch (c) {
             case ' ':

@@ -718,7 +718,11 @@ public final class CommandTable {
                 "key",
                 ACT,
                 "Press a key with a real keyboard event. KeyBindings and GUIs see it normally. To close a screen use close: Escape with no screen open is refused, since it opens the pause menu and that pauses a singleplayer server.")
-                .arg(string("key", "LWJGL key name such as E, ESCAPE or RETURN.").required())
+                .arg(
+                    string(
+                        "key",
+                        "LWJGL key name such as E, ESCAPE, RETURN or LSHIFT. The keyboard layout's name, such as LEFT SHIFT, works too.")
+                            .required())
                 .arg(
                     string(
                         "with",
