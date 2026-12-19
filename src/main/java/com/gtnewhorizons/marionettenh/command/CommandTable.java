@@ -232,7 +232,8 @@ public final class CommandTable {
                         + " on loading (MARIONETTE_MAX_BLOCK_SECONDS changes the 540, 0 turns it off). Fails"
                         + " with code crashed as soon as the game writes a crash report while loading, even if it stays"
                         + " up on a crash screen, and with code trouble when it comes up on a death, crash or error"
-                        + " screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before"
+                        + " screen, or its --world join is stuck for a minute. alerts carries any trouble seen on the"
+                        + " way. Fails with code mods_in_use, before"
                         + " touching anything, when --install, --without-mod or a Gradle full pack task would change the"
                         + " jars in a mods/ folder another live game loads from, which --instance folders share with"
                         + " their base. A Gradle dev run with no Marionette jar in mods/, and nothing in the project's"
@@ -284,7 +285,8 @@ public final class CommandTable {
                 "monitor",
                 SESSION,
                 "Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a"
-                    + " death, disconnect, crash or error screen), ready when a load finishes, world_load, world_unload,"
+                    + " death, disconnect, crash or error screen, or a singleplayer join stuck for a minute), ready when"
+                    + " a load finishes, world_load, world_unload,"
                     + " connected, disconnected, crash_report for a new report, stalled when the client thread stops"
                     + " drawing for 10 seconds, log for --log matches, and exited. Made for Claude Code's Monitor tool,"
                     + " which turns each line into a notification, or a background run with --until that ends on the"
@@ -412,7 +414,8 @@ public final class CommandTable {
                     "events",
                     OBSERVE,
                     "Read the event log from a cursor. Screen changes, chat, world changes, input, and trouble: a"
-                        + " death, disconnect, crash or error screen opening.")
+                        + " death, disconnect, crash or error screen opening, or a singleplayer join stuck for a"
+                        + " minute.")
                 .arg(
                     integer(
                         "since",
@@ -571,8 +574,8 @@ public final class CommandTable {
                         + " and the line. Under Claude Code a wait that would outlast the Bash call (540s in all, see"
                         + " launch) fails with still_waiting and next, the command that waits the rest. Fails at once"
                         + " with code trouble when a death, disconnect, crash or error screen"
-                        + " opens meanwhile, unless that screen is what it waits for, and so does every other command"
-                        + " that takes a while.")
+                        + " opens meanwhile, unless that screen is what it waits for, or a singleplayer join is stuck"
+                        + " for a minute, and so does every other command that takes a while.")
                 .onDedicated()
                 .example("marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10")
                 .example("marionette wait-for --file run/client/report.log --matches \"^Checked \\d+\" --timeout 600")
@@ -864,8 +867,8 @@ public final class CommandTable {
                 .arg(
                     bool(
                         "leave",
-                        "Leave the world you are in for the main menu, and wait until it has saved and stopped.")
-                            .def(Boolean.FALSE))
+                        "Leave the world you are in for the main menu, and wait until it has saved and stopped. Also"
+                            + " shuts down the server of a singleplayer join that got stuck.").def(Boolean.FALSE))
                 .arg(
                     string(
                         "snapshot",

@@ -181,6 +181,41 @@ class TroubleTest {
     }
 
     @Test
+    void aJoinThatGetsNowhereIsTroubleOnceAMinuteIsUp() throws Exception {
+        CompletableFuture<Object> waiting = submit("wait-for");
+        trouble.joinWait(true, 1_000);
+        trouble.joinWait(true, 1_000 + Trouble.JOIN_STALL_MS - 1);
+        pump();
+        assertFalse(waiting.isDone(), "a minute isn't up yet");
+        assertNull(trouble.open);
+        trouble.joinWait(true, 1_000 + Trouble.JOIN_STALL_MS);
+        pump();
+        assertEquals("trouble", code(waiting));
+        assertEquals("join_stalled", trouble.open.get("kind"));
+        // Still stuck is the same trouble, not a new one every pump
+        trouble.joinWait(true, 1_000 + 2 * Trouble.JOIN_STALL_MS);
+        assertEquals(
+            1,
+            trouble.drain()
+                .size());
+    }
+
+    @Test
+    void aJoinThatFinishesClearsItsStall() {
+        trouble.joinWait(true, 0);
+        trouble.joinWait(true, Trouble.JOIN_STALL_MS);
+        assertEquals("join_stalled", trouble.open.get("kind"));
+        trouble.joinWait(false, Trouble.JOIN_STALL_MS + 1);
+        assertNull(trouble.open);
+        // The next join starts its own minute
+        trouble.joinWait(true, 10 * Trouble.JOIN_STALL_MS);
+        trouble.joinWait(true, 11 * Trouble.JOIN_STALL_MS - 1);
+        assertNull(trouble.open);
+        trouble.joinWait(true, 11 * Trouble.JOIN_STALL_MS);
+        assertEquals("join_stalled", trouble.open.get("kind"));
+    }
+
+    @Test
     void eachAlertIsHandedOutOnce() {
         trouble.record(died());
         trouble.record(died());

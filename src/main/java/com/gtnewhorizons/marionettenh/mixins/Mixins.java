@@ -12,6 +12,9 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.EARLY)),
     INPUT_LOCK(new MixinBuilder("input-lock: keep the game from grabbing or warping the mouse")
         .addClientMixins("MixinMouseHelper")
+        .setPhase(Phase.EARLY)),
+    LOGIN_RACE(new MixinBuilder("world: keep a new connection until its channel is up, so a join can't hang")
+        .addCommonMixins("MixinNetworkSystem")
         .setPhase(Phase.EARLY));
 
     private final MixinBuilder builder;

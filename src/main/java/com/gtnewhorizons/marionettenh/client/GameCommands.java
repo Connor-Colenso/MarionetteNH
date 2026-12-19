@@ -2582,13 +2582,14 @@ public final class GameCommands {
 
     /**
      * What the pause menu's Save and Quit does. The integrated server saves on its own thread after that, so the
-     * reply waits until the thread has gone, after which the save can be copied.
+     * reply waits until the thread has gone, after which the save can be copied. Also shuts down the server of a join
+     * that got stuck, which has no world on the client yet.
      */
     private Object leaveWorld() {
-        if (mc.theWorld == null) return map("left", Boolean.FALSE);
+        if (mc.theWorld == null && mc.getIntegratedServer() == null) return map("left", Boolean.FALSE);
         long started = System.currentTimeMillis();
         runtime.runNextTick(() -> {
-            mc.theWorld.sendQuittingDisconnectingPacket();
+            if (mc.theWorld != null) mc.theWorld.sendQuittingDisconnectingPacket();
             mc.loadWorld(null);
             mc.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
         });

@@ -188,8 +188,9 @@ Use it after changing anything in `client/` or `common/`, with `--gt` when GregT
 ### When it goes wrong
 
 A client notices the screens that mean something went wrong the moment they open: the death screen, a disconnect, a
-crash screen (BetterCrashes' in GTNH), FML's load error screens and vanilla's error and out of memory screens. Each one
-is trouble, and three things happen:
+crash screen (BetterCrashes' in GTNH), FML's load error screens and vanilla's error and out of memory screens. A
+singleplayer join that is still waiting a minute after its server came up is trouble too (`join_stalled`), since a
+local connection never times out on its own. Each one is trouble, and three things happen:
 
 - Any command that takes a while (`wait-for`, `world`, `connect`, `tick-step` and the rest) stops at once with code
   `trouble` and the details, rather than sitting out its timeout on a death screen. A wait for that very screen still

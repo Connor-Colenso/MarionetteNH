@@ -17,6 +17,7 @@ import net.minecraft.client.gui.GuiErrorScreen;
 import net.minecraft.client.gui.GuiGameOver;
 import net.minecraft.client.gui.GuiMemoryErrorScreen;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.server.integrated.IntegratedServer;
 
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher;
@@ -42,6 +43,7 @@ final class Trouble implements Dispatcher.Watchdog {
     private static final int KEPT = 32;
     private static final long CHAT_WINDOW_MS = 5_000;
     private static final long FRESH_CRASH_MS = 120_000;
+    static final long JOIN_STALL_MS = 60_000;
 
     private final Minecraft mc;
     private final EventLog events;
@@ -50,6 +52,10 @@ final class Trouble implements Dispatcher.Watchdog {
     private long delivered;
     /** Client thread only. */
     private GuiScreen lastScreen;
+    /** Client thread only. When the client started waiting to join its own server, -1 when it isn't. */
+    private long joiningSince = -1;
+    /** Client thread only. */
+    private boolean joinReported;
     /** The trouble on screen right now, or null. Read by hello on a socket thread. */
     volatile Map<String, Object> open;
 
@@ -77,12 +83,16 @@ final class Trouble implements Dispatcher.Watchdog {
 
     /** Client thread only, once per pump. Cheap when nothing changed. */
     void check() {
+        IntegratedServer server = mc.getIntegratedServer();
+        // The client starts logging in once its server reaches the run loop.
+        joinWait(mc.theWorld == null && server != null && server.serverIsInRunLoop(), System.currentTimeMillis());
         GuiScreen screen = mc.currentScreen;
         if (screen == lastScreen) return;
         lastScreen = screen;
         String kind = kind(screen);
         if (kind == null) {
-            open = null;
+            // A stalled join isn't a screen, so another screen opening doesn't end it.
+            if (!isJoinStall(open)) open = null;
             return;
         }
         // A trouble screen swapped for a fresh one of the same kind is the same trouble. Clicking Respawn does that:
@@ -90,6 +100,36 @@ final class Trouble implements Dispatcher.Watchdog {
         Map<String, Object> current = open;
         if (current != null && kind.equals(current.get("kind"))) return;
         record(describe(kind, screen));
+    }
+
+    /**
+     * A singleplayer join that gets nowhere. The client logs in to its own server over a local channel, which has no
+     * read timeout, so a login that stalls would leave it on the main menu for good, and any wait for the world with
+     * it. In a full pack the login takes seconds, so a minute of the server being up with no world means it's stuck.
+     * Client thread only. Separate from check so tests can drive it without a game.
+     */
+    void joinWait(boolean joining, long now) {
+        if (!joining) {
+            joiningSince = -1;
+            joinReported = false;
+            if (isJoinStall(open)) open = null;
+            return;
+        }
+        if (joiningSince < 0) joiningSince = now;
+        if (joinReported || now - joiningSince < JOIN_STALL_MS) return;
+        joinReported = true;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("kind", "join_stalled");
+        data.put("timeMs", now);
+        data.put(
+            "message",
+            "the singleplayer world's server has been up for " + JOIN_STALL_MS / 1000
+                + " s and the client still hasn't joined it, so the join is stuck. world --leave shuts that server down");
+        record(data);
+    }
+
+    private static boolean isJoinStall(Map<String, Object> trouble) {
+        return trouble != null && "join_stalled".equals(trouble.get("kind"));
     }
 
     /** Client thread only. Separate from check so tests can feed it trouble without a game. */
