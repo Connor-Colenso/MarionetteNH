@@ -139,6 +139,14 @@ final class Targets implements Closeable {
         args = withLocalPaths(spec, args);
         // About this CLI, no game needed
         if ("version".equals(spec.name)) return Release.version();
+        // Reads a mod's bytecode, no game needed
+        if ("side-check".equals(spec.name)) {
+            try {
+                return SideCheck.run(args);
+            } catch (IOException e) {
+                return Launcher.failure("internal", String.valueOf(e));
+            }
+        }
         // launch works the folder out from its task, @server would only guess
         String dir = "launch".equals(spec.name) && isAlias(target) ? null : dirFor(target);
         try {

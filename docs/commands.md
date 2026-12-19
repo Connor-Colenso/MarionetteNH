@@ -1784,6 +1784,33 @@ Returns: missing, the count, and byJar, each referring jar with what it can't li
 marionette link-scan --dir run/fullpack/Client --inject ../GT5-Unofficial/build/libs/gregtech-5.09.55.38.jar
 ```
 
+### `side-check`
+
+Find code that can run on a dedicated server but uses something client only. A server strips every @SideOnly(CLIENT) method and field as a class loads and won't load a @SideOnly(CLIENT) class, so that line throws NoSuchMethodError, NoSuchFieldError or NoClassDefFoundError the first time it runs there. Singleplayer strips nothing, so no singleplayer test catches it. Reads the mod's bytecode offline, no game needed. Code counts as client only, and isn't checked, when the method, its class or a class it's nested in is @SideOnly(CLIENT), it's a lambda, local class or other synthetic code only used from such code, or (unless --strict) its class extends a client only class or Forge's client API, it's the @SidedProxy client class, it overrides a @SideOnly(CLIENT) method, it takes a client only type, or its class is only ever used from client only code. Code that only runs on the client by convention (a tooltip helper, GT's getTexture) still shows up, see --assume. With --diff, calls from a changed method into the mod's own methods are followed three deep, so a helper doing it shows up with via.
+
+MCP tool: `side_check`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--from` | string | no |  | Jars or class folders to check, comma separated. Default is the project's newest -dev jar in build/libs or its build/classes, whichever was built last. |
+| `--project` | string | no |  | The mod's repo, for its build, its Gradle classpath and --diff. Default is the current folder. |
+| `--classpath` | string | no |  | More jars or class folders, comma separated, to read @SideOnly from. They come first, then Minecraft and Forge (build/classes/java/patchedMc, or ForgeGradle's forgeBin jar), then the project's Gradle classpath. |
+| `--gradle` | boolean | no | `true` | Ask Gradle for the project's compile and runtime classpath, so other mods' @SideOnly count too. Cached in build/marionette until a build file changes. |
+| `--side` | client \| server | no | `client` | client finds client only things used from code that can run on a server. server is the reverse, @SideOnly(SERVER) things used from code that can run on a client. |
+| `--diff` | string | no |  | Only methods changed since this git ref, working tree and untracked files included. origin/master... compares the merge base with HEAD, for a review. |
+| `--class` | string | no |  | Only check classes whose name matches this regex. |
+| `--assume` | string | no |  | Also count methods whose Class.method name matches this regex as client only (server only with --side server), for code that only runs there by convention, such as \.getTexture$. |
+| `--strict` | boolean | no | `false` | Only count code as client only through @SideOnly on it or what it's nested in, and lambdas and local classes used from such code. None of the rules marked unless --strict above. |
+| `--limit` | integer | no | `200` | Most findings to list. count covers them all. |
+
+Returns: count and findings, each with class, method, line, source, kind (method, field or class), target (what it uses), why that is client only and, for a helper's use with --diff, via (the calls that get there). targets counts uses per target, most first. clientOnlyMethods says how many methods were skipped as client only and why, checked how many were checked. Also input, classpath (where @SideOnly came from), classes, methods (with --diff, the changed ones), diff and seconds.
+
+```bash
+marionette side-check --diff origin/master...
+```
+
 ### `hotswap`
 
 Swap rebuilt classes into the running game, so a code change doesn't cost a relaunch. They go through the same transformers a normal load does, and changed mixins are reloaded and their targets rebuilt. Method bodies, plus new private static methods and lambdas on Java 8. A new field or other new method still needs a relaunch.
