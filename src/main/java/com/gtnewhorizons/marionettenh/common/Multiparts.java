@@ -1,7 +1,9 @@
 package com.gtnewhorizons.marionettenh.common;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -36,11 +38,13 @@ public final class Multiparts {
         if (tile == null || !isMultipart(tile.getClass())) return null;
         List<Object> out = new ArrayList<>();
         try {
-            Method list = tile.getClass()
-                .getMethod("jPartList");
-            for (Object part : (List<?>) list.invoke(tile)) out.add(part(part));
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            out.add("could not read the parts: " + e);
+            for (Object part : (List<?>) invoke(tile, "jPartList", MethodType.methodType(List.class))) {
+                out.add(part(part));
+            }
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable t) {
+            out.add("could not read the parts: " + t);
         }
         return out;
     }
@@ -51,9 +55,9 @@ public final class Multiparts {
         return false;
     }
 
-    private static Map<String, Object> part(Object part) throws ReflectiveOperationException {
+    private static Map<String, Object> part(Object part) {
         Map<String, Object> out = new LinkedHashMap<>();
-        Object type = call(part, "getType");
+        Object type = call(part, "getType", MethodType.methodType(String.class));
         out.put("type", type == null ? null : type.toString());
         out.put(
             "class",
@@ -70,7 +74,8 @@ public final class Multiparts {
             out.put("gate", sub < GATES.length ? GATES[sub] : "gate " + sub);
             // The logic says which sides are inputs and outputs for this shape. Without it every bit is shown.
             int inputMask = 15, outputMask = 15;
-            Object logic = call(part, "getLogicRS");
+            Class<?> logicType = type(part, "mrtjp.projectred.integration.RedstoneGateLogic");
+            Object logic = logicType == null ? null : call(part, "getLogicRS", MethodType.methodType(logicType));
             if (logic != null) {
                 Integer in = mask(logic, "inputMask", shape), outMask = mask(logic, "outputMask", shape);
                 if (in != null && outMask != null) {
@@ -152,14 +157,8 @@ public final class Multiparts {
     }
 
     private static Integer mask(Object logic, String name, int shape) {
-        try {
-            Object v = logic.getClass()
-                .getMethod(name, int.class)
-                .invoke(logic, shape);
-            return v instanceof Number ? ((Number) v).intValue() & 15 : null;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return null;
-        }
+        Object v = call(logic, name, MethodType.methodType(int.class, int.class), shape);
+        return v instanceof Number ? ((Number) v).intValue() & 15 : null;
     }
 
     private static Map<String, Object> channels(byte[] signal) {
@@ -171,12 +170,52 @@ public final class Multiparts {
         return out;
     }
 
-    private static Object call(Object o, String name) {
+    /** What invoke returns, or null when there's no such method or it throws. */
+    private static Object call(Object o, String name, MethodType type, Object... args) {
         try {
-            Method m = o.getClass()
-                .getMethod(name);
-            return m.invoke(o);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+            return invoke(o, name, type, args);
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * Calls a public method by name and exact type. A MethodHandle lookup resolves just that method, where getMethod
+     * resolves every public signature of each class it searches. On a dedicated server that throws
+     * NoClassDefFoundError for anything looked up on a multipart tile, since ForgeMultipart's
+     * TileMultipart.renderStatic takes a RenderBlocks and isn't marked client only. A lookup only goes through public
+     * classes, so it starts at the object's own class and goes up until one of them has the method.
+     */
+    static Object invoke(Object o, String name, MethodType type, Object... args) throws Throwable {
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+            MethodHandle handle;
+            try {
+                handle = MethodHandles.publicLookup()
+                    .findVirtual(c, name, type);
+            } catch (NoSuchMethodException | IllegalAccessException e) {
+                continue;
+            }
+            return handle.bindTo(o)
+                .invokeWithArguments(args);
+        }
+        throw new NoSuchMethodException(
+            o.getClass()
+                .getName() + "."
+                + name
+                + type);
+    }
+
+    /** A class from the part's own mod, or null when that mod doesn't have it. */
+    private static Class<?> type(Object part, String name) {
+        try {
+            return Class.forName(
+                name,
+                false,
+                part.getClass()
+                    .getClassLoader());
+        } catch (ClassNotFoundException | LinkageError e) {
             return null;
         }
     }
@@ -189,6 +228,8 @@ public final class Multiparts {
                 return f.get(o);
             } catch (NoSuchFieldException e) {
                 // keep looking up the hierarchy
+            } catch (LinkageError e) {
+                // A field of this class has a type this side doesn't have, so it can't be read. Try the superclass.
             } catch (ReflectiveOperationException | RuntimeException e) {
                 return null;
             }
@@ -200,7 +241,14 @@ public final class Multiparts {
     private static Map<String, Object> fields(Object o) {
         Map<String, Object> out = new LinkedHashMap<>();
         for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-            for (Field f : c.getDeclaredFields()) {
+            Field[] declared;
+            try {
+                declared = c.getDeclaredFields();
+            } catch (LinkageError e) {
+                // A field's type is missing on this side, so none of this class's fields can be listed.
+                continue;
+            }
+            for (Field f : declared) {
                 if (Modifier.isStatic(f.getModifiers())) continue;
                 Class<?> t = f.getType();
                 if (!t.isPrimitive() && t != String.class) continue;
