@@ -40,7 +40,8 @@ public final class FileWait {
     private long lastChange;
     private long lastPoll;
     private long readOffset;
-    private String partial = "";
+    /** The bytes after the last newline read so far, kept as bytes so a character split across reads isn't garbled. */
+    private byte[] partial = new byte[0];
     private String matchedLine;
 
     public FileWait(File file, boolean anyCopy, Pattern matches) {
@@ -77,7 +78,7 @@ public final class FileWait {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("since", startedAt);
         if (matches != null) {
-            out.put("from-byte", readOffset - partial.getBytes(StandardCharsets.UTF_8).length);
+            out.put("from-byte", readOffset - partial.length);
         }
         return out;
     }
@@ -114,27 +115,35 @@ public final class FileWait {
             if (length < readOffset) {
                 // Written again from the start.
                 readOffset = 0;
-                partial = "";
+                partial = new byte[0];
             }
             while (readOffset < length && matchedLine == null) {
                 int size = (int) Math.min(1 << 20, length - readOffset);
-                byte[] bytes = new byte[size];
+                byte[] bytes = new byte[partial.length + size];
+                System.arraycopy(partial, 0, bytes, 0, partial.length);
                 in.seek(readOffset);
-                in.readFully(bytes);
+                in.readFully(bytes, partial.length, size);
                 readOffset += size;
-                String[] lines = (partial + new String(bytes, StandardCharsets.UTF_8)).split("\r?\n", -1);
-                partial = lines[lines.length - 1];
-                for (int i = 0; i < lines.length - 1 && matchedLine == null; i++) {
+                // Only whole lines are decoded, so a UTF-8 character cut by the 1 MB read stays in one piece.
+                int end = bytes.length - 1;
+                while (end >= 0 && bytes[end] != '\n') end--;
+                partial = java.util.Arrays.copyOfRange(bytes, end + 1, bytes.length);
+                if (end < 0) continue;
+                String text = new String(bytes, 0, end, StandardCharsets.UTF_8);
+                if (text.endsWith("\r")) text = text.substring(0, text.length() - 1);
+                String[] lines = text.split("\r?\n", -1);
+                for (int i = 0; i < lines.length && matchedLine == null; i++) {
                     if (matches.matcher(lines[i])
                         .find()) matchedLine = lines[i];
                 }
             }
             // A last line without its newline yet counts once the file has been left alone.
-            if (matchedLine == null && !partial.isEmpty()
+            String last = new String(partial, StandardCharsets.UTF_8);
+            if (matchedLine == null && !last.isEmpty()
                 && System.currentTimeMillis() - unchangedSince >= SETTLE_MS
-                && matches.matcher(partial)
+                && matches.matcher(last)
                     .find())
-                matchedLine = partial;
+                matchedLine = last;
         } catch (IOException e) {
             // Being written or replaced, the next poll reads it.
         }
