@@ -172,10 +172,82 @@ final class Targets implements Closeable {
                 return Launcher.waitReady(gameDir, System.currentTimeMillis() + limit, null);
             }
             if ("hotswap".equals(spec.name)) return hotswap(gameDir, spec, args);
-            return callGame(gameDir, spec, args);
+            Map<String, Object> reply = callGame(gameDir, spec, args);
+            if (wantsContext(spec.name, reply)) addContext(gameDir, reply);
+            return reply;
         } catch (IOException e) {
             return Launcher.failure("internal", String.valueOf(e));
         }
+    }
+
+    /** Failures that say nothing about where the player is, or come from a game that can't answer anyway. */
+    private static final java.util.Set<String> NO_CONTEXT = new java.util.HashSet<>(
+        Arrays.asList(
+            "bad_args",
+            "not_running",
+            "other_session",
+            "unknown_command",
+            "stalled",
+            "trouble",
+            "internal",
+            "no_player",
+            "command_failed",
+            "command_usage",
+            "no_permission"));
+
+    /**
+     * Whether a failure gets a snapshot of the game: commands that act on the game, waits and expects. With it the
+     * fix is usually one step, without it the next call is a state to see what went wrong.
+     */
+    static boolean wantsContext(String command, Map<String, Object> reply) {
+        if (Boolean.TRUE.equals(reply.get("ok"))) return false;
+        Object error = reply.get("error");
+        if (!(error instanceof Map) || ((Map<?, ?>) error).containsKey("context")) return false;
+        if (NO_CONTEXT.contains(((Map<?, ?>) error).get("code"))) return false;
+        CommandSpec spec = CommandTable.get(command);
+        return spec != null
+            && (CommandTable.ACT.equals(spec.group) || "wait-for".equals(command) || "expect".equals(command));
+    }
+
+    /** Puts error.context on a failed reply, for a failed expect in a session. */
+    void addContext(String target, Map<String, Object> reply) {
+        if (!wantsContext("expect", reply)) return;
+        addContext(Connection.findGameDir(dirFor(target)), reply);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void addContext(File gameDir, Map<String, Object> reply) {
+        Map<String, Object> state = callGame(gameDir, CommandTable.get("state"), new LinkedHashMap<String, Object>());
+        Map<String, Object> context = context(state);
+        if (context != null) ((Map<String, Object>) reply.get("error")).put("context", context);
+    }
+
+    /** The few things about the game that say why an action missed: screen, where the player is and looks, target. */
+    static Map<String, Object> context(Map<String, Object> stateReply) {
+        if (stateReply == null || !Boolean.TRUE.equals(stateReply.get("ok"))) return null;
+        Map<?, ?> state = (Map<?, ?>) stateReply.get("result");
+        Object player = state.get("player");
+        if (!(player instanceof Map)) return null;
+        Map<?, ?> p = (Map<?, ?>) player;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("screen", state.get("screen"));
+        if (state.get("world") instanceof Map) out.put("dim", ((Map<?, ?>) state.get("world")).get("dimension"));
+        Map<String, Object> at = new LinkedHashMap<>();
+        for (String axis : new String[] { "x", "y", "z" }) at.put(axis, rounded(p.get(axis), 100));
+        for (String angle : new String[] { "yaw", "pitch" }) {
+            if (p.get(angle) != null) at.put(angle, rounded(p.get(angle), 10));
+        }
+        at.put("gameMode", p.get("gameMode"));
+        at.put("health", p.get("health"));
+        if (p.get("held") instanceof Map) at.put("held", ((Map<?, ?>) p.get("held")).get("id"));
+        out.put("player", at);
+        out.put("target", p.get("target"));
+        return out;
+    }
+
+    private static Object rounded(Object value, int steps) {
+        if (!(value instanceof Number)) return value;
+        return Math.round(((Number) value).doubleValue() * steps) / (double) steps;
     }
 
     /**

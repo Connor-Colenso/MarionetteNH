@@ -30,7 +30,7 @@ public final class Main {
     /** Drive a game another session launched, see Owners. */
     private boolean takeOver;
 
-    private Main(PrintStream out) {
+    Main(PrintStream out) {
         this.out = out;
     }
 
@@ -39,7 +39,7 @@ public final class Main {
         System.exit(new Main(utf8).run(Utf8Args.recover(argv)));
     }
 
-    private int run(List<String> args) throws Exception {
+    int run(List<String> args) throws Exception {
         while (!args.isEmpty() && (args.get(0)
             .startsWith("--") || Targets.isTarget(args.get(0)))) {
             if (Targets.isTarget(args.get(0))) {
@@ -72,7 +72,7 @@ public final class Main {
                 out.print(Docs.markdown());
                 return 0;
             case "session":
-                return session();
+                return session(args);
             case "mcp":
                 return new McpServer(target == null ? dir : new Targets(dir, timeoutMs).dirFor(target), timeoutMs)
                     .run();
@@ -146,13 +146,17 @@ public final class Main {
     }
 
     private int printFailure(String code, String message) {
+        return print(failure(code, message));
+    }
+
+    private static Map<String, Object> failure(String code, String message) {
         Map<String, Object> error = new LinkedHashMap<>();
         error.put("code", code);
         error.put("message", message);
         Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("ok", Boolean.FALSE);
         reply.put("error", error);
-        return print(reply);
+        return reply;
     }
 
     private int print(Map<String, Object> reply) {
@@ -164,60 +168,114 @@ public final class Main {
      * Commands on stdin, replies on stdout, one connection kept open per game. Cheap for an agent that wants to stay
      * attached. A line can start with @client, @server or @folder to aim at another game, and use @target changes
      * where unaimed lines go.
+     * <p>
+     * It stops at the first command that fails, or expect that doesn't hold, so one miss doesn't turn into a run of
+     * failures that all follow from it. An expect straight after a failed command still gets to check it, for a
+     * failure the script wants. --keep-going runs on past failures instead.
      */
-    private int session() throws IOException, InterruptedException {
+    private int session(List<String> options) throws IOException, InterruptedException {
+        boolean keepGoing = false;
+        for (String option : options) {
+            if ("--keep-going".equals(option)) keepGoing = true;
+            else return usage("unknown session option " + option + ", it takes --keep-going");
+        }
         String current = target;
         Map<String, Object> last = null;
-        int failedExpects = 0;
+        int failures = 0;
+        int number = 0;
         try (Targets targets = new Targets(dir, timeoutMs, takeOver);
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             targets.streamTo(watched -> out.println(Json.write(watched)));
-            String line;
-            while ((line = stdin.readLine()) != null) {
+            String pending = null;
+            while (true) {
+                String line = pending != null ? pending : stdin.readLine();
+                pending = null;
+                if (line == null) break;
+                number++;
                 List<String> tokens = tokenize(line);
                 if (tokens.isEmpty()) continue;
                 String target = Targets.isTarget(tokens.get(0)) ? tokens.remove(0) : current;
+                int failed;
+                boolean wasExpect = false;
                 if (tokens.isEmpty()) {
-                    printFailure("bad_args", "no command after " + target);
-                    continue;
-                }
-                String command = tokens.remove(0);
-                if ("exit".equals(command) || "quit-session".equals(command)) return failedExpects > 0 ? 1 : 0;
-                // use @target is the directive. use on its own or with --ticks is the right click command.
-                if ("use".equals(command) && !tokens.isEmpty() && Targets.isTarget(tokens.get(0))) {
-                    if (tokens.size() != 1) {
-                        printFailure("bad_args", "use @client, use @server or use @<game folder>");
-                        continue;
+                    failed = print(last = failure("bad_args", "no command after " + target));
+                } else {
+                    String command = tokens.remove(0);
+                    if ("exit".equals(command) || "quit-session".equals(command)) return failures > 0 ? 1 : 0;
+                    CommandSpec spec = CommandTable.get(command);
+                    // use @target is the directive. use on its own or with --ticks is the right click command.
+                    if ("use".equals(command) && !tokens.isEmpty() && Targets.isTarget(tokens.get(0))) {
+                        if (tokens.size() != 1) {
+                            failed = print(
+                                last = failure("bad_args", "use @client, use @server or use @<game folder>"));
+                        } else {
+                            current = tokens.get(0);
+                            Map<String, Object> result = new LinkedHashMap<>();
+                            result.put("target", current);
+                            result.put("dir", String.valueOf(Connection.findGameDir(targets.dirFor(current))));
+                            failed = print(Launcher.success(result));
+                        }
+                    } else if (spec == null) {
+                        failed = print(last = failure("unknown_command", "unknown command " + command));
+                    } else {
+                        Map<String, Object> args = null;
+                        String badArgs = null;
+                        try {
+                            args = spec.validate(parseArgs(spec, tokens));
+                        } catch (ArgException e) {
+                            badArgs = e.getMessage();
+                        }
+                        if (args == null) {
+                            failed = print(last = failure("bad_args", badArgs));
+                        } else if ("expect".equals(command)) {
+                            // Checks the reply before it and leaves that as the last reply, so several expects can
+                            // look at it.
+                            wasExpect = true;
+                            Map<String, Object> checked = Expectations.check(last, args);
+                            targets.addContext(target, checked);
+                            failed = print(checked);
+                        } else {
+                            last = targets.call(target, spec, args);
+                            failed = print(last);
+                        }
                     }
-                    current = tokens.get(0);
-                    Map<String, Object> result = new LinkedHashMap<>();
-                    result.put("target", current);
-                    result.put("dir", String.valueOf(Connection.findGameDir(targets.dirFor(current))));
-                    print(Launcher.success(result));
-                    continue;
                 }
-                CommandSpec spec = CommandTable.get(command);
-                if (spec == null) {
-                    printFailure("unknown_command", "unknown command " + command);
-                    continue;
+                if (failed == 0) continue;
+                if (!wasExpect) {
+                    // The script may expect this failure, so an expect right after it has the last word.
+                    pending = stdin.readLine();
+                    if (pending != null && isExpect(pending)) continue;
                 }
-                Map<String, Object> args;
-                try {
-                    args = spec.validate(parseArgs(spec, tokens));
-                } catch (ArgException e) {
-                    printFailure("bad_args", e.getMessage());
-                    continue;
-                }
-                if ("expect".equals(command)) {
-                    // Checks the reply before it and leaves that as the last reply, so several expects can look at it.
-                    if (print(Expectations.check(last, args)) != 0) failedExpects++;
-                    continue;
-                }
-                last = targets.call(target, spec, args);
-                print(last);
+                failures++;
+                if (keepGoing) continue;
+                return stopped(number, line);
             }
         }
-        return failedExpects > 0 ? 1 : 0;
+        return failures > 0 ? 1 : 0;
+    }
+
+    /** Whether a session line is an expect, which may be checking that the command before it failed. */
+    static boolean isExpect(String line) {
+        List<String> tokens = tokenize(line);
+        if (!tokens.isEmpty() && Targets.isTarget(tokens.get(0))) tokens.remove(0);
+        return !tokens.isEmpty() && "expect".equals(tokens.get(0));
+    }
+
+    /** The last line a session prints when it stops at a failure. */
+    private int stopped(int number, String line) {
+        Map<String, Object> error = new LinkedHashMap<>();
+        error.put("code", "session_stopped");
+        error.put(
+            "message",
+            "stopped at line " + number
+                + " because it failed, nothing after it ran. session --keep-going runs on past failures");
+        error.put("line", (long) number);
+        error.put("command", line.trim());
+        Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("ok", Boolean.FALSE);
+        reply.put("error", error);
+        print(reply);
+        return 1;
     }
 
     /** Splits on spaces, with double quotes grouping. */

@@ -67,7 +67,11 @@ A full pack launched from this repo (`runFullPackClient17` and the rest) gets th
 command prints one JSON object and exits non-zero if it says `"ok":false`.
 
 `bin/marionette session` keeps one connection open and takes commands on stdin, which is the cheap way for an agent to
-stay attached. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
+stay attached. It stops at the first command that fails or expect that doesn't hold, with a last `session_stopped` line
+saying where, so one miss doesn't turn into a run of failures that all follow from it. An expect straight after a failed
+command still gets to check it, for a failure the script wants. `session --keep-going` runs on past failures. A failed
+action, wait or expect carries `error.context`: the open screen, where the player is and looks, what they hold and what
+the crosshair is on. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
 
 `@client`, `@server` or `@<game folder>` in front of a command picks the game, so a server and its client can be driven
 side by side without juggling `--dir`. In a session it goes at the start of a line, and `use @server` changes where
@@ -280,6 +284,8 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | `until [ -s report.log ]; do sleep 10; done` after a chat command | `wait-for --file report.log`, `--matches REGEX` for a line in a file written bit by bit |
 | sitting out a wait's timeout when the command behind it threw | nothing, waits stop with `problem_logged` and the stack. `--fail-log REGEX` for your own failure line, `--stuck 30` for a value or file that stops moving |
 | reading chat replies to see whether a command worked | nothing, `chat` and `command` fail with `unknown_command`, `command_usage` or `command_failed` when it answered in red |
+| reading a whole session's output for the first failure, and the failures that followed from it | nothing, `session` stops at the first one with `session_stopped`. `--keep-going` for the old way |
+| a `state` call after a failed click or wait to see where the player ended up | nothing, the failure has `error.context` |
 | `./gradlew runFullPackClient` and a few minutes' wait | `--task runFullPackClient17`, in a world in about a third of the time |
 | a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |

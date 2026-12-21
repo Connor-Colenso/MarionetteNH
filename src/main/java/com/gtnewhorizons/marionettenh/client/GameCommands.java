@@ -509,6 +509,8 @@ public final class GameCommands {
             player.put("x", mc.thePlayer.posX);
             player.put("y", mc.thePlayer.posY);
             player.put("z", mc.thePlayer.posZ);
+            player.put("yaw", (double) mc.thePlayer.rotationYaw);
+            player.put("pitch", (double) mc.thePlayer.rotationPitch);
             player.put("health", (double) mc.thePlayer.getHealth());
             player.put("hotbarSlot", (long) mc.thePlayer.inventory.currentItem);
             player.put("held", item(mc.thePlayer.getHeldItem()));

@@ -784,6 +784,13 @@ def code_of(reply):
     return (reply.get("error") or {}).get("code")
 
 
+def session(lines, *options):
+    """Runs a session file through the real CLI. The exit code and every reply it printed."""
+    cmd = ["java", "-jar", CLI, "--dir", args.dir, "session"] + list(options)
+    done = subprocess.run(cmd, input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8")
+    return done.returncode, [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+
+
 def verify_responsive():
     """What was added on 2026-12-20, so a wait or a script stops at the first sign of failure."""
     close_screens()
@@ -840,6 +847,25 @@ def verify_responsive():
     check(code_of(mar("chat", "--text", "/give @p minecraft:nosuchitem")) == "command_failed",
           "a red answer fails with command_failed")
     check(mar("chat", "--text", "/time set 6000").get("ok") is True, "a command that works is still ok")
+
+    # session stops at the first failure, with a snapshot, and an expect right after one still checks it
+    code, replies = session(["look --pitch 90", "key --key E", "wait-for --screen GuiContainer --timeout 5", "use",
+                             "chat --text \"/say verify: should not run\""])
+    last = replies[-1].get("error") or {}
+    check(code == 1 and last.get("code") == "session_stopped" and last.get("line") == 4,
+          f"session stops at the line that failed ({code}, {last.get('code')}, line {last.get('line')})")
+    context = (replies[-2].get("error") or {}).get("context") or {}
+    check("GuiContainer" in str(context.get("screen")) and "x" in (context.get("player") or {}),
+          f"the failure has the screen and player in it ({json.dumps(context)[:200]})")
+    code, replies = session(["use", "expect --path error.code --equals screen_open", "close", "state",
+                             "expect --path screen --equals GuiChest", "state"])
+    check(code == 1 and len(replies) == 6 and replies[1].get("ok") is True,
+          f"an expect after a wanted failure lets it carry on, a failed one stops it ({code}, {len(replies)} replies)")
+    check("context" in (replies[4].get("error") or {}), "a failed expect has the snapshot too")
+    code, replies = session(["frobnicate", "state"], "--keep-going")
+    check(code == 1 and len(replies) == 2 and replies[1].get("ok") is True, "--keep-going runs past a failure")
+    said = must("events", "--type", "chat").get("events", [])
+    check(not any("should not run" in json.dumps(e) for e in said), "nothing after the failed line ran")
 
 
 def close_screens():
