@@ -2220,6 +2220,7 @@ public final class GameCommands {
             return out;
         }
         String before = screenName();
+        GuiScreen beforeScreen = mc.currentScreen;
         Map<String, Object> keyArgs = map("key", "ESCAPE");
         keyArgs.put("hold-ticks", 1L);
         Deferred press = (Deferred) key(keyArgs);
@@ -2228,6 +2229,16 @@ public final class GameCommands {
             @Override
             public Object poll(Phase phase) throws Exception {
                 if (press.poll(phase) == null) return null;
+                if (mc.currentScreen == beforeScreen) {
+                    // The death screen and some mod screens ignore Escape. Saying "closed" here sent a caller on
+                    // into commands that then failed against a screen it thought was gone.
+                    throw new CommandException(
+                        "not_closed",
+                        before + " is still open, it ignores Escape"
+                            + (beforeScreen instanceof net.minecraft.client.gui.GuiGameOver
+                                ? ". The player is dead: marionette click-at --text Respawn"
+                                : ". Click its own button to leave it (ui lists them)"));
+                }
                 Map<String, Object> out = map("closed", before);
                 out.put("screen", screenName());
                 return out;

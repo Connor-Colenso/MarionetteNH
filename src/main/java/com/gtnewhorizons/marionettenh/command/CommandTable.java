@@ -750,7 +750,8 @@ public final class CommandTable {
                 "close",
                 ACT,
                 "Close the open screen with a real Escape, the way a player would. Does nothing when no screen is open, so unlike key --key ESCAPE it can never open the pause menu.")
-                .returns("closed, the screen it closed (null when none was open), and screen, what's open afterwards.")
+                .returns(
+                    "closed, the screen it closed (null when none was open), and screen, what's open afterwards. Fails with not_closed when the screen ignores Escape, as the death screen does.")
                 .example("marionette close")
                 .build(),
             CommandSpec.of("type", ACT, "Type text with real keyboard events, into whatever has focus.")

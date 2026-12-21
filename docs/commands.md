@@ -566,7 +566,7 @@ Close the open screen with a real Escape, the way a player would. Does nothing w
 
 MCP tool: `close`
 
-Returns: closed, the screen it closed (null when none was open), and screen, what's open afterwards.
+Returns: closed, the screen it closed (null when none was open), and screen, what's open afterwards. Fails with not_closed when the screen ignores Escape, as the death screen does.
 
 ```bash
 marionette close
