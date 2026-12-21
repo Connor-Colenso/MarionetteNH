@@ -17,9 +17,11 @@ import org.apache.logging.log4j.Logger;
 
 import com.gtnewhorizons.marionettenh.Tags;
 import com.gtnewhorizons.marionettenh.command.Clock;
+import com.gtnewhorizons.marionettenh.command.FileWait;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
+import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.ControlServer;
@@ -186,15 +188,19 @@ public final class ServerRuntime {
                 CommonCommands.pattern(args, "log", 0),
                 Boolean.TRUE.equals(args.get("log-from-start")))
             : null;
+        FileWait file = CommonCommands.fileWait(args);
         long target = args.containsKey("ticks") ? ticks + (Long) args.get("ticks") : -1;
-        if (tail == null && target < 0 && !args.containsKey("ready")) {
+        if (tail == null && file == null && target < 0 && !args.containsKey("ready")) {
             throw new CommandException(
                 "needs_client",
-                "a dedicated server can only wait for ready, ticks, log or peek");
+                "a dedicated server can only wait for ready, ticks, log, file or peek");
         }
+        WaitGuard guard = CommonCommands.guard(gameDir, args, tail != null || file != null);
+        long stuckMs = CommonCommands.stuckMs(args);
+        int show = ((Number) args.get("show")).intValue();
         return (Deferred) phase -> {
             if (phase != Phase.CLIENT_END) return null;
-            boolean holds = tail != null ? tail.poll() : target < 0 || ticks >= target;
+            boolean holds = tail != null ? tail.poll() : file != null ? file.poll() : target < 0 || ticks >= target;
             if (holds) {
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("matched", Boolean.TRUE);
@@ -202,10 +208,16 @@ public final class ServerRuntime {
                 out.put("waitedMs", waited);
                 if (waited > 100) WaitHistory.record(gameDir, key, waited);
                 if (tail != null) out.put("line", tail.matched());
+                if (file != null) out.putAll(file.result(show));
                 return out;
             }
+            CommonCommands.failIfGuarded(guard, System.currentTimeMillis() - started);
+            if (file != null) CommonCommands.failIfFileStuck(file, stuckMs);
             if (System.currentTimeMillis() > deadline) {
-                throw new CommandException("timeout", "condition never held" + WaitHistory.hint(gameDir, key));
+                throw new CommandException(
+                    "timeout",
+                    "condition never held" + (file != null ? ": " + file.describe() : "")
+                        + WaitHistory.hint(gameDir, key));
             }
             return null;
         };

@@ -9,8 +9,11 @@ Exit code 0 means every check passed.
 import argparse
 import json
 import os
+import random
+import string
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -71,6 +74,8 @@ def main():
                         help="only the 2026-11-14 wanted list commands, in the world that's loaded or a new one")
     parser.add_argument("--added-only", action="store_true",
                         help="only the 2026-11-16 additions (hotswap, poke, fill, entities, tp, give, diff, problems)")
+    parser.add_argument("--responsive-only", action="store_true",
+                        help="only the 2026-12-20 additions (early failing waits, fail fast sessions, targeted clicks, fields)")
     parser.add_argument("--alerts-only", action="store_true",
                         help="only the 2026-12-12 additions (trouble alerts, monitor, safe, mute, window-title, mods-in-use)")
     args = parser.parse_args()
@@ -87,7 +92,7 @@ def main():
         verify_gregtech_machine()
         verify_multiblock()
         return finish()
-    if args.new_only or args.added_only or args.alerts_only:
+    if args.new_only or args.added_only or args.alerts_only or args.responsive_only:
         if must("state").get("world") is None:
             must("world", "--name", args.world)
             must("wait-for", "--world", "true", "--timeout", 600, timeout=630)
@@ -102,6 +107,8 @@ def main():
             verify_added()
         if args.alerts_only:
             verify_alerts()
+        if args.responsive_only:
+            verify_responsive()
         return finish()
     state = must("state")
     check(state.get("screen") is not None and state.get("world") is None, f"at a menu ({state.get('screen')})")
@@ -758,6 +765,81 @@ def verify_alerts():
     # mods-in-use: this game is listed, so its mods folder isn't free
     used = must("mods-in-use")
     check(used.get("free") is False and len(used.get("games", [])) >= 1, f"mods-in-use lists this game ({used.get('games')})")
+
+
+def later(seconds, command, *rest):
+    """Runs a command on its own after a delay, for something to happen while another command waits."""
+    timer = threading.Timer(seconds, lambda: mar(command, *rest))
+    timer.start()
+    return timer
+
+
+def timed(command, *rest, timeout=None):
+    started = time.time()
+    reply = mar(command, *rest, timeout=timeout)
+    return reply, time.time() - started
+
+
+def code_of(reply):
+    return (reply.get("error") or {}).get("code")
+
+
+def verify_responsive():
+    """What was added on 2026-12-20, so a wait or a script stops at the first sign of failure."""
+    close_screens()
+    scratch = tempfile.mkdtemp(prefix="marionette-verify-")
+    report = os.path.join(scratch, "report.txt")
+    never = os.path.join(scratch, "never.txt")
+
+    # wait-for --file: a report written while waiting, a line in it, and last run's copy
+    timer = threading.Timer(1.5, lambda: open(report, "w").write("Checked 5 cases\nall good\n"))
+    timer.start()
+    waited = must("wait-for", "--file", report, "--matches", "^Checked", "--show", 2, "--timeout", 30)
+    timer.join()
+    check(waited.get("line") == "Checked 5 cases" and waited.get("tail") == ["Checked 5 cases", "all good"],
+          f"wait-for --file finds the line and the tail ({waited.get('line')}, {waited.get('tail')})")
+    old = mar("wait-for", "--file", report, "--timeout", 2)
+    check(code_of(old) == "timeout" and "--exists" in old["error"]["message"],
+          "an old copy doesn't count, and the timeout says --exists")
+    check(mar("wait-for", "--file", report, "--exists", "--timeout", 5).get("ok") is True, "with --exists it does")
+
+    # a new problem in the log stops the wait well before its timeout, unless asked not to. Each run logs its own
+    # message, since one logged three times counts as the pack's own noise
+    tag = "".join(random.choice(string.ascii_lowercase) for _ in range(12))
+    dump = ("peek", "--root", "class", "--class", "java.lang.System", "--side", "client", "--path",
+            f'err.println("java.lang.IllegalStateException: verify problem {tag}")')
+    timer = later(1.5, *dump)
+    reply, took = timed("wait-for", "--file", never, "--timeout", 60)
+    timer.join()
+    problem = (reply.get("error") or {}).get("problem") or {}
+    check(code_of(reply) == "problem_logged" and took < 15,
+          f"a new problem in the log stops a 60s wait ({code_of(reply)} after {took:.1f}s)")
+    check(tag in str(problem.get("message")), f"the error has the problem ({problem.get('message')})")
+    timer = later(1.5, *dump)
+    reply = mar("wait-for", "--file", never, "--timeout", 4, "--fail-on-problems", "false")
+    timer.join()
+    check(code_of(reply) == "timeout", f"--fail-on-problems false sits it out ({code_of(reply)})")
+    timer = later(1.5, *dump)
+    reply = mar("wait-for", "--file", never, "--timeout", 30, "--fail-log", tag, "--fail-on-problems", "false")
+    timer.join()
+    check(code_of(reply) == "fail_log", f"--fail-log stops it on a matching line ({code_of(reply)})")
+
+    # --stuck on a value that never moves, and a peek wait that holds still holds
+    fov = ("--peek", "gameSettings.fovSetting", "--root", "mc", "--side", "client")
+    if args.dir and "fullpack" in args.dir.replace("\\", "/"):
+        fov = ("--peek", "field_71474_y.field_74334_X", "--root", "mc", "--side", "client")
+    now = must("wait-for", *fov, "--changes", "false", "--min", -1, "--timeout", 5).get("value")
+    reply, took = timed("wait-for", *fov, "--equals", 999, "--stuck", 2, "--timeout", 60)
+    check(code_of(reply) == "stuck" and took < 15, f"--stuck stops a value that never moves ({code_of(reply)}, {took:.1f}s)")
+    check(mar("wait-for", *fov, "--equals", now, "--timeout", 5).get("ok") is True, "a peek wait that holds still holds")
+
+    # a command that answers in red fails, both ways in
+    for way in (("chat", "--text", "/nosuchcommand"), ("command", "--text", "nosuchcommand")):
+        check(code_of(mar(*way)) == "unknown_command", f"{way[0]} of an unknown command fails with unknown_command")
+    check(code_of(mar("chat", "--text", "/give")) == "command_usage", "a usage error fails with command_usage")
+    check(code_of(mar("chat", "--text", "/give @p minecraft:nosuchitem")) == "command_failed",
+          "a red answer fails with command_failed")
+    check(mar("chat", "--text", "/time set 6000").get("ok") is True, "a command that works is still ok")
 
 
 def close_screens():

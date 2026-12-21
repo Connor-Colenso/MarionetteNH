@@ -127,9 +127,18 @@ public final class ServerCommands {
             return new net.minecraft.util.ChatComponentText("Marionette");
         }
 
+        /** The first red message, how a command says it failed: its translation key, or "red". */
+        String failure;
+
         @Override
         public void addChatMessage(IChatComponent message) {
             lines.add(plain(message.getUnformattedText()));
+            if (failure == null && message.getChatStyle()
+                .getColor() == net.minecraft.util.EnumChatFormatting.RED) {
+                failure = message instanceof net.minecraft.util.ChatComponentTranslation
+                    ? ((net.minecraft.util.ChatComponentTranslation) message).getKey()
+                    : "red";
+            }
         }
 
         @Override
@@ -158,7 +167,23 @@ public final class ServerCommands {
         out.put("result", (long) result);
         out.put("output", capture.lines);
         if (warning != null) out.put("warning", warning);
+        if (result == 0 && capture.failure != null) {
+            out.put("key", capture.failure);
+            String code = commandFailureCode(capture.failure);
+            StringBuilder message = new StringBuilder(text).append(" failed:");
+            for (Object line : capture.lines) message.append(' ')
+                .append(line);
+            throw new CommandException(code, message.toString(), out);
+        }
         return out;
+    }
+
+    /** The error code for a failed command's translation key. */
+    public static String commandFailureCode(String key) {
+        if ("commands.generic.notFound".equals(key)) return "unknown_command";
+        if ("commands.generic.permission".equals(key)) return "no_permission";
+        if (key != null && key.endsWith(".usage")) return "command_usage";
+        return "command_failed";
     }
 
     private static final Pattern OP_COMMAND = Pattern.compile("^/?(op|deop)\\s+(\\S+)\\s*$", Pattern.CASE_INSENSITIVE);

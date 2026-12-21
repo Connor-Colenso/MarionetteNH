@@ -459,9 +459,27 @@ public final class CommandTable {
                         "peek",
                         "Wait on a value read like peek reads it, a path such as mMetaTileEntity.mMaxProgresstime. Give"
                             + " equals, changes or another check with it."))
+                .arg(
+                    string(
+                        "file",
+                        "Wait until this file is written: created or changed after the wait starts, then left alone for"
+                            + " half a second. Relative to the folder the command runs in. For a report a command"
+                            + " writes when it's done, instead of a sleep loop.").localPath())
+                .arg(
+                    bool(
+                        "exists",
+                        "With file, an old copy counts too: wait until it exists and isn't empty. Delete it first for a"
+                            + " fresh result."))
+                .arg(
+                    integer("show", "With file, put this many of its last lines in the reply.").def(0L)
+                        .range(0, 200))
                 .arg(string("equals", "With peek, wait until the value is this: the same text, number or JSON."))
                 .arg(string("not-equals", "With peek, wait until the value is anything but this."))
-                .arg(string("matches", "With peek, wait until the value matches this regex."))
+                .arg(
+                    string(
+                        "matches",
+                        "With peek, wait until the value matches this regex. With file, until a line of the file"
+                            + " does, for a file written bit by bit."))
                 .arg(number("min", "With peek, wait until the value is at least this."))
                 .arg(number("max", "With peek, wait until the value is at most this."))
                 .arg(
@@ -484,16 +502,38 @@ public final class CommandTable {
                 .arg(integer("y", "With peek, block y."))
                 .arg(integer("z", "With peek, block z."))
                 .arg(integer("dim", "With peek, dimension. Default is the player's."))
+                .arg(
+                    number(
+                        "stuck",
+                        "With peek or file, fail with code stuck once the value (or the file, after it first changes)"
+                            + " hasn't changed for this many seconds. For a machine or job that stops making progress."))
+                .arg(
+                    bool(
+                        "fail-on-problems",
+                        "Fail at once with code problem_logged when a new exception (a stack trace, or a FATAL) is"
+                            + " logged during the wait. Ones that kept repeating before the wait started don't count."
+                            + " On by default for screen, event, item, log, peek and file, off for ready, world and"
+                            + " ticks."))
+                .arg(
+                    string("fail-log", "Also fail at once, with code fail_log, on a new log line matching this regex."))
+                .arg(
+                    string(
+                        "ignore-log",
+                        "Leave log problems whose message matches this regex out of fail-on-problems."))
                 .arg(TIMEOUT_30)
-                .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item", "log", "peek")
+                .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item", "log", "peek", "file")
                 .returns(
-                    "matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with"
-                        + " code timeout when the condition never held, says which screen is open or what the value was,"
-                        + " and how long the same wait has taken here before. Fails at once with code trouble when a"
-                        + " death, disconnect, crash or error screen opens meanwhile, unless that screen is what it waits"
-                        + " for, and so does every other command that takes a while.")
+                    "matched:true, waitedMs and the screen now open, with peek also value, first and polls, and with"
+                        + " file its path, bytes, modified, the matching line and tail. Fails with code timeout when the"
+                        + " condition never held, says which screen is open, what the value was or what the file looks"
+                        + " like, and how long the same wait has taken here before. Fails early with code stuck, with"
+                        + " problem_logged and the problem (message and stack) when something threw, and with fail_log"
+                        + " and the line. Fails at once with code trouble when a death, disconnect, crash or error screen"
+                        + " opens meanwhile, unless that screen is what it waits for, and so does every other command"
+                        + " that takes a while.")
                 .onDedicated()
                 .example("marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10")
+                .example("marionette wait-for --file run/client/report.log --matches \"^Checked \\d+\" --timeout 600")
                 .build(),
             CommandSpec
                 .of("screenshot", OBSERVE, "Save a screenshot of the finished frame through the game's own path.")
@@ -731,7 +771,17 @@ public final class CommandTable {
                 .arg(
                     integer("reply-ticks", "Client ticks to collect the answer for.").def(3L)
                         .range(0, 200))
-                .returns("{sent:true} and replies, the chat lines that arrived in those ticks.")
+                .arg(
+                    bool(
+                        "fail-on-problems",
+                        "With a /command, also fail when a new exception is logged during the reply ticks. On by"
+                            + " default, see wait-for."))
+                .returns(
+                    "{sent:true} and replies, the chat lines that arrived in those ticks. A /command fails when it"
+                        + " answers in red, the way vanilla and Forge say a command failed: code unknown_command,"
+                        + " no_permission, command_usage or command_failed, with the replies and its translation key. It"
+                        + " also fails with command_failed when it threw (the problem and its stack are in the error),"
+                        + " or a client command failed. Give enough reply-ticks for the server's answer to arrive.")
                 .example("marionette chat --text \"/give @p minecraft:stone 64\"")
                 .build(),
             CommandSpec.of("world", ACT, "Create or load a singleplayer world from the main menu.")
@@ -849,7 +899,10 @@ public final class CommandTable {
                     "Run a server command as the console and get its output back directly. No player needed.")
                 .arg(string("text", "Command, with or without the leading slash.").required())
                 .returns(
-                    "result (0 means it failed or doesn't exist) and output, the lines it printed. A warning when op or deop would pick the wrong UUID on an offline server.")
+                    "result and output, the lines it printed. A warning when op or deop would pick the wrong UUID on an"
+                        + " offline server. Fails when the command answered in red with result 0, the way vanilla and"
+                        + " Forge say it failed: code unknown_command, no_permission, command_usage or command_failed,"
+                        + " with output, result and the translation key.")
                 .onDedicated()
                 .example("marionette command --text \"/setblock 10 4 10 minecraft:stone\"")
                 .build(),

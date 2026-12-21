@@ -240,7 +240,22 @@ public final class ClientRuntime {
     @SubscribeEvent
     public void onChat(ClientChatReceivedEvent event) {
         String text = event.message == null ? "" : event.message.getUnformattedText();
-        event("chat", data("text", EnumChatFormatting.getTextWithoutFormattingCodes(text)));
+        Map<String, Object> data = data("text", EnumChatFormatting.getTextWithoutFormattingCodes(text));
+        String failure = commandFailure(event.message);
+        if (failure != null) data.put("commandError", failure);
+        event("chat", data);
+    }
+
+    /**
+     * Vanilla and Forge answer a failed command with a red message, so a red message is a command saying it failed.
+     * The translation key when there is one (commands.generic.notFound and the like), else "red".
+     */
+    static String commandFailure(net.minecraft.util.IChatComponent message) {
+        if (message == null || message.getChatStyle()
+            .getColor() != EnumChatFormatting.RED) return null;
+        if (message instanceof net.minecraft.util.ChatComponentTranslation)
+            return ((net.minecraft.util.ChatComponentTranslation) message).getKey();
+        return "red";
     }
 
     @SubscribeEvent

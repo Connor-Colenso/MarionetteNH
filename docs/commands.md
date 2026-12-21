@@ -374,9 +374,12 @@ Also works on a dedicated server.
 | `--slot` | integer | no |  | Container slot index for item. |
 | `--since` | integer | no |  | Event cursor for event. Default is the current cursor. |
 | `--peek` | string | no |  | Wait on a value read like peek reads it, a path such as mMetaTileEntity.mMaxProgresstime. Give equals, changes or another check with it. |
+| `--file` | string | no |  | Wait until this file is written: created or changed after the wait starts, then left alone for half a second. Relative to the folder the command runs in. For a report a command writes when it's done, instead of a sleep loop. |
+| `--exists` | boolean | no |  | With file, an old copy counts too: wait until it exists and isn't empty. Delete it first for a fresh result. |
+| `--show` | integer | no | `0` | With file, put this many of its last lines in the reply. |
 | `--equals` | string | no |  | With peek, wait until the value is this: the same text, number or JSON. |
 | `--not-equals` | string | no |  | With peek, wait until the value is anything but this. |
-| `--matches` | string | no |  | With peek, wait until the value matches this regex. |
+| `--matches` | string | no |  | With peek, wait until the value matches this regex. With file, until a line of the file does, for a file written bit by bit. |
 | `--min` | number | no |  | With peek, wait until the value is at least this. |
 | `--max` | number | no |  | With peek, wait until the value is at most this. |
 | `--changes` | boolean | no | `false` | With peek, wait until the value is different from what it is now. |
@@ -387,14 +390,19 @@ Also works on a dedicated server.
 | `--y` | integer | no |  | With peek, block y. |
 | `--z` | integer | no |  | With peek, block z. |
 | `--dim` | integer | no |  | With peek, dimension. Default is the player's. |
+| `--stuck` | number | no |  | With peek or file, fail with code stuck once the value (or the file, after it first changes) hasn't changed for this many seconds. For a machine or job that stops making progress. |
+| `--fail-on-problems` | boolean | no |  | Fail at once with code problem_logged when a new exception (a stack trace, or a FATAL) is logged during the wait. Ones that kept repeating before the wait started don't count. On by default for screen, event, item, log, peek and file, off for ready, world and ticks. |
+| `--fail-log` | string | no |  | Also fail at once, with code fail_log, on a new log line matching this regex. |
+| `--ignore-log` | string | no |  | Leave log problems whose message matches this regex out of fail-on-problems. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
-Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`, `peek`.
+Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`, `peek`, `file`.
 
-Returns: matched:true, waitedMs and the screen now open, with peek also value, first and polls. Fails with code timeout when the condition never held, says which screen is open or what the value was, and how long the same wait has taken here before. Fails at once with code trouble when a death, disconnect, crash or error screen opens meanwhile, unless that screen is what it waits for, and so does every other command that takes a while.
+Returns: matched:true, waitedMs and the screen now open, with peek also value, first and polls, and with file its path, bytes, modified, the matching line and tail. Fails with code timeout when the condition never held, says which screen is open, what the value was or what the file looks like, and how long the same wait has taken here before. Fails early with code stuck, with problem_logged and the problem (message and stack) when something threw, and with fail_log and the line. Fails at once with code trouble when a death, disconnect, crash or error screen opens meanwhile, unless that screen is what it waits for, and so does every other command that takes a while.
 
 ```bash
 marionette wait-for --peek mMetaTileEntity.mMaxProgresstime --equals 0 --x 10 --y 4 --z 10
+marionette wait-for --file run/client/report.log --matches "^Checked \d+" --timeout 600
 ```
 
 ### `screenshot`
@@ -688,8 +696,9 @@ MCP tool: `chat`
 | --- | --- | --- | --- | --- |
 | `--text` | string | yes |  | Message, or a command with its leading slash. |
 | `--reply-ticks` | integer | no | `3` | Client ticks to collect the answer for. |
+| `--fail-on-problems` | boolean | no |  | With a /command, also fail when a new exception is logged during the reply ticks. On by default, see wait-for. |
 
-Returns: {sent:true} and replies, the chat lines that arrived in those ticks.
+Returns: {sent:true} and replies, the chat lines that arrived in those ticks. A /command fails when it answers in red, the way vanilla and Forge say a command failed: code unknown_command, no_permission, command_usage or command_failed, with the replies and its translation key. It also fails with command_failed when it threw (the problem and its stack are in the error), or a client command failed. Give enough reply-ticks for the server's answer to arrive.
 
 ```bash
 marionette chat --text "/give @p minecraft:stone 64"
@@ -843,7 +852,7 @@ Also works on a dedicated server.
 | --- | --- | --- | --- | --- |
 | `--text` | string | yes |  | Command, with or without the leading slash. |
 
-Returns: result (0 means it failed or doesn't exist) and output, the lines it printed. A warning when op or deop would pick the wrong UUID on an offline server.
+Returns: result and output, the lines it printed. A warning when op or deop would pick the wrong UUID on an offline server. Fails when the command answered in red with result 0, the way vanilla and Forge say it failed: code unknown_command, no_permission, command_usage or command_failed, with output, result and the translation key.
 
 ```bash
 marionette command --text "/setblock 10 4 10 minecraft:stone"

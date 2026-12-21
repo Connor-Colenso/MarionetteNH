@@ -53,11 +53,13 @@ import org.lwjgl.input.Keyboard;
 
 import com.gtnewhorizons.marionettenh.command.Clock;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.FileWait;
 import com.gtnewhorizons.marionettenh.command.ImageDiff;
 import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
 import com.gtnewhorizons.marionettenh.command.PixelCount;
+import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.common.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.Dumps;
@@ -1027,7 +1029,12 @@ public final class GameCommands {
                 LogReader.liveLogs(mc.mcDataDir),
                 CommonCommands.pattern(args, "log", 0),
                 Boolean.TRUE.equals(args.get("log-from-start")));
-        Condition condition = tail != null ? tail::poll : condition(args);
+        FileWait file = CommonCommands.fileWait(args);
+        Condition condition = tail != null ? tail::poll : file != null ? file::poll : condition(args);
+        // Waits for something the player or a command set going stop when that threw. Loading a world logs all sorts.
+        boolean guardByDefault = !args.containsKey("ready") && !args.containsKey("world") && !args.containsKey("ticks");
+        WaitGuard guard = CommonCommands.guard(mc.mcDataDir, args, guardByDefault);
+        long stuckMs = CommonCommands.stuckMs(args);
         long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         long started = System.currentTimeMillis();
         String description = Json.write(args);
@@ -1041,14 +1048,16 @@ public final class GameCommands {
                 if (waited > 100) WaitHistory.record(mc.mcDataDir, key, waited);
                 out.put("screen", screenName());
                 if (tail != null) out.put("line", tail.matched());
+                if (file != null) out.putAll(file.result(intArg(args, "show")));
                 return out;
             }
+            CommonCommands.failIfGuarded(guard, System.currentTimeMillis() - started);
+            if (file != null) CommonCommands.failIfFileStuck(file, stuckMs);
             if (System.currentTimeMillis() > deadline) {
                 throw new CommandException(
                     "timeout",
                     "condition never held: " + description
-                        + ", the open screen is "
-                        + screenName()
+                        + (file != null ? ", " + file.describe() : ", the open screen is " + screenName())
                         + WaitHistory.hint(mc.mcDataDir, key));
             }
             return null;
@@ -2263,27 +2272,58 @@ public final class GameCommands {
     private Object chat(Map<String, Object> args) {
         if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
         String text = (String) args.get("text");
+        boolean command = text.startsWith("/");
+        // A command that throws logs the stack trace, which is what to show for it.
+        WaitGuard guard = command ? CommonCommands.guard(mc.mcDataDir, args, true) : null;
         // The same steps GuiChat takes when you press enter.
         mc.ingameGUI.getChatGUI()
             .addToSentMessages(text);
         long cursor = runtime.events.head();
-        if (ClientCommandHandler.instance.executeCommand(mc.thePlayer, text) == 0) {
+        int client = ClientCommandHandler.instance.executeCommand(mc.thePlayer, text);
+        if (client == 0) {
             mc.thePlayer.sendChatMessage(text);
         }
         Map<String, Object> out = map("sent", Boolean.TRUE);
+        if (client != 0) out.put("clientCommand", Boolean.TRUE);
         int replyTicks = intArg(args, "reply-ticks");
-        if (replyTicks == 0) return out;
+        if (replyTicks == 0) {
+            if (client < 0) throw new CommandException("command_failed", "the client command " + text + " failed");
+            return out;
+        }
         long target = runtime.clientTicks() + replyTicks;
         return (Deferred) phase -> {
             if (phase != Phase.CLIENT_END || runtime.clientTicks() < target) return null;
             List<Object> replies = new ArrayList<>();
+            String failure = null;
             for (Object event : (List<?>) runtime.events.read(cursor, 200, "chat")
                 .get("events")) {
-                replies.add(((Map<?, ?>) ((Map<?, ?>) event).get("data")).get("text"));
+                Map<?, ?> data = (Map<?, ?>) ((Map<?, ?>) event).get("data");
+                replies.add(data.get("text"));
+                if (failure == null && data.get("commandError") != null) failure = (String) data.get("commandError");
             }
             out.put("replies", replies);
+            if (!command) return out;
+            Map<String, Object> detail = map("replies", replies);
+            Map<String, Object> logged = guard.poll();
+            if (logged != null && logged.get("problem") != null) detail.put("problem", logged.get("problem"));
+            if (failure != null) {
+                detail.put("key", failure);
+                String code = ServerCommands.commandFailureCode(failure);
+                throw new CommandException(code, text + " failed: " + String.join(" | ", strings(replies)), detail);
+            }
+            if (client < 0)
+                throw new CommandException("command_failed", "the client command " + text + " failed", detail);
+            if (logged != null) {
+                throw new CommandException("command_failed", text + ": " + WaitGuard.describe(logged), detail);
+            }
             return out;
         };
+    }
+
+    private static List<String> strings(List<Object> values) {
+        List<String> out = new ArrayList<>();
+        for (Object value : values) out.add(String.valueOf(value));
+        return out;
     }
 
     private Object world(Map<String, Object> args) throws java.io.IOException {

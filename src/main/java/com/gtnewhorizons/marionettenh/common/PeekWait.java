@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.gtnewhorizons.marionettenh.command.Expect;
+import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
@@ -32,6 +33,10 @@ public final class PeekWait implements Deferred {
     private Deferred pending;
     private Object first = UNSET;
     private long polls;
+    private final WaitGuard guard;
+    private final long stuckMs;
+    private String lastSeen;
+    private long lastChangeAt = System.currentTimeMillis();
 
     public PeekWait(Handler peek, Map<String, Object> args, File gameDir) {
         this.peek = peek;
@@ -52,6 +57,8 @@ public final class PeekWait implements Deferred {
         peekArgs.put("depth", 0L);
         key = "peek:" + args.get("peek");
         deadline = started + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        guard = CommonCommands.guard(gameDir, args, true);
+        stuckMs = CommonCommands.stuckMs(args);
     }
 
     @Override
@@ -82,8 +89,12 @@ public final class PeekWait implements Deferred {
         Object value = reply instanceof Map ? ((Map<?, ?>) reply).get("value") : reply;
         boolean firstRead = first == UNSET;
         if (firstRead) first = value;
-        boolean changed = !Expect.describe(value)
-            .equals(Expect.describe(first));
+        String seen = Expect.describe(value);
+        if (!seen.equals(lastSeen)) {
+            lastSeen = seen;
+            lastChangeAt = System.currentTimeMillis();
+        }
+        boolean changed = !seen.equals(Expect.describe(first));
         boolean holds = (!changes || changed) && Expect.check(value, args) == null;
         if (holds) {
             long waited = System.currentTimeMillis() - started;
@@ -95,6 +106,24 @@ public final class PeekWait implements Deferred {
             out.put("first", first);
             out.put("polls", polls);
             return out;
+        }
+        CommonCommands.failIfGuarded(guard, System.currentTimeMillis() - started);
+        long quiet = System.currentTimeMillis() - lastChangeAt;
+        if (stuckMs > 0 && quiet >= stuckMs) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("value", value);
+            detail.put("first", first);
+            detail.put("quietMs", quiet);
+            detail.put("polls", polls);
+            throw new CommandException(
+                "stuck",
+                args.get("peek") + " stayed "
+                    + seen
+                    + " for "
+                    + quiet / 1000
+                    + "s"
+                    + (changes ? "" : ", and " + Expect.check(value, args)),
+                detail);
         }
         if (System.currentTimeMillis() > deadline) {
             String why = changes && !changed ? "it stayed " + Expect.describe(value) : Expect.check(value, args);

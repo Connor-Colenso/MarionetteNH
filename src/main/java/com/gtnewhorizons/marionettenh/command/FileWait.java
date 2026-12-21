@@ -1,0 +1,152 @@
+package com.gtnewhorizons.marionettenh.command;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * wait-for --file: a file a command writes when it's done, such as a report. Replaces shell loops that sleep until
+ * the file shows up after a chat command.
+ * <p>
+ * By default the file has to be written after the wait starts, so last run's copy doesn't count, and then left alone
+ * for {@link #SETTLE_MS} so a half written file isn't taken. With exists an old file counts too. With matches the wait
+ * holds on the first line that matches instead, for a file written bit by bit.
+ */
+public final class FileWait {
+
+    static final long SETTLE_MS = 500;
+    private static final long POLL_MS = 100;
+
+    private final File file;
+    private final boolean anyCopy;
+    private final Pattern matches;
+    private final long startLength;
+    private final long startModified;
+    private final boolean existedAtStart;
+    private long lastLength = -1;
+    private long lastModified = -1;
+    private long unchangedSince;
+    /** When the file last changed during the wait, 0 until it has. */
+    private long lastChange;
+    private long lastPoll;
+    private long readOffset;
+    private String partial = "";
+    private String matchedLine;
+
+    public FileWait(File file, boolean anyCopy, Pattern matches) {
+        this.file = file;
+        this.anyCopy = anyCopy;
+        this.matches = matches;
+        existedAtStart = file.isFile();
+        startLength = existedAtStart ? file.length() : -1;
+        startModified = existedAtStart ? file.lastModified() : -1;
+        lastLength = startLength;
+        lastModified = startModified;
+        unchangedSince = System.currentTimeMillis();
+        // Lines already there only count when an old copy does.
+        readOffset = anyCopy || !existedAtStart ? 0 : startLength;
+    }
+
+    /** True once the file is there as asked. */
+    public boolean poll() {
+        long now = System.currentTimeMillis();
+        if (now - lastPoll < POLL_MS) return false;
+        lastPoll = now;
+        boolean there = file.isFile();
+        long length = there ? file.length() : -1;
+        long modified = there ? file.lastModified() : -1;
+        if (length != lastLength || modified != lastModified) {
+            // Created, written, replaced or deleted since the last look.
+            lastChange = now;
+            unchangedSince = now;
+            lastLength = length;
+            lastModified = modified;
+        }
+        if (!there) return false;
+        if (matches != null) return scan();
+        boolean fresh = anyCopy || lastChange != 0;
+        return fresh && length > 0 && now - unchangedSince >= SETTLE_MS;
+    }
+
+    /** Milliseconds since the file last changed, once it has changed at all during the wait, else -1. */
+    public long quietMs() {
+        return lastChange == 0 ? -1 : System.currentTimeMillis() - lastChange;
+    }
+
+    private boolean scan() {
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            long length = in.length();
+            if (length < readOffset) {
+                // Written again from the start.
+                readOffset = 0;
+                partial = "";
+            }
+            while (readOffset < length && matchedLine == null) {
+                int size = (int) Math.min(1 << 20, length - readOffset);
+                byte[] bytes = new byte[size];
+                in.seek(readOffset);
+                in.readFully(bytes);
+                readOffset += size;
+                String[] lines = (partial + new String(bytes, StandardCharsets.UTF_8)).split("\r?\n", -1);
+                partial = lines[lines.length - 1];
+                for (int i = 0; i < lines.length - 1 && matchedLine == null; i++) {
+                    if (matches.matcher(lines[i])
+                        .find()) matchedLine = lines[i];
+                }
+            }
+            // A last line without its newline yet counts once the file has been left alone.
+            if (matchedLine == null && !partial.isEmpty()
+                && System.currentTimeMillis() - unchangedSince >= SETTLE_MS
+                && matches.matcher(partial)
+                    .find())
+                matchedLine = partial;
+        } catch (IOException e) {
+            // Being written or replaced, the next poll reads it.
+        }
+        return matchedLine != null;
+    }
+
+    /** What the reply says about the file, with its last show lines. */
+    public Map<String, Object> result(int show) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("path", file.getPath());
+        out.put("bytes", file.length());
+        out.put("modified", file.lastModified());
+        if (matchedLine != null) out.put("line", matchedLine);
+        if (show > 0) out.put("tail", tail(file, show));
+        return out;
+    }
+
+    /** What the file looks like now, for a timeout's message. */
+    public String describe() {
+        if (!file.isFile()) return file.getPath() + " is not there";
+        if (matches != null) return file.getPath() + " has no line matching " + matches.pattern();
+        if (!anyCopy && lastChange == 0) {
+            return file.getPath() + " is still the copy from before the wait (pass --exists to accept it)";
+        }
+        return file.getPath() + " is " + file.length() + " bytes";
+    }
+
+    static List<String> tail(File file, int count) {
+        List<String> out = new ArrayList<>();
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            long length = in.length();
+            long start = Math.max(0, length - 64L * 1024);
+            byte[] bytes = new byte[(int) (length - start)];
+            in.seek(start);
+            in.readFully(bytes);
+            String[] lines = new String(bytes, StandardCharsets.UTF_8).split("\r?\n");
+            int from = Math.max(start > 0 ? 1 : 0, lines.length - count);
+            for (int i = from; i < lines.length; i++) out.add(lines[i]);
+        } catch (IOException e) {
+            out.add("(could not read: " + e.getMessage() + ")");
+        }
+        return out;
+    }
+}

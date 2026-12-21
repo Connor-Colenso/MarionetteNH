@@ -188,6 +188,19 @@ enough to see the deadlock. Loading a world or reloading resources gets 300 seco
 while in a full pack. `--stall SECONDS` or `MARIONETTE_STALL_SECONDS` changes the limit, 0 turns it off. The command
 may still run if the game comes back, and its late reply is dropped rather than taken for the next one.
 
+A wait also stops when what it waits on has failed. `wait-for` on a screen, event, item, log line, peek value or
+file fails with `problem_logged` as soon as a new exception (a stack trace, or a FATAL) lands in the log, with the
+message and the top of the stack in the error. Exceptions that kept repeating before the wait started count as noise and
+are left alone, `--ignore-log REGEX` leaves out more and `--fail-on-problems false` turns it off. `--fail-log REGEX`
+stops on a line of your own, and `--stuck SECONDS` stops a peek value or a file that has stopped moving. `chat` with a
+/command and `command` fail when the command answers in red, the way vanilla and Forge say it failed:
+`unknown_command`, `no_permission`, `command_usage` or `command_failed`.
+
+```bash
+bin/marionette chat --text "/multicalc_parity full"
+bin/marionette wait-for --file run/client/multicalc-parity.log --matches "^Checked \d+" --timeout 600
+```
+
 To hear about it without asking, `monitor` prints a JSON line for each thing worth knowing as it happens: trouble,
 `ready` when a load finishes, world changes, a new crash report, `stalled` when the client thread stops drawing, log
 lines matching `--log`, and `exited`. In Claude Code, run it with the Monitor tool so each line arrives as a
@@ -264,6 +277,9 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
 | deleting an `--instance` folder by hand | `instances --remove`, which never follows a link into the base |
 | sitting out a command's timeout on a hung game | nothing, a call stops with `stalled` and the stuck threads' stacks after 90 seconds without a frame |
+| `until [ -s report.log ]; do sleep 10; done` after a chat command | `wait-for --file report.log`, `--matches REGEX` for a line in a file written bit by bit |
+| sitting out a wait's timeout when the command behind it threw | nothing, waits stop with `problem_logged` and the stack. `--fail-log REGEX` for your own failure line, `--stuck 30` for a value or file that stops moving |
+| reading chat replies to see whether a command worked | nothing, `chat` and `command` fail with `unknown_command`, `command_usage` or `command_failed` when it answered in red |
 | `./gradlew runFullPackClient` and a few minutes' wait | `--task runFullPackClient17`, in a world in about a third of the time |
 | a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |

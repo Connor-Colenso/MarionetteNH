@@ -60,8 +60,8 @@ public final class Docs {
                 .append('\n');
         }
         if (!spec.example.isEmpty()) {
-            out.append("\nExample: ")
-                .append(spec.example)
+            out.append(spec.example.contains("\n") ? "\nExamples:\n  " : "\nExample: ")
+                .append(spec.example.replace("\n", "\n  "))
                 .append('\n');
         }
         return out.toString();

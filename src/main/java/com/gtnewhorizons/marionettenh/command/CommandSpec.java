@@ -148,8 +148,9 @@ public final class CommandSpec {
             return this;
         }
 
+        /** Called again, the examples go one a line. */
         public Builder example(String text) {
-            example = text;
+            example = example.isEmpty() ? text : example + "\n" + text;
             return this;
         }
 

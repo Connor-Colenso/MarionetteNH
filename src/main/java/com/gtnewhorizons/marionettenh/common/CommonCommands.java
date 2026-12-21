@@ -15,6 +15,9 @@ import java.util.regex.PatternSyntaxException;
 
 import net.minecraft.world.World;
 
+import com.gtnewhorizons.marionettenh.command.FileWait;
+import com.gtnewhorizons.marionettenh.command.LogReader;
+import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
@@ -64,6 +67,54 @@ public final class CommonCommands {
         } catch (PatternSyntaxException e) {
             throw new CommandException("bad_args", "bad regex for " + name + ": " + e.getDescription());
         }
+    }
+
+    /** wait-for --file, or null without it. */
+    public static FileWait fileWait(Map<String, Object> args) {
+        Object path = args.get("file");
+        if (path == null) return null;
+        return new FileWait(
+            new File((String) path),
+            Boolean.TRUE.equals(args.get("exists")),
+            pattern(args, "matches", 0));
+    }
+
+    /** What lets a wait stop early, see WaitGuard. */
+    public static WaitGuard guard(File gameDir, Map<String, Object> args, boolean problemsByDefault) {
+        try {
+            return WaitGuard.from(LogReader.liveLogs(gameDir), args, problemsByDefault);
+        } catch (IllegalArgumentException e) {
+            throw new CommandException("bad_args", e.getMessage());
+        }
+    }
+
+    /** wait-for --stuck in milliseconds, 0 when not given. */
+    public static long stuckMs(Map<String, Object> args) {
+        Object stuck = args.get("stuck");
+        return stuck instanceof Number ? (long) (((Number) stuck).doubleValue() * 1000) : 0;
+    }
+
+    /** Throws the failure the guard found, with the problem in the error. */
+    public static void failIfGuarded(WaitGuard guard, long waitedMs) {
+        Map<String, Object> failure = guard.poll();
+        if (failure == null) return;
+        Map<String, Object> detail = new LinkedHashMap<>(failure);
+        detail.remove("code");
+        detail.put("waitedMs", waitedMs);
+        throw new CommandException((String) failure.get("code"), WaitGuard.describe(failure), detail);
+    }
+
+    /** wait-for --file --stuck: a file that was being written and has stopped. */
+    public static void failIfFileStuck(FileWait file, long stuckMs) {
+        if (stuckMs <= 0) return;
+        long quiet = file.quietMs();
+        if (quiet < stuckMs) return;
+        Map<String, Object> detail = file.result(5);
+        detail.put("quietMs", quiet);
+        throw new CommandException(
+            "stuck",
+            "the file stopped changing " + quiet / 1000 + "s ago and never got there: " + file.describe(),
+            detail);
     }
 
     private Object mods(Map<String, Object> args) {
