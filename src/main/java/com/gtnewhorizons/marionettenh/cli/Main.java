@@ -104,6 +104,47 @@ public final class Main {
         }
     }
 
+    /**
+     * What to say about a command that doesn't exist: the nearest names, not the whole usage text, which runs to tens
+     * of kilobytes and only buried the mistake.
+     */
+    static String unknownCommand(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        List<CommandSpec> near = new java.util.ArrayList<>();
+        for (CommandSpec spec : CommandTable.ALL) {
+            if (score(lower, spec.name) <= 2) near.add(spec);
+        }
+        near.sort(java.util.Comparator.comparingInt(spec -> score(lower, spec.name)));
+        List<String> names = new java.util.ArrayList<>();
+        for (CommandSpec spec : near.subList(0, Math.min(near.size(), 5))) names.add(spec.name);
+        return "unknown command " + name
+            + (names.isEmpty() ? "." : ", did you mean " + String.join(", ", names) + "?")
+            + " marionette help lists them all";
+    }
+
+    /** How far a typed name is from a command's, 0 when one holds the other. */
+    private static int score(String typed, String command) {
+        if (command.contains(typed) || command.length() > 2 && typed.contains(command)) return 0;
+        return distance(typed, command);
+    }
+
+    /** Edit distance, for the suggestions only. */
+    private static int distance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int diagonal = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int above = row[j];
+                row[j] = Math
+                    .min(Math.min(row[j] + 1, row[j - 1] + 1), diagonal + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                diagonal = above;
+            }
+        }
+        return row[b.length()];
+    }
+
     private int usage(String problem) {
         if (problem != null) System.err.println(problem);
         System.err.print(Docs.helpIndex());
@@ -116,7 +157,7 @@ public final class Main {
             return 0;
         }
         CommandSpec spec = CommandTable.get(args.get(0));
-        if (spec == null) return usage("unknown command " + args.get(0));
+        if (spec == null) return printFailure("unknown_command", unknownCommand(args.get(0)));
         out.print(Docs.help(spec));
         return 0;
     }
@@ -154,7 +195,7 @@ public final class Main {
 
     private int runOne(String command, List<String> tokens) throws InterruptedException {
         CommandSpec spec = CommandTable.get(command);
-        if (spec == null) return usage("unknown command " + command);
+        if (spec == null) return printFailure("unknown_command", unknownCommand(command));
         Map<String, Object> args;
         List<String> paths;
         try {
@@ -263,7 +304,7 @@ public final class Main {
                             failed = emitter.emit(Launcher.success(result));
                         }
                     } else if (spec == null) {
-                        failed = emitter.emit(last = failure("unknown_command", "unknown command " + command));
+                        failed = emitter.emit(last = failure("unknown_command", unknownCommand(command)));
                     } else {
                         Map<String, Object> args = null;
                         String badArgs = null;
