@@ -82,6 +82,10 @@ class BudgetTest {
             worldArgs.put("leave", "true");
             reply = targets.call(null, world, world.validate(worldArgs));
             assertEquals("not_running", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+            // A long default is the work's own length, so cutting it would fail it half done
+            CommandSpec dump = CommandTable.get("dump-tooltips");
+            reply = targets.call(null, dump, dump.validate(new LinkedHashMap<>()));
+            assertEquals("too_long", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
         }
     }
 

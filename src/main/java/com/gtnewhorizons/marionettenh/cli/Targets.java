@@ -134,6 +134,9 @@ final class Targets implements Closeable {
         return otherwise;
     }
 
+    /** Default timeouts up to this many seconds are guards that may shrink to fit the run's time. */
+    private static final double GUARD_TIMEOUT_S = 120;
+
     /** Runs one command on a target and always hands back a reply, ok or not. */
     Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args) throws InterruptedException {
         args = withLocalPaths(spec, args);
@@ -146,9 +149,12 @@ final class Targets implements Closeable {
                 && timeout != null
                 && args.get("seconds") == null
                 && timeout.defaultValue instanceof Number
+                && ((Number) timeout.defaultValue).doubleValue() <= GUARD_TIMEOUT_S
                 && args.get("timeout") instanceof Number
                 && ((Number) timeout.defaultValue).doubleValue() == ((Number) args.get("timeout")).doubleValue()) {
-                // A timeout nobody typed is only a guard, so it shrinks to what this run has left rather than refusing
+                // A default of two minutes or less is only a guard, so it shrinks to what this run has left rather than
+                // refusing. A longer one (dumps, profile, language) means the work takes that long, so cutting it
+                // would only fail it half done: that one is still refused, with the advice to run it in the background
                 args = new LinkedHashMap<>(args);
                 args.put("timeout", (double) (room / 1000));
                 own = CommandTable.ownWaitMs(args);

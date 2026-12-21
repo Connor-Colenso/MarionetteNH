@@ -18,11 +18,12 @@ public final class Docs {
             "       marionette session     read commands from stdin, one JSON reply per line. It stops at the\n");
         out.append("       first failure, --keep-going runs on. --quiet prints only failures, lines with --fields\n");
         out.append("       and a last line with how many commands ran.\n");
+        out.append("       Under Claude Code one run blocks for 110s at most, as a Bash call is given up on at 120\n");
         out.append(
-            "       Under Claude Code one run blocks for 110s at most, as a Bash call is killed at 120 unless\n");
+            "       unless it asks for more: launch and wait-for answer still_waiting with the commands to carry\n");
         out.append(
-            "       it asks for more: launch and wait-for answer still_waiting with the commands to carry on,\n");
-        out.append("       anything else that would block longer is refused with too_long. A call with a longer\n");
+            "       on, a default --timeout of 120s or less shrinks to fit, and anything else that would block\n");
+        out.append("       longer is refused with too_long. A call with a longer\n");
         out.append("       timeout sets MARIONETTE_MAX_BLOCK_SECONDS to match less 10s (540 for 600), and 0 turns\n");
         out.append("       the limit off (for a background call).\n");
         out.append("       @client, @server or @GAME_DIR picks the game, also at the start of a session line.\n");
