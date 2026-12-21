@@ -172,4 +172,77 @@ class SessionTest {
         error.put("context", new LinkedHashMap<>());
         assertFalse(Targets.wantsContext("use", failed), "only once");
     }
+
+    @Test
+    void quietPrintsOnlyFailuresAndASummary(@TempDir File dir) throws Exception {
+        Object[] run = session(dir, "frobnicate\nexpect --ok false\nexpect --ok false --fields held\n", "--quiet");
+        assertEquals(0, run[0]);
+        List<Map<String, Object>> replies = replies(run);
+        // The wanted failure, the line that asked for a field, and the summary.
+        assertEquals(3, replies.size(), String.valueOf(replies));
+        assertEquals("unknown_command", code(replies.get(0)));
+        assertEquals("{\"ok\":true,\"result\":{\"held\":true}}", Json.write(replies.get(1)));
+        assertEquals(
+            3L,
+            ((Number) asMap(
+                replies.get(2)
+                    .get("result")).get("commands")).longValue());
+    }
+
+    @Test
+    void quietWithFailuresEndsWithACount(@TempDir File dir) throws Exception {
+        Object[] run = session(dir, "frobnicate\nfrobnicate\n", "--quiet", "--keep-going");
+        assertEquals(1, run[0]);
+        List<Map<String, Object>> replies = replies(run);
+        assertEquals(3, replies.size(), String.valueOf(replies));
+        assertEquals("session_failed", code(replies.get(2)));
+        assertEquals(
+            2L,
+            ((Number) asMap(
+                replies.get(2)
+                    .get("error")).get("failures")).longValue());
+    }
+
+    @Test
+    void fieldsPickPathsFromTheResult() {
+        Map<String, Object> player = new LinkedHashMap<>();
+        player.put("x", 1.5);
+        player.put("held", null);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("screen", "GuiChest");
+        result.put("player", player);
+        result.put("fps", 120L);
+        Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("id", 4L);
+        reply.put("ok", Boolean.TRUE);
+        reply.put("result", result);
+        List<String> tokens = new ArrayList<>(
+            Arrays.asList("--x", "1", "--fields", "screen,player.x, player.held,nope"));
+        List<String> paths = Fields.take(tokens);
+        assertEquals(Arrays.asList("--x", "1"), tokens);
+        assertEquals(
+            "{\"ok\":true,\"result\":{\"screen\":\"GuiChest\",\"player.x\":1.5,\"player.held\":null},\"missing\":[\"nope\"]}",
+            Json.write(Fields.pick(reply, paths)));
+        assertEquals(Arrays.asList("result.fps"), Fields.take(new ArrayList<>(Arrays.asList("--fields=result.fps"))));
+        // A failure is printed whole.
+        Map<String, Object> failed = new LinkedHashMap<>();
+        failed.put("ok", Boolean.FALSE);
+        failed.put("error", new LinkedHashMap<>());
+        assertTrue(Fields.pick(failed, paths) == failed);
+    }
+
+    @Test
+    void fieldsInARunAndBeforeTheCommand(@TempDir File dir) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int code = new Main(new PrintStream(bytes, true, "UTF-8"))
+            .run(new ArrayList<>(Arrays.asList("--dir", dir.getPath(), "--fields", "screen", "state")));
+        // No game, so it fails, and a failure prints whole.
+        assertEquals(1, code);
+        assertTrue(new String(bytes.toByteArray(), StandardCharsets.UTF_8).contains("\"error\""));
+        bytes.reset();
+        code = new Main(new PrintStream(bytes, true, "UTF-8"))
+            .run(new ArrayList<>(Arrays.asList("--dir", dir.getPath(), "state", "--fields")));
+        assertEquals(1, code);
+        assertTrue(new String(bytes.toByteArray(), StandardCharsets.UTF_8).contains("bad_args"));
+    }
 }

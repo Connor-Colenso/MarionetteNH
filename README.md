@@ -71,7 +71,16 @@ stay attached. It stops at the first command that fails or expect that doesn't h
 saying where, so one miss doesn't turn into a run of failures that all follow from it. An expect straight after a failed
 command still gets to check it, for a failure the script wants. `session --keep-going` runs on past failures. A failed
 action, wait or expect carries `error.context`: the open screen, where the player is and looks, what they hold and what
-the crosshair is on. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
+the crosshair is on. `session --quiet` prints only failures, lines that ask for `--fields`, and a last line saying
+how many commands ran. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
+
+`--fields player.x,screen`, before the command or among its args, prints only those values of an ok reply, with paths
+as `expect` takes them and any that aren't there listed under `missing`. A failure always prints whole:
+
+```sh
+bin/marionette state --fields screen,player.target.block
+{"ok":true,"result":{"screen":null,"player.target.block":"minecraft:grass"}}
+```
 
 `@client`, `@server` or `@<game folder>` in front of a command picks the game, so a server and its client can be driven
 side by side without juggling `--dir`. In a session it goes at the start of a line, and `use @server` changes where
@@ -289,6 +298,8 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | `look --x 962.5 --y 4.5 --z -598.5` then `use`, which can land on the block next to it and carry on | `use --x 962 --y 4 --z -598`, which checks the raytrace first and fails `wrong_target` without clicking |
 | `tp` close, `look`, `use`, then `wait-for --screen` | `use --x .. --y .. --z .. --move --expect-screen GuiChest` |
 | `ui` to find a button's x and y, then `click-at` | `click-at --text Done` |
+| piping a reply through python, jq or grep for two values | `--fields a.b,c` |
+| a session's whole output read back for a run that worked | `session --quiet` |
 | `./gradlew runFullPackClient` and a few minutes' wait | `--task runFullPackClient17`, in a world in about a third of the time |
 | a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |

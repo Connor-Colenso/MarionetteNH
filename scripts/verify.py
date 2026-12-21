@@ -868,6 +868,16 @@ def verify_responsive():
     said = must("events", "--type", "chat").get("events", [])
     check(not any("should not run" in json.dumps(e) for e in said), "nothing after the failed line ran")
 
+    # --fields and session --quiet
+    picked = mar("state", "--fields", "screen,player.x,nope")
+    check(picked.get("ok") and set(picked["result"]) == {"screen", "player.x"} and picked.get("missing") == ["nope"],
+          f"--fields prints only those values and lists the missing ones ({json.dumps(picked)[:160]})")
+    whole = mar("--fields", "screen", "wait-for", "--screen", "GuiNoSuchScreen", "--timeout", 1)
+    check(code_of(whole) == "timeout" and "message" in whole["error"], "a failure still prints whole")
+    code, replies = session(["state", "state --fields player.x", "state"], "--quiet")
+    check(code == 0 and len(replies) == 2 and replies[-1]["result"].get("commands") == 3,
+          f"session --quiet prints the asked for line and a summary ({len(replies)} lines)")
+
     verify_targeted_clicks()
 
 

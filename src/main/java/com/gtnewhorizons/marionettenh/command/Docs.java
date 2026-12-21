@@ -11,8 +11,13 @@ public final class Docs {
         StringBuilder out = new StringBuilder();
         out.append("marionette: drive a running GTNH client over its control socket\n\n");
         out.append(
-            "Usage: marionette [--dir GAME_DIR] [--timeout SECONDS] [--stall SECONDS] [--take-over] [@TARGET] <command> [--arg value ...]\n");
-        out.append("       marionette session     read commands from stdin, one JSON reply per line\n");
+            "Usage: marionette [--dir GAME_DIR] [--timeout SECONDS] [--stall SECONDS] [--take-over] [--fields PATHS] [@TARGET] <command> [--arg value ...]\n");
+        out.append("       --fields player.x,screen, before the command or among its args, prints only those values\n");
+        out.append("       of an ok reply, paths as expect takes them. A failure always prints whole.\n");
+        out.append(
+            "       marionette session     read commands from stdin, one JSON reply per line. It stops at the\n");
+        out.append("       first failure, --keep-going runs on. --quiet prints only failures, lines with --fields\n");
+        out.append("       and a last line with how many commands ran.\n");
         out.append("       @client, @server or @GAME_DIR picks the game, also at the start of a session line.\n");
         out.append("       In a session, use @TARGET changes where lines without one go.\n");
         out.append(

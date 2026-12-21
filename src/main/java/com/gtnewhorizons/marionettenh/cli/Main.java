@@ -29,6 +29,8 @@ public final class Main {
     private long timeoutMs = DEFAULT_TIMEOUT_MS;
     /** Drive a game another session launched, see Owners. */
     private boolean takeOver;
+    /** --fields before the command, for every reply. A command's own --fields wins. */
+    private List<String> fields;
 
     Main(PrintStream out) {
         this.out = out;
@@ -59,6 +61,12 @@ public final class Main {
                 timeoutMs = (long) (Double.parseDouble(value) * 1000);
             } else if ("--stall".equals(flag)) {
                 Connection.stallLimitMs = (long) (Double.parseDouble(value) * 1000);
+            } else if ("--fields".equals(flag)) {
+                try {
+                    fields = Fields.parse(value);
+                } catch (ArgException e) {
+                    return printFailure("bad_args", e.getMessage());
+                }
             } else {
                 return usage("unknown option " + flag);
             }
@@ -133,15 +141,18 @@ public final class Main {
         CommandSpec spec = CommandTable.get(command);
         if (spec == null) return usage("unknown command " + command);
         Map<String, Object> args;
+        List<String> paths;
         try {
+            paths = Fields.take(tokens);
             args = spec.validate(parseArgs(spec, tokens));
         } catch (ArgException e) {
             return printFailure("bad_args", e.getMessage());
         }
+        if (paths == null) paths = fields;
         if ("expect".equals(command)) return print(Expectations.check(null, args));
         try (Targets targets = new Targets(dir, timeoutMs, takeOver)) {
             targets.streamTo(line -> out.println(Json.write(line)));
-            return print(targets.call(target, spec, args));
+            return print(Fields.pick(targets.call(target, spec, args), paths));
         }
     }
 
@@ -175,14 +186,18 @@ public final class Main {
      */
     private int session(List<String> options) throws IOException, InterruptedException {
         boolean keepGoing = false;
+        boolean quiet = false;
         for (String option : options) {
             if ("--keep-going".equals(option)) keepGoing = true;
-            else return usage("unknown session option " + option + ", it takes --keep-going");
+            else if ("--quiet".equals(option)) quiet = true;
+            else return usage("unknown session option " + option + ", it takes --keep-going and --quiet");
         }
         String current = target;
         Map<String, Object> last = null;
         int failures = 0;
         int number = 0;
+        int commands = 0;
+        long started = System.currentTimeMillis();
         try (Targets targets = new Targets(dir, timeoutMs, takeOver);
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             targets.streamTo(watched -> out.println(Json.write(watched)));
@@ -194,14 +209,30 @@ public final class Main {
                 number++;
                 List<String> tokens = tokenize(line);
                 if (tokens.isEmpty()) continue;
+                commands++;
                 String target = Targets.isTarget(tokens.get(0)) ? tokens.remove(0) : current;
                 int failed;
                 boolean wasExpect = false;
-                if (tokens.isEmpty()) {
+                List<String> paths = null;
+                String badFields = null;
+                try {
+                    paths = Fields.take(tokens);
+                } catch (ArgException e) {
+                    badFields = e.getMessage();
+                }
+                // A quiet session prints a reply only when it failed or the line asked for some of it.
+                Emitter emitter = quiet && paths == null ? this::quietly : this::print;
+                if (paths == null) paths = fields;
+                if (badFields != null) {
+                    failed = print(last = failure("bad_args", badFields));
+                } else if (tokens.isEmpty()) {
                     failed = print(last = failure("bad_args", "no command after " + target));
                 } else {
                     String command = tokens.remove(0);
-                    if ("exit".equals(command) || "quit-session".equals(command)) return failures > 0 ? 1 : 0;
+                    if ("exit".equals(command) || "quit-session".equals(command)) {
+                        commands--;
+                        return finish(quiet, commands, failures, started);
+                    }
                     CommandSpec spec = CommandTable.get(command);
                     // use @target is the directive. use on its own or with --ticks is the right click command.
                     if ("use".equals(command) && !tokens.isEmpty() && Targets.isTarget(tokens.get(0))) {
@@ -213,10 +244,10 @@ public final class Main {
                             Map<String, Object> result = new LinkedHashMap<>();
                             result.put("target", current);
                             result.put("dir", String.valueOf(Connection.findGameDir(targets.dirFor(current))));
-                            failed = print(Launcher.success(result));
+                            failed = emitter.emit(Launcher.success(result));
                         }
                     } else if (spec == null) {
-                        failed = print(last = failure("unknown_command", "unknown command " + command));
+                        failed = emitter.emit(last = failure("unknown_command", "unknown command " + command));
                     } else {
                         Map<String, Object> args = null;
                         String badArgs = null;
@@ -226,17 +257,17 @@ public final class Main {
                             badArgs = e.getMessage();
                         }
                         if (args == null) {
-                            failed = print(last = failure("bad_args", badArgs));
+                            failed = emitter.emit(last = failure("bad_args", badArgs));
                         } else if ("expect".equals(command)) {
                             // Checks the reply before it and leaves that as the last reply, so several expects can
                             // look at it.
                             wasExpect = true;
                             Map<String, Object> checked = Expectations.check(last, args);
                             targets.addContext(target, checked);
-                            failed = print(checked);
+                            failed = emitter.emit(Fields.pick(checked, paths));
                         } else {
                             last = targets.call(target, spec, args);
-                            failed = print(last);
+                            failed = emitter.emit(Fields.pick(last, paths));
                         }
                     }
                 }
@@ -249,6 +280,40 @@ public final class Main {
                 failures++;
                 if (keepGoing) continue;
                 return stopped(number, line);
+            }
+        }
+        return finish(quiet, commands, failures, started);
+    }
+
+    private interface Emitter {
+
+        int emit(Map<String, Object> reply);
+    }
+
+    /** Prints a reply only when it failed, and says how it went either way. */
+    private int quietly(Map<String, Object> reply) {
+        if (Boolean.TRUE.equals(reply.get("ok"))) return 0;
+        return print(reply);
+    }
+
+    /** The end of a session. A quiet one ends with a line saying how many commands ran and failed. */
+    private int finish(boolean quiet, int commands, int failures, long started) {
+        if (quiet) {
+            double seconds = Math.round((System.currentTimeMillis() - started) / 100.0) / 10.0;
+            if (failures == 0) {
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("commands", (long) commands);
+                result.put("seconds", seconds);
+                print(Launcher.success(result));
+            } else {
+                Map<String, Object> reply = failure(
+                    "session_failed",
+                    failures + " of " + commands + " commands failed, their replies are above");
+                Map<String, Object> error = (Map<String, Object>) reply.get("error");
+                error.put("failures", (long) failures);
+                error.put("commands", (long) commands);
+                error.put("seconds", seconds);
+                print(reply);
             }
         }
         return failures > 0 ? 1 : 0;
