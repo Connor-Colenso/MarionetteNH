@@ -507,7 +507,7 @@ public final class InputDriver {
         private boolean locked;
         private ByteBuffer realKeys;
         private ByteBuffer lockedKeys;
-        /** lwjgl3ify's text input for GuiTextField, null in a version without it. */
+        /** lwjgl3ify's text input, which text fields, signs and books read. Null in a version without it. */
         private Method onTextInput;
         private Constructor<?> textEvent;
 
@@ -523,9 +523,10 @@ public final class InputDriver {
             Class<?> state = Class.forName("org.lwjglx.input.Keyboard$KeyState", false, loader);
             addKey = keyboard.getMethod("addRawKeyEvent", event);
             try {
+                // What SDL's text input goes through, to text fields, signs and books alike
                 Class<?> text = Class.forName("me.eigenraven.lwjgl3ify.api.InputEvents$TextEvent", false, loader);
-                onTextInput = Class.forName("me.eigenraven.lwjgl3ify.client.TextFieldHandler", false, loader)
-                    .getMethod("onTextInput", text);
+                onTextInput = Class.forName("me.eigenraven.lwjgl3ify.api.InputEvents", false, loader)
+                    .getMethod("injectTextEvent", text);
                 textEvent = text.getConstructor(String.class);
             } catch (ReflectiveOperationException | LinkageError e) {
                 onTextInput = null;
@@ -655,9 +656,9 @@ public final class InputDriver {
 
         @Override
         public void key(int key, char character, boolean down) throws Exception {
-            // lwjgl3ify stops a GuiTextField writing the character of a key event, and writes what SDL's text input
-            // buffered instead, which ours never goes through: type into chat or a search box left it empty. So the
-            // character goes into that buffer first, and the key event below writes it as a real keystroke would.
+            // lwjgl3ify stops a text field, sign or book writing the character of a key event, and writes what SDL's
+            // text input sends instead, which ours never goes through: type into chat or a sign left it empty. So
+            // the character goes in as text input first, and the key event follows it as a real keystroke's would.
             if (down && character != '\0'
                 && onTextInput != null
                 && net.minecraft.util.ChatAllowedCharacters.isAllowedCharacter(character)) {
