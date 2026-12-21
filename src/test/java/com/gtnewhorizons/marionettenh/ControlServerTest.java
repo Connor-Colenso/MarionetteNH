@@ -1,6 +1,7 @@
 package com.gtnewhorizons.marionettenh;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,6 +100,31 @@ class ControlServerTest {
         pumping = false;
         pump.join();
         server.stop();
+    }
+
+    @Test
+    void quittingLeavesASecondGamesControlFileAlone() throws Exception {
+        File gameDir = control.gameDir;
+        // A second game started in the same folder writes its own file over ours
+        ControlServer second = new ControlServer(
+            new Dispatcher(new HashMap<>()),
+            () -> Collections.singletonMap("mod", "second"),
+            gameDir);
+        second.start(0);
+        try {
+            ControlFile theirs = ControlFile.read(ControlFile.location(gameDir));
+            server.stop();
+            assertTrue(
+                ControlFile.location(gameDir)
+                    .isFile(),
+                "the first game quitting deleted the second's control file");
+            assertEquals(theirs.token, ControlFile.read(ControlFile.location(gameDir)).token);
+        } finally {
+            second.stop();
+        }
+        assertFalse(
+            ControlFile.location(gameDir)
+                .isFile());
     }
 
     private final class Client implements AutoCloseable {

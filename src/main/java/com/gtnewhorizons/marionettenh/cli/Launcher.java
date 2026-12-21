@@ -138,8 +138,20 @@ final class Launcher {
             && !Install.devRunHasIt(gameDir, project, (String) args.get("gradle-args"))) {
             return Install.missing(gameDir, task);
         }
-        if (isUp(gameDir)) {
+        boolean up = isUp(gameDir);
+        // Frozen (kill -STOP, a debugger): it answers nothing, so it looked gone and a second game started in the same
+        // folder, on the same saves. Its port still taking connections is what tells it from a dead one.
+        boolean frozen = !up && portTaken(gameDir) && isJavaProcess(recordedPid(gameDir));
+        if (up || frozen) {
             if (!Boolean.TRUE.equals(args.get("restart"))) {
+                if (frozen) {
+                    return failure(
+                        "not_answering",
+                        "a game is still in " + gameDir
+                            + " (pid "
+                            + recordedPid(gameDir)
+                            + ") but answers nothing, paused or hung. marionette stop kills it, or use --restart");
+                }
                 return failure("already_running", "a game is already running in " + gameDir + ", use --restart");
             }
             Map<String, Object> stopArgs = new LinkedHashMap<>();
@@ -1082,6 +1094,20 @@ final class Launcher {
         result.put("forced", forced);
         result.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
         return success(result);
+    }
+
+    /** Whether something still takes connections on the game's control port, answering or not. */
+    static boolean portTaken(File gameDir) {
+        File file = ControlFile.location(gameDir);
+        if (!file.isFile()) return false;
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), ControlFile.read(file).port),
+                1000);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     private static long recordedPid(File gameDir) {

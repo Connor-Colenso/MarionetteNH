@@ -113,8 +113,15 @@ public final class ControlServer {
         } catch (IOException ignored) {
             // shutting down anyway
         }
-        ControlFile.location(gameDir)
-            .delete();
+        // Only our own: a second game in the same folder has written its file over ours, and deleting that left the
+        // game still running unreachable (not_running) once this one quit
+        File file = ControlFile.location(gameDir);
+        try {
+            if (file.isFile() && !tokenText.equals(ControlFile.read(file).token)) return;
+        } catch (IOException | RuntimeException e) {
+            // unreadable, so not a file a game could use either way
+        }
+        file.delete();
     }
 
     private void acceptLoop() {
