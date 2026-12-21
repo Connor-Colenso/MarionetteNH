@@ -76,7 +76,7 @@ marionette launch --task runFullPackClient --world mytest --restart
 
 ### `stop`
 
-Quit the game and wait until it has gone. Kills it if it won't quit or answer.
+Quit the game and wait until it has gone. Kills it if it won't quit or answer. A game a launch is still starting is waited for, then stopped.
 
 MCP tool: `stop`
 

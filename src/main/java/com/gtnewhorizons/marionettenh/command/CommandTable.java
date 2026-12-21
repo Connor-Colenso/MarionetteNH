@@ -256,8 +256,10 @@ public final class CommandTable {
                 .cliOnly()
                 .example("marionette launch --task runFullPackClient --world mytest --restart")
                 .build(),
-            CommandSpec
-                .of("stop", SESSION, "Quit the game and wait until it has gone. Kills it if it won't quit or answer.")
+            CommandSpec.of(
+                "stop",
+                SESSION,
+                "Quit the game and wait until it has gone. Kills it if it won't quit or answer. A game a launch is still starting is waited for, then stopped.")
                 .arg(number("timeout", "Seconds to wait before killing it.").def(30L))
                 .returns("stopped, forced and seconds, and restoredMods when launch --without-mod had set jars aside.")
                 .cliOnly()

@@ -1034,6 +1034,19 @@ final class Launcher {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("gameDir", gameDir.getPath());
         long started = System.currentTimeMillis();
+        // A launch still starting one: stop said nothing was there and left it to finish loading. Wait for it to come
+        // up, within the timeout, and stop it as usual.
+        while (!isUp(gameDir) && Owners.launching(gameDir)) {
+            if (System.currentTimeMillis() - started > limitMs) {
+                return failure(
+                    "still_launching",
+                    "a launch is still starting a game in " + gameDir
+                        + " after "
+                        + limitMs / 1000
+                        + "s. Run stop again once it's up, or give a longer --timeout");
+            }
+            Thread.sleep(POLL_MS);
+        }
         if (!isUp(gameDir)) {
             // Not answering but still there, so hung. Give it the timeout in case it's only slow
             long hungPid = recordedPid(gameDir);

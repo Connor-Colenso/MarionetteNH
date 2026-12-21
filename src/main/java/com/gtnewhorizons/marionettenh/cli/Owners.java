@@ -260,6 +260,22 @@ final class Owners {
      * the same folder is told no instead of starting a game over this one. If the game never comes up the folder goes
      * back to how it was.
      */
+    /** Whether a launch is starting a game in that folder right now: something holds its launch lock. */
+    static boolean launching(File gameDir) {
+        File lockFile = new File(location(gameDir).getParentFile(), "launch.lock");
+        if (!lockFile.isFile()) return false;
+        try (java.nio.channels.FileChannel channel = new RandomAccessFile(lockFile, "rw").getChannel()) {
+            java.nio.channels.FileLock lock = channel.tryLock();
+            if (lock == null) return true;
+            lock.release();
+            return false;
+        } catch (java.nio.channels.OverlappingFileLockException e) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     static final class Claim implements Closeable {
 
         private final String caller;
