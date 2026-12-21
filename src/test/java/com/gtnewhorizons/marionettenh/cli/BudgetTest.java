@@ -73,9 +73,15 @@ class BudgetTest {
             assertEquals("not_running", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
             CommandSpec stop = CommandTable.get("stop");
             Map<String, Object> stopArgs = new LinkedHashMap<>();
-            stopArgs.put("timeout", "120");
+            stopArgs.put("timeout", "300");
             reply = targets.call(null, stop, stop.validate(stopArgs));
             assertEquals("too_long", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+            // A default timeout is only a guard, so it shrinks to fit and the command goes ahead
+            CommandSpec world = CommandTable.get("world");
+            Map<String, Object> worldArgs = new LinkedHashMap<>();
+            worldArgs.put("leave", "true");
+            reply = targets.call(null, world, world.validate(worldArgs));
+            assertEquals("not_running", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
         }
     }
 

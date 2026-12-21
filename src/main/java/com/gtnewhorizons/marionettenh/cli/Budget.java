@@ -7,8 +7,9 @@ import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 
 /**
- * How long this run of the CLI may block. Claude Code kills a Bash call at its timeout, and the CLI with it, mid-wait
- * and with nothing said. That timeout is 120 seconds unless the call asks for more (600 at most), and the CLI can't see
+ * How long this run of the CLI may block. At its timeout Claude Code gives up on a Bash call (it carries on in the
+ * background, where nobody reads its reply until it ends). That timeout is 120 seconds unless the call asks for more
+ * (600 at most), and the CLI can't see
  * what the call asked for, so under Claude Code every wait in one run fits inside the default: 110 seconds all told,
  * or BASH_DEFAULT_TIMEOUT_MS less ten seconds when Claude Code is set up with another default. One that runs out
  * answers still_waiting with the command that carries on, rather than being killed or sitting for ten minutes.
@@ -95,7 +96,7 @@ final class Budget {
     /** Why there is a limit, for messages. */
     static String why() {
         if (forced == null && System.getenv(ENV) != null) return ENV + " is " + System.getenv(ENV);
-        return "Claude Code kills a Bash call at its timeout, " + CLAUDE_CODE_BASH_MS / 1000
+        return "Claude Code stops waiting for a Bash call at its timeout, " + CLAUDE_CODE_BASH_MS / 1000
             + "s by default. With a longer Bash timeout set "
             + ENV
             + " to match, less ten seconds (540 for 600s), and in a background call "

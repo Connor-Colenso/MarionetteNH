@@ -141,6 +141,18 @@ final class Targets implements Closeable {
         long room = Budget.roomMs();
         if (room != Long.MAX_VALUE && !"launch".equals(spec.name) && !"monitor".equals(spec.name)) {
             long own = CommandTable.ownWaitMs(args);
+            ArgSpec timeout = spec.arg("timeout");
+            if (own > room && room >= 1000
+                && timeout != null
+                && args.get("seconds") == null
+                && timeout.defaultValue instanceof Number
+                && args.get("timeout") instanceof Number
+                && ((Number) timeout.defaultValue).doubleValue() == ((Number) args.get("timeout")).doubleValue()) {
+                // A timeout nobody typed is only a guard, so it shrinks to what this run has left rather than refusing
+                args = new LinkedHashMap<>(args);
+                args.put("timeout", (double) (room / 1000));
+                own = CommandTable.ownWaitMs(args);
+            }
             if (own > room) {
                 return "wait-for".equals(spec.name) ? waitWithin(target, spec, args, room)
                     : Budget.tooLong(spec.name, own, room);
