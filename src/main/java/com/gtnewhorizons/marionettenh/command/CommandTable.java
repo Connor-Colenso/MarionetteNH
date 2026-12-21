@@ -64,6 +64,13 @@ public final class CommandTable {
         "quest",
         "Quest id as Copy Quest ID gives it (the == is optional), an old number id, or the exact name.").required();
     private static final ArgSpec QUEST_SAVE = bool("save", "Run quest-save afterwards.").def(Boolean.FALSE);
+    /**
+     * Where the world ends. Past it the client's collision walks every chunk on the way, and a tp to 1e300 froze the
+     * game for good.
+     */
+    static final long WORLD_EDGE = 30_000_000L;
+    /** Far beyond any build height, still small enough to fall from. */
+    static final long WORLD_HEIGHT = 1_000_000L;
     private static final ArgSpec QUEST_TIMEOUT = number("timeout", "Give up after this many seconds.").def(120L);
 
     /** The changes quest-edit and quest-create both take. */
@@ -1211,9 +1218,9 @@ public final class CommandTable {
                 "tp",
                 WORLD,
                 "Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to that world's spawn.")
-                .arg(number("x", "World x, with z. Default is the dimension's spawn."))
-                .arg(number("y", "World y. Default is the top block there."))
-                .arg(number("z", "World z, with x."))
+                .arg(number("x", "World x, with z. Default is the dimension's spawn.").range(-WORLD_EDGE, WORLD_EDGE))
+                .arg(number("y", "World y. Default is the top block there.").range(-WORLD_HEIGHT, WORLD_HEIGHT))
+                .arg(number("z", "World z, with x.").range(-WORLD_EDGE, WORLD_EDGE))
                 .arg(integer("dim", "Dimension to go to. Default is where the player is."))
                 .arg(number("yaw", "Yaw in degrees."))
                 .arg(number("pitch", "Pitch in degrees."))
