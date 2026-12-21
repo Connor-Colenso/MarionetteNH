@@ -306,9 +306,19 @@ public final class Main {
         int emit(Map<String, Object> reply);
     }
 
-    /** Prints a reply only when it failed, and says how it went either way. */
+    /** The trouble screen a quiet session last printed, so a death prints once rather than on every line after it. */
+    private Object quietTrouble;
+
+    /**
+     * Prints a reply only when it failed, brought an alert, or shows a trouble screen it hasn't shown yet, and says how
+     * it went either way. Before, an ok reply was never printed, so a death mid-session went unseen until something
+     * failed.
+     */
     private int quietly(Map<String, Object> reply) {
-        if (Boolean.TRUE.equals(reply.get("ok"))) return 0;
+        Object trouble = reply.get("trouble");
+        boolean newTrouble = trouble != null && !trouble.equals(quietTrouble);
+        quietTrouble = trouble;
+        if (Boolean.TRUE.equals(reply.get("ok")) && reply.get("alerts") == null && !newTrouble) return 0;
         return print(reply);
     }
 

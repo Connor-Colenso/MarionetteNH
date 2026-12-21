@@ -172,12 +172,14 @@ final class McpServer {
         }
         boolean ok = Boolean.TRUE.equals(reply.get("ok"));
         Object body = ok ? reply.get("result") : reply.get("error");
-        if (reply.get("alerts") != null) {
-            // The game hands each alert out once, so they go back with whatever this tool returns.
+        if (reply.get("alerts") != null || reply.get("trouble") != null) {
+            // The game hands each alert out once, so they go back with whatever this tool returns, and so does a
+            // trouble screen that is still open.
             Map<String, Object> withAlerts = new LinkedHashMap<>();
             if (body instanceof Map) withAlerts.putAll((Map<String, Object>) body);
             else withAlerts.put(ok ? "result" : "error", body);
-            withAlerts.put("alerts", reply.get("alerts"));
+            if (reply.get("alerts") != null) withAlerts.put("alerts", reply.get("alerts"));
+            if (reply.get("trouble") != null) withAlerts.put("trouble", reply.get("trouble"));
             body = withAlerts;
         }
         Map<String, Object> out = toolResult(Json.write(body), !ok);

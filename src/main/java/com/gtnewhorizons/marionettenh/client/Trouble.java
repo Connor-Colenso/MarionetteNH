@@ -162,6 +162,7 @@ final class Trouble implements Dispatcher.Watchdog {
         switch (kind) {
             case "died":
                 message = "the player died and the death screen is open";
+                out.put("next", "marionette click-at --text Respawn");
                 if (mc.thePlayer != null) {
                     out.put("x", Math.floor(mc.thePlayer.posX));
                     out.put("y", Math.floor(mc.thePlayer.posY));

@@ -65,6 +65,7 @@ public final class ClientRuntime {
         server = new ControlServer(dispatcher, this::hello, mc.mcDataDir);
         dispatcher.setWatchdog(trouble);
         server.setAlerts(trouble::drain);
+        server.setOpenTrouble(() -> trouble.open);
     }
 
     public void start() {

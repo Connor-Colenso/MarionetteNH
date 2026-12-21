@@ -57,9 +57,17 @@ public final class ControlServer {
     /** Trouble no reply has carried yet, handed out once. Only a client has it. */
     private volatile Supplier<List<Object>> alerts;
 
+    /** The trouble screen open right now (death, crash, disconnect), null when none. Only a client has it. */
+    private volatile Supplier<Object> openTrouble;
+
     /** Before start. */
     public void setAlerts(Supplier<List<Object>> alerts) {
         this.alerts = alerts;
+    }
+
+    /** Before start. */
+    public void setOpenTrouble(Supplier<Object> openTrouble) {
+        this.openTrouble = openTrouble;
     }
 
     public ControlServer(Dispatcher dispatcher, Supplier<Map<String, Object>> hello, File gameDir) {
@@ -256,6 +264,11 @@ public final class ControlServer {
         if (source == null || "events".equals(spec.name)) return reply;
         List<Object> unseen = source.get();
         if (!unseen.isEmpty()) reply.put("alerts", unseen);
+        // An alert goes out once, when the screen opens. This goes on every reply while it stays open, so a command
+        // that started after a death (and so wasn't stopped by it) still says the player is lying dead.
+        Supplier<Object> open = openTrouble;
+        Object trouble = open == null ? null : open.get();
+        if (trouble != null) reply.put("trouble", trouble);
         return reply;
     }
 
