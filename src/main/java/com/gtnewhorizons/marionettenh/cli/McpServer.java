@@ -43,13 +43,29 @@ final class McpServer {
         while ((line = stdin.readLine()) != null) {
             if (line.trim()
                 .isEmpty()) continue;
-            Map<String, Object> reply = handleLine(line);
+            Map<String, Object> reply;
+            try {
+                reply = handleLine(line);
+            } catch (RuntimeException e) {
+                // One bad call must not end the server, and with it every tool, for the rest of the client's session.
+                reply = error(idOf(line), -32603, "internal error: " + e);
+            }
             if (reply != null) {
                 stdout.println(Json.write(reply));
             }
         }
         targets.close();
         return 0;
+    }
+
+    /** The id of a request line, for an error reply to a call that failed part way. Null when it has none. */
+    private static Object idOf(String line) {
+        try {
+            Object parsed = Json.parse(line);
+            return parsed instanceof Map ? ((Map<?, ?>) parsed).get("id") : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")
