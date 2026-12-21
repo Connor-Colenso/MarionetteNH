@@ -98,7 +98,12 @@ public final class Hotswap {
         boolean dryRun = Boolean.TRUE.equals(args.get("dry-run"));
         Pattern filter = CommonCommands.pattern(args, "class", 0);
 
-        List<Source> sources = sources((String) args.get("from"), loader);
+        String from = (String) args.get("from");
+        List<Source> sources = sources(from, loader);
+        if (sources.isEmpty() && from == null && isDev()) {
+            String built = buildClasses(gameDir);
+            if (built != null) sources = sources(built, loader);
+        }
         if (sources.isEmpty()) {
             throw new CommandException(
                 "bad_args",
@@ -281,6 +286,26 @@ public final class Hotswap {
             out.add(source);
         }
         return out;
+    }
+
+    /**
+     * A Java 17+ dev run loads its classes through RetroFuturaBootstrap, not from folders the launch loader lists, so
+     * with no --from look where gradlew classes writes them: build/classes/<language>/main next to the run folder (the
+     * project is the game folder's grandparent, as in run/client). Null when there are none.
+     */
+    static String buildClasses(File gameDir) {
+        File project = gameDir.getAbsoluteFile()
+            .getParentFile();
+        project = project == null ? null : project.getParentFile();
+        if (project == null) return null;
+        StringBuilder out = new StringBuilder();
+        for (String language : new String[] { "java", "scala", "kotlin" }) {
+            File folder = new File(project, "build/classes/" + language + "/main");
+            if (!folder.isDirectory()) continue;
+            if (out.length() > 0) out.append(',');
+            out.append(folder.getPath());
+        }
+        return out.length() == 0 ? null : out.toString();
     }
 
     /**

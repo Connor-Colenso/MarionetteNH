@@ -1872,7 +1872,7 @@ Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--from` | string | no |  | Where the rebuilt classes are, comma separated: a jar, a classes folder, or a build/libs folder (newest jar of the right kind). Default for a dev run of a game under the current folder is build/classes/java/main when it's there, which covers gradlew classes on any Java, else the class folders the game runs from. |
+| `--from` | string | no |  | Where the rebuilt classes are, comma separated: a jar, a classes folder, or a build/libs folder (newest jar of the right kind). Default is the class folders the game runs from, or in a Java 17+ dev run the project's build/classes/<language>/main, so a dev run after gradlew classes needs none. |
 | `--class` | string | no |  | Only classes whose name matches this regex. |
 | `--dry-run` | boolean | no | `false` | Say what would be swapped and change nothing. |
 | `--build` | boolean | no | `false` | Build first, with the task that fits the game it talks to: gradlew classes for a dev run, gradlew reobfJar and its build/libs for a pack. Fails with the compiler's errors when the build breaks. |
