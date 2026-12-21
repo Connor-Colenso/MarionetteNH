@@ -635,15 +635,50 @@ public final class Hotswap {
                 return done;
             }
         }
+        // One at a time, only to find out which ones the JVM refuses
+        List<String> refused = new ArrayList<>();
         for (ClassDefinition definition : definitions) {
             try {
                 instrumentation.redefineClasses(definition);
                 done.add(definition);
             } catch (Throwable t) {
-                failed.add(failure(owners.get(definition.getDefinitionClass()).name, brief(t)));
+                String name = owners.get(definition.getDefinitionClass()).name;
+                refused.add(name);
+                failed.add(failure(name, brief(t)));
             }
         }
-        return done;
+        if (refused.isEmpty() || done.isEmpty()) return done;
+        // Then all of it or none: a class swapped without one it calls into runs code that isn't there, a
+        // NoSuchMethodError the first time it does. Those that went in go back to what was running before.
+        List<ClassDefinition> back = new ArrayList<>();
+        List<ClassDefinition> kept = new ArrayList<>();
+        ClassLoader loader = Hotswap.class.getClassLoader();
+        for (ClassDefinition definition : done) {
+            Class<?> type = definition.getDefinitionClass();
+            String name = owners.get(type).name;
+            try {
+                byte[] before = LIVE.get(name);
+                if (before == null) before = originalBytes(loader, name);
+                if (before == null) throw new IllegalStateException("its old bytes are gone");
+                back.add(new ClassDefinition(type, transform(type.getClassLoader(), name, before)));
+            } catch (Throwable t) {
+                kept.add(definition);
+            }
+        }
+        try {
+            if (!back.isEmpty()) instrumentation.redefineClasses(back.toArray(new ClassDefinition[0]));
+        } catch (Throwable t) {
+            com.gtnewhorizons.marionettenh.MarionetteNH.LOG.warn("hotswap could not undo a partial swap", t);
+            return done;
+        }
+        for (ClassDefinition undone : back) {
+            failed.add(
+                failure(
+                    owners.get(undone.getDefinitionClass()).name,
+                    "put back as it was: it swapped, but " + refused
+                        + " couldn't, and half a change can call code that isn't there"));
+        }
+        return kept;
     }
 
     // ---- mixins ----
