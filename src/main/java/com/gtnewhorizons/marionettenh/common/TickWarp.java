@@ -26,12 +26,15 @@ public final class TickWarp {
     private static TickWarp instance;
 
     private volatile int speed = 1;
+    /** The server the warp was set on. Another one is another world, which starts at normal speed. */
+    private volatile MinecraftServer warpedServer;
     private boolean inWarp;
     private long ticksRun;
     private long extraNanos;
     private long windowStart = System.nanoTime();
     private long windowTicks;
-    private double tps;
+    /** Negative until a whole window has been measured since the speed changed. */
+    private volatile double tps = -1;
 
     private TickWarp() {}
 
@@ -51,13 +54,16 @@ public final class TickWarp {
             int speed = ((Long) args.get("speed")).intValue();
             if (speed < 0) throw new CommandException("bad_args", "speed is 0 (as fast as possible) or more");
             warp.speed = speed;
+            warp.warpedServer = MinecraftServer.getServer();
             warp.windowStart = System.nanoTime();
             warp.windowTicks = 0;
+            warp.tps = -1;
             MarionetteNH.LOG.info("tick-warp speed {}", speed == 0 ? "max" : speed);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("speed", warp.speed == 0 ? "max" : warp.speed);
-        out.put("ticksPerSecond", Math.round(warp.tps * 10) / 10.0);
+        // Null rather than 0 until two seconds have been measured, so a fresh setting doesn't read as a stall
+        out.put("ticksPerSecond", warp.tps < 0 ? null : Math.round(warp.tps * 10) / 10.0);
         out.put("extraTicksRun", warp.ticksRun);
         out.put("msPerExtraTick", warp.ticksRun == 0 ? 0 : Math.round(warp.extraNanos / 1e4 / warp.ticksRun) / 100.0);
         return out;
@@ -76,6 +82,12 @@ public final class TickWarp {
         if (inWarp || speed == 1) return;
         MinecraftServer server = MinecraftServer.getServer();
         if (server == null || !server.isServerRunning()) return;
+        if (server != warpedServer) {
+            // Left over from the last world, which nobody asked to warp this one
+            speed = 1;
+            MarionetteNH.LOG.info("tick-warp back to normal speed for a new server");
+            return;
+        }
         inWarp = true;
         long start = System.nanoTime();
         try {
