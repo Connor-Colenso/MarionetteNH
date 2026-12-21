@@ -123,9 +123,13 @@ public final class InputDriver {
         } catch (RuntimeException e) {
             first = e;
         }
+        // Still held here means the command ended early (cancelled, failed, its caller gone). The up event goes too,
+        // since
+        // KeyBinding only lets go on one: without it a killed key --key W walked on for good.
         for (int key : keys) {
             try {
                 setHeld(key, false);
+                key(key, '\0', false);
             } catch (RuntimeException e) {
                 if (first == null) first = e;
             }
@@ -133,6 +137,7 @@ public final class InputDriver {
         for (int button : buttons) {
             try {
                 setButtonHeld(button, false);
+                button(button, false);
             } catch (RuntimeException e) {
                 if (first == null) first = e;
             }
