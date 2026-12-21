@@ -1136,7 +1136,8 @@ public final class GameCommands {
         if (args.containsKey("event")) {
             String type = (String) args.get("event");
             // since is a number for file waits (epoch ms), so it arrives as a Double
-            long since = args.containsKey("since") ? ((Number) args.get("since")).longValue() : runtime.events.head();
+            long since = args.containsKey("since") ? runtime.events.fromCursor(((Number) args.get("since")).longValue())
+                : runtime.events.head();
             return () -> runtime.events.any(type, since);
         }
         String wanted = (String) args.get("item");

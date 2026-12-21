@@ -59,7 +59,17 @@ public final class EventLog {
         return null;
     }
 
+    /**
+     * A cursor past the newest event, which only a cursor from before the game was relaunched can be, as 0: every
+     * event of this run came after it. Otherwise the cursor itself.
+     */
+    public synchronized long fromCursor(long since) {
+        return since > head ? 0 : since;
+    }
+
     public synchronized Map<String, Object> read(long since, int limit, String type) {
+        boolean ahead = since > head;
+        since = fromCursor(since);
         List<Object> out = new ArrayList<>();
         long next = since;
         boolean dropped = !entries.isEmpty() && since + 1 < entries.peekFirst().seq;
@@ -80,6 +90,13 @@ public final class EventLog {
         result.put("events", out);
         result.put("next", next);
         result.put("dropped", dropped);
+        if (ahead) {
+            // Silently returning nothing from it again and again would miss everything this run does
+            result.put(
+                "cursorReset",
+                "the cursor was past the newest event, so it is from before the game was relaunched. Read from the"
+                    + " start of this run instead");
+        }
         return result;
     }
 }

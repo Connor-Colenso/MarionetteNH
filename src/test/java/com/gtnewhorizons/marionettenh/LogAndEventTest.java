@@ -72,6 +72,23 @@ class LogAndEventTest {
     }
 
     @Test
+    void aCursorFromBeforeARelaunchReadsThisRunFromTheStart() {
+        EventLog log = new EventLog();
+        log.add("chat", Collections.singletonMap("text", "a"));
+        log.add("chat", Collections.singletonMap("text", "b"));
+        // 5000 came from the last run of the game, whose log went further than this one has yet
+        Map<String, Object> out = log.read(5000, 10, null);
+        assertEquals(2, ((java.util.List<?>) out.get("events")).size(), String.valueOf(out));
+        assertEquals(2L, out.get("next"));
+        assertTrue(out.containsKey("cursorReset"));
+        assertEquals(0L, log.fromCursor(5000));
+        assertEquals(1L, log.fromCursor(1));
+        assertFalse(
+            log.read(1, 10, null)
+                .containsKey("cursorReset"));
+    }
+
+    @Test
     void newestCrashReportWinsAndIsReadFromTheTop() throws Exception {
         File dir = temp.resolve("crash-reports")
             .toFile();
