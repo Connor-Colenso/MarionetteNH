@@ -41,6 +41,13 @@ QUIET = {"creationflags": 0x08000000} if WINDOWS else {}
 HOOK_MARK = "# marionette release hook"
 HOOKS = ("post-commit", "post-merge", "post-rewrite")
 
+# A hook runs with GIT_DIR and friends pointing at the repo that committed, which is a linked worktree's own git folder
+# when the commit was made in one. Left in the environment, the build's fetch and checkout, and any git the tests run,
+# act on that worktree: its HEAD ends up detached on master with the tests' commits on top (2026-12-21).
+for _name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+              "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
+    os.environ.pop(_name, None)
+
 
 def git(*args, cwd=REPO):
     return subprocess.run(
