@@ -2565,12 +2565,17 @@ public final class GameCommands {
                 Map<String, Object> detail = new LinkedHashMap<>(clicked);
                 detail.put("screen", screenName());
                 String now = mc.currentScreen == null ? "no screen is open" : screenName() + " is open";
+                // A frozen world never handles the click, so a machine's screen can't open: say so, or it looks broken
+                String frozen = runtime.ticks.frozen()
+                    ? ". The world is frozen, so the server hasn't handled the click: tick-unfreeze, or tick-step to let it"
+                    : "";
                 throw new CommandException(
                     "screen_not_opened",
                     ("none".equals(wanted) ? "the screen didn't close" : wanted + " didn't open") + " within "
                         + ticks
                         + " ticks of the click, "
-                        + now,
+                        + now
+                        + frozen,
                     detail);
             }
 
