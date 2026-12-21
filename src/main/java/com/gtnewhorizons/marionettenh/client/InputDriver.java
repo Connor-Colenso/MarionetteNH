@@ -7,7 +7,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.lwjgl.input.Mouse;
@@ -109,14 +111,33 @@ public final class InputDriver {
         if (owner != who) return;
         owner = null;
         pinned = false;
-        backend.clearMouse();
-        for (int key : held) {
-            setHeld(key, false);
-        }
+        // Cleared before letting go, so one key the backend fails on can't leave the rest held down by every
+        // applyPins from now on, a stuck shift say.
+        List<Integer> keys = new ArrayList<>(held);
+        List<Integer> buttons = new ArrayList<>(heldButtons);
         held.clear();
-        for (int button : new HashSet<>(heldButtons)) {
-            releaseButton(button);
+        heldButtons.clear();
+        RuntimeException first = null;
+        try {
+            backend.clearMouse();
+        } catch (RuntimeException e) {
+            first = e;
         }
+        for (int key : keys) {
+            try {
+                setHeld(key, false);
+            } catch (RuntimeException e) {
+                if (first == null) first = e;
+            }
+        }
+        for (int button : buttons) {
+            try {
+                setButtonHeld(button, false);
+            } catch (RuntimeException e) {
+                if (first == null) first = e;
+            }
+        }
+        if (first != null) throw first;
     }
 
     public void pin(int rawX, int rawY) {

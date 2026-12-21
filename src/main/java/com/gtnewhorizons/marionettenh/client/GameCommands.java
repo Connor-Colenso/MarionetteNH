@@ -158,6 +158,9 @@ public final class GameCommands {
     }
 
     /** Hands a command to the integrated server's thread and waits for it there, without blocking the client. */
+    /** How long a pause may last under a command waiting on the server before it counts as stuck, not a blip. */
+    private static final long PAUSE_GRACE_MS = 2_000;
+
     private Deferred server(String name, Map<String, Object> args) {
         if (!mc.isSingleplayer() || MinecraftServer.getServer() == null || mc.theWorld == null) {
             throw new CommandException("no_server", name + " needs a singleplayer world or a dedicated server");
@@ -171,18 +174,54 @@ public final class GameCommands {
         }
         CompletableFuture<Object> future = runtime.onServerThread(name, args);
         long deadline = System.currentTimeMillis() + SERVER_REPLY_MS + CommandTable.ownWaitMs(args);
-        return phase -> {
-            if (!future.isDone()) {
-                if (System.currentTimeMillis() > deadline) {
-                    throw new CommandException("timeout", "the integrated server did not answer, is it stopping?");
+        return new Deferred() {
+
+            private long pausedSince = -1;
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (!future.isDone()) {
+                    long now = System.currentTimeMillis();
+                    if (now > deadline) {
+                        throw new CommandException("timeout", "the integrated server did not answer, is it stopping?");
+                    }
+                    // The server went away under the command, a leave or a crash, so nothing will ever run it.
+                    if (MinecraftServer.getServer() == null) {
+                        throw new CommandException(
+                            "no_server",
+                            "the integrated server stopped before " + name + " ran");
+                    }
+                    // A menu opened after it was sent pauses the server, which then never runs it. A freeze parks the
+                    // server where it still runs commands, so only a pause that isn't one counts.
+                    if (mc.isGamePaused() && !runtime.ticks.frozen()) {
+                        if (pausedSince < 0) pausedSince = now;
+                        if (now - pausedSince > PAUSE_GRACE_MS) {
+                            throw new CommandException(
+                                "game_paused",
+                                screenName() + " paused the singleplayer server while "
+                                    + name
+                                    + " waited for it, so it would never run. Close it with close and try again");
+                        }
+                    } else {
+                        pausedSince = -1;
+                    }
+                    return null;
                 }
-                return null;
+                try {
+                    return future.get();
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
+                    throw e;
+                }
             }
-            try {
-                return future.get();
-            } catch (ExecutionException e) {
-                if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
-                throw e;
+
+            /**
+             * The caller gave up, so the server must not run it later: a command still queued there would otherwise go
+             * off whenever the server next ticks, long after its reply said it failed.
+             */
+            @Override
+            public void cancel() {
+                future.cancel(true);
             }
         };
     }

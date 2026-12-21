@@ -167,6 +167,18 @@ public final class ClientRuntime {
         return out;
     }
 
+    private boolean pinFailureLogged;
+
+    /** Outside pump's own guard, so a backend that breaks mid-run is logged once and not a crash every frame. */
+    private void applyPins() {
+        try {
+            input.applyPins();
+        } catch (Throwable t) {
+            if (!pinFailureLogged) LOG.error("Marionette could not apply held input", t);
+            pinFailureLogged = true;
+        }
+    }
+
     private void pump(Phase phase) {
         try {
             // First, so a wait that would only time out on a death or crash screen is stopped in this same pump
@@ -190,7 +202,7 @@ public final class ClientRuntime {
             // the options get reloaded later on and would turn it back on
             mc.gameSettings.pauseOnLostFocus = false;
             ticks.onClientTickStart();
-            input.applyPins();
+            applyPins();
             pump(Phase.CLIENT_START);
             return;
         }
@@ -210,7 +222,7 @@ public final class ClientRuntime {
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
-            input.applyPins();
+            applyPins();
             pump(Phase.RENDER_START);
             return;
         }
