@@ -188,4 +188,12 @@ class LogAndEventTest {
             (Boolean) log.read(log.head(), 10, null)
                 .get("dropped"));
     }
+
+    @Test
+    void uniqueStampsNeverRepeat() {
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 1000; i++) {
+            assertTrue(seen.add(com.gtnewhorizons.marionettenh.common.CommonCommands.uniqueStamp()));
+        }
+    }
 }

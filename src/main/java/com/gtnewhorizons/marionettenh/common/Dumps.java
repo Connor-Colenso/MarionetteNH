@@ -423,7 +423,7 @@ public final class Dumps {
 
     /** Sorts by key, makes duplicate keys unique, and writes one JSON object per line. */
     Map<String, Object> write(List<Map<String, Object>> rows, String out, String kind) throws IOException {
-        String name = out == null ? kind + "-" + System.currentTimeMillis() + ".jsonl" : out;
+        String name = out == null ? kind + "-" + CommonCommands.uniqueStamp() + ".jsonl" : out;
         if (!SAFE_NAME.matcher(name)
             .matches()) throw new CommandException("bad_args", "bad file name: " + name);
         rows.sort(Comparator.comparing(row -> String.valueOf(row.get("key"))));

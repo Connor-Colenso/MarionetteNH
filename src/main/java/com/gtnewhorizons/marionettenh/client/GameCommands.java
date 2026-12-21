@@ -1190,7 +1190,7 @@ public final class GameCommands {
 
     private Object screenshot(Map<String, Object> args) {
         String name = (String) args.get("name");
-        if (name == null) name = "marionette-" + uniqueStamp();
+        if (name == null) name = "marionette-" + CommonCommands.uniqueStamp();
         if (!SAFE_NAME.matcher(name)
             .matches()) throw new CommandException("bad_args", "bad screenshot name: " + name);
         String fileName = name + ".png";
@@ -1830,16 +1830,6 @@ public final class GameCommands {
         java.util.Set<String> seen = runtime.events.types();
         if (seen.contains(type)) return "";
         return ". No " + type + " event has been recorded this run, the types seen are " + seen;
-    }
-
-    private static final java.util.concurrent.atomic.AtomicLong LAST_STAMP = new java.util.concurrent.atomic.AtomicLong();
-
-    /**
-     * The time in milliseconds, but never the same twice: screenshots asked for together came out in one millisecond
-     * and all wrote the same file, so each caller was handed whichever image was written last.
-     */
-    static long uniqueStamp() {
-        return LAST_STAMP.updateAndGet(last -> Math.max(last + 1, System.currentTimeMillis()));
     }
 
     /** The reason on a disconnect screen, which only lives in private fields. */
@@ -2961,7 +2951,7 @@ public final class GameCommands {
 
     private Object captureFrame(Map<String, Object> args) throws ReflectiveOperationException {
         String name = (String) args.get("name");
-        if (name == null) name = "marionette-" + uniqueStamp();
+        if (name == null) name = "marionette-" + CommonCommands.uniqueStamp();
         if (!SAFE_NAME.matcher(name)
             .matches()) throw new CommandException("bad_args", "bad capture name: " + name);
         RenderDocCapture renderDoc = RenderDocCapture.get();
@@ -3073,7 +3063,7 @@ public final class GameCommands {
         requireNei();
         GuiContainer gui = container();
         String out = (String) args.get("out");
-        if (out == null) out = "tooltips-" + System.currentTimeMillis() + ".jsonl";
+        if (out == null) out = "tooltips-" + CommonCommands.uniqueStamp() + ".jsonl";
         if (!SAFE_NAME.matcher(out)
             .matches()) throw new CommandException("bad_args", "bad file name: " + out);
         Pattern filter = filter(args);

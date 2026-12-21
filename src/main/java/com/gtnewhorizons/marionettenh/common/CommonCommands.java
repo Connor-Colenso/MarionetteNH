@@ -28,6 +28,16 @@ import cpw.mods.fml.common.ModContainer;
 /** Commands that don't care which side they run on. Handlers run on the game's main thread. */
 public final class CommonCommands {
 
+    private static final java.util.concurrent.atomic.AtomicLong LAST_STAMP = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * The time in milliseconds, but never the same twice: screenshots asked for together came out in one millisecond
+     * and all wrote the same file, so each caller was handed whichever image was written last.
+     */
+    public static long uniqueStamp() {
+        return LAST_STAMP.updateAndGet(last -> Math.max(last + 1, System.currentTimeMillis()));
+    }
+
     private final Supplier<File> gameDir;
     private final boolean client;
     private final Supplier<World> world;
