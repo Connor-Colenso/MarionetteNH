@@ -1757,30 +1757,68 @@ public final class GameCommands {
         FMLClientHandler.instance()
             .connectToServer(new GuiMultiplayer(menu), new ServerData("Marionette", address));
         runtime.event("connect", map("address", address));
-        return (Deferred) phase -> {
-            if (phase != Phase.CLIENT_END && phase != Phase.RENDER_START) return null;
-            GuiScreen screen = mc.currentScreen;
-            if (mc.theWorld != null && mc.thePlayer != null && !(screen instanceof GuiDownloadTerrain)) {
-                Map<String, Object> out = map("connected", Boolean.TRUE);
-                out.put("address", address);
-                out.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
-                out.put("screen", screenName());
-                return out;
+        return new Deferred() {
+
+            @Override
+            public void cancel() {
+                // Cancelled from outside (its caller gone, say), the attempt goes too
+                cancelConnecting();
             }
-            if (screen instanceof GuiDisconnected || screen != null && screen.getClass()
-                .getSimpleName()
-                .contains("AccessDenied")) {
-                throw new CommandException("disconnected", "could not join " + address + ": " + screenText(screen));
+
+            @Override
+            public Object poll(Phase phase) {
+                return pollConnect(phase, address, started, deadline);
             }
-            if (System.currentTimeMillis() > deadline) {
-                throw new CommandException(
-                    "timeout",
-                    "still not in the world after " + (deadline - started) / 1000
-                        + "s, the open screen is "
-                        + screenName());
-            }
-            return null;
         };
+    }
+
+    private Object pollConnect(Phase phase, String address, long started, long deadline) {
+        if (phase != Phase.CLIENT_END && phase != Phase.RENDER_START) return null;
+        GuiScreen screen = mc.currentScreen;
+        if (mc.theWorld != null && mc.thePlayer != null && !(screen instanceof GuiDownloadTerrain)) {
+            Map<String, Object> out = map("connected", Boolean.TRUE);
+            out.put("address", address);
+            out.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
+            out.put("screen", screenName());
+            return out;
+        }
+        if (screen instanceof GuiDisconnected || screen != null && screen.getClass()
+            .getSimpleName()
+            .contains("AccessDenied")) {
+            throw new CommandException("disconnected", "could not join " + address + ": " + screenText(screen));
+        }
+        if (System.currentTimeMillis() > deadline) {
+            String stuck = screenName();
+            // Left alone, Connecting... sits there until the OS gives up on the socket, and Escape can't leave it
+            boolean cancelled = cancelConnecting();
+            throw new CommandException(
+                "timeout",
+                "still not in the world after " + (deadline - started) / 1000
+                    + "s, the open screen was "
+                    + stuck
+                    + (cancelled ? ". The attempt is cancelled" : ""));
+        }
+        return null;
+    }
+
+    /** Presses Cancel on a Connecting... screen. False when there's none or it can't be pressed. */
+    @SuppressWarnings("unchecked")
+    private boolean cancelConnecting() {
+        GuiScreen screen = mc.currentScreen;
+        if (!(screen instanceof net.minecraft.client.multiplayer.GuiConnecting)) return false;
+        try {
+            java.lang.reflect.Method pressed = Reflect.method(screen, "actionPerformed", 1);
+            if (pressed == null) pressed = Reflect.method(screen, "func_146284_a", 1);
+            if (pressed == null) return false;
+            for (GuiButton button : (List<GuiButton>) ReflectNames.BUTTON_LIST.get(screen)) {
+                if (button.id != 0) continue;
+                pressed.invoke(screen, button);
+                return true;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            com.gtnewhorizons.marionettenh.MarionetteNH.LOG.warn("could not cancel the connection attempt", e);
+        }
+        return false;
     }
 
     /** The reason on a disconnect screen, which only lives in private fields. */
