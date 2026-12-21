@@ -2640,6 +2640,13 @@ public final class GameCommands {
         if (mc.theWorld != null) {
             throw new CommandException("already_in_world", "leave the current world first, world --leave does it");
         }
+        net.minecraft.server.integrated.IntegratedServer starting = mc.getIntegratedServer();
+        if (starting != null && starting.isServerRunning()) {
+            // A second start stops the first server half loaded and starts over, which hides a load that hangs
+            throw new CommandException(
+                "world_starting",
+                "a world is still loading. wait-for --world true waits for it, world --leave abandons it");
+        }
         String name = (String) args.get("name");
         if (!WORLD_NAME.matcher(name)
             .matches()) throw new CommandException("bad_args", "bad world name: " + name);
