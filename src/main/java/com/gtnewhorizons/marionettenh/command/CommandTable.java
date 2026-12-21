@@ -874,6 +874,11 @@ public final class CommandTable {
                         "Leave the world you are in for the main menu, and wait until it has saved and stopped. Also"
                             + " shuts down the server of a singleplayer join that got stuck.").def(Boolean.FALSE))
                 .arg(
+                    number(
+                        "timeout",
+                        "With --leave, give up after this many seconds. A full pack can take a while to save.")
+                            .def(120L))
+                .arg(
                     string(
                         "snapshot",
                         "Copy the save called name aside under this snapshot name, for restore. The world can't be loaded."))
@@ -2070,13 +2075,17 @@ public final class CommandTable {
      * others
      * have a timeout.
      */
+    /** A week. No wait is meant to be longer, and adding to Long.MAX_VALUE wraps round to a deadline long gone. */
+    static final long MAX_WAIT_MS = 7L * 24 * 3600 * 1000;
+
     public static long ownWaitMs(Map<String, Object> args) {
         long wait = 0;
         for (String name : new String[] { "timeout", "seconds" }) {
             Object value = args.get(name);
             if (value instanceof Number) wait = Math.max(wait, (long) (((Number) value).doubleValue() * 1000));
         }
-        return wait;
+        // Callers add their own grace to it, so keep well clear of overflowing into a deadline in the past.
+        return Math.min(wait, MAX_WAIT_MS);
     }
 
     public static CommandSpec get(String name) {

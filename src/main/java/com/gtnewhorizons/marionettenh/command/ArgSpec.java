@@ -114,13 +114,21 @@ public final class ArgSpec {
             case INT:
                 return checkRange(toLong(raw));
             case NUMBER:
+                Double number = null;
                 try {
-                    if (raw instanceof Number) return ((Number) raw).doubleValue();
-                    if (raw instanceof String) return Double.valueOf((String) raw);
+                    if (raw instanceof Number) number = ((Number) raw).doubleValue();
+                    else if (raw instanceof String) number = Double.valueOf(((String) raw).trim());
                 } catch (NumberFormatException e) {
                     // falls through to the error below
                 }
-                throw new ArgException(name + " must be a number, got " + raw);
+                // NaN and Infinity parse, but a wait of Infinity seconds overflows every deadline it goes into.
+                if (number == null || number.isNaN() || number.isInfinite()) {
+                    throw new ArgException(name + " must be a number, got " + raw);
+                }
+                if ((min != null && number < min) || (max != null && number > max)) {
+                    throw new ArgException(name + " must be between " + min + " and " + max + ", got " + raw);
+                }
+                return number;
             default:
                 throw new IllegalStateException(type.toString());
         }

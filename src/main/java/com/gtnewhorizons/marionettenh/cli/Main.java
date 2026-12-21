@@ -58,10 +58,12 @@ public final class Main {
             String value = args.remove(0);
             if ("--dir".equals(flag)) {
                 dir = MsysPaths.toNative(value);
-            } else if ("--timeout".equals(flag)) {
-                timeoutMs = (long) (Double.parseDouble(value) * 1000);
-            } else if ("--stall".equals(flag)) {
-                Connection.stallLimitMs = (long) (Double.parseDouble(value) * 1000);
+            } else if ("--timeout".equals(flag) || "--stall".equals(flag)) {
+                long ms = secondsToMs(value);
+                if (ms < 0)
+                    return printFailure("bad_args", flag + " needs a number of seconds, 0 or more, got " + value);
+                if ("--timeout".equals(flag)) timeoutMs = ms;
+                else Connection.stallLimitMs = ms;
             } else if ("--fields".equals(flag)) {
                 try {
                     fields = Fields.parse(value);
@@ -88,6 +90,17 @@ public final class Main {
                     .run();
             default:
                 return runOne(command, args);
+        }
+    }
+
+    /** Seconds as typed to milliseconds, or -1 for anything that isn't a finite number of seconds, 0 or more. */
+    static long secondsToMs(String value) {
+        try {
+            double seconds = Double.parseDouble(value.trim());
+            if (Double.isNaN(seconds) || Double.isInfinite(seconds) || seconds < 0) return -1;
+            return (long) Math.min(seconds * 1000, 7.0 * 24 * 3600 * 1000);
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 

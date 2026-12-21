@@ -181,10 +181,7 @@ final class Launcher {
                 structuralResult = STRUCTURAL_FLAGS;
             }
         }
-        if (args.containsKey("jvm")) moreJvm.addAll(
-            Arrays.asList(
-                ((String) args.get("jvm")).trim()
-                    .split("\\s+")));
+        if (args.containsKey("jvm")) moreJvm.addAll(words((String) args.get("jvm")));
         ProcessBuilder builder;
         File selfJar = null;
         if (replay) {
@@ -196,11 +193,8 @@ final class Launcher {
             if (command == null) selfJar = Release.selfJar(project, gameDir, task, (String) args.get("gradle-args"));
             if (selfJar != null) gradle.add(1 + gradle.indexOf("--console=plain"), "-PfullPack.selfJar=" + selfJar);
             Object gradleArgs = args.get("gradle-args");
-            if (gradleArgs != null && command == null) gradle.addAll(
-                1 + gradle.indexOf("--console=plain"),
-                Arrays.asList(
-                    ((String) gradleArgs).trim()
-                        .split("\\s+")));
+            if (gradleArgs != null && command == null)
+                gradle.addAll(1 + gradle.indexOf("--console=plain"), words((String) gradleArgs));
             builder = new ProcessBuilder(gradle);
             builder.directory(project);
         }
@@ -410,6 +404,16 @@ final class Launcher {
             alerts.addAll(connection.alerts());
         }
         return withAlerts(success(result), alerts);
+    }
+
+    /** Splits on whitespace. A blank value gives none, where split would give one empty word for Gradle or java. */
+    static List<String> words(String value) {
+        List<String> out = new ArrayList<>();
+        for (String word : value.trim()
+            .split("\\s+")) {
+            if (!word.isEmpty()) out.add(word);
+        }
+        return out;
     }
 
     private static boolean isTimeout(Map<String, Object> reply) {
@@ -1019,8 +1023,13 @@ final class Launcher {
                 .get("result")).get("pid");
             if (raw instanceof Number) pid = ((Number) raw).longValue();
             connection.call("quit", new LinkedHashMap<String, Object>(), 5_000);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             // Either it's already closing or the client thread is hung. Waiting below tells which.
+        }
+        // hello didn't say, so the pid the game wrote next to its port, as long as that is still a JVM
+        if (pid == null) {
+            long recorded = recordedPid(gameDir);
+            if (isJavaProcess(recorded)) pid = recorded;
         }
         boolean forced = false;
         while (isUp(gameDir)) {

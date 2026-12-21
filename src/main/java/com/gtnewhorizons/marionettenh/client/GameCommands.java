@@ -2540,7 +2540,9 @@ public final class GameCommands {
     }
 
     private Object world(Map<String, Object> args) throws java.io.IOException {
-        if (Boolean.TRUE.equals(args.get("leave"))) return leaveWorld();
+        if (Boolean.TRUE.equals(args.get("leave"))) {
+            return leaveWorld((long) (((Number) args.get("timeout")).doubleValue() * 1000));
+        }
         if (Boolean.TRUE.equals(args.get("lan"))) return openToLan();
         if (Boolean.TRUE.equals(args.get("snapshots"))) {
             return map("snapshots", com.gtnewhorizons.marionettenh.command.SaveCopies.list(mc.mcDataDir));
@@ -2589,7 +2591,7 @@ public final class GameCommands {
      * reply waits until the thread has gone, after which the save can be copied. Also shuts down the server of a join
      * that got stuck, which has no world on the client yet.
      */
-    private Object leaveWorld() {
+    private Object leaveWorld(long timeoutMs) {
         if (mc.theWorld == null && mc.getIntegratedServer() == null) return map("left", Boolean.FALSE);
         long started = System.currentTimeMillis();
         runtime.runNextTick(() -> {
@@ -2599,8 +2601,10 @@ public final class GameCommands {
         });
         return (Deferred) phase -> {
             if (mc.theWorld != null || serverThreadAlive()) {
-                if (System.currentTimeMillis() - started > 120_000) {
-                    throw new CommandException("timeout", "the integrated server didn't stop within two minutes");
+                if (System.currentTimeMillis() - started > timeoutMs) {
+                    throw new CommandException(
+                        "timeout",
+                        "the integrated server didn't stop within " + timeoutMs / 1000 + "s, it may still be saving");
                 }
                 return null;
             }

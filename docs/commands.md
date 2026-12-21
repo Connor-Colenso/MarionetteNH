@@ -741,6 +741,7 @@ MCP tool: `world`
 | `--flat` | boolean | no | `true` | Superflat world. |
 | `--cheats` | boolean | no | `true` | Allow commands, needed for /give. |
 | `--leave` | boolean | no | `false` | Leave the world you are in for the main menu, and wait until it has saved and stopped. Also shuts down the server of a singleplayer join that got stuck. |
+| `--timeout` | number | no | `120` | With --leave, give up after this many seconds. A full pack can take a while to save. |
 | `--snapshot` | string | no |  | Copy the save called name aside under this snapshot name, for restore. The world can't be loaded. |
 | `--restore` | string | no |  | Put this snapshot back as the save called name, then load it, for a known starting state. |
 | `--snapshots` | boolean | no | `false` | List the snapshots. |

@@ -1,0 +1,76 @@
+package com.gtnewhorizons.marionettenh.cli;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import com.gtnewhorizons.marionettenh.command.ArgSpec;
+import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
+import com.gtnewhorizons.marionettenh.command.CommandTable;
+
+class AuditFixesTest {
+
+    @Test
+    void numbersMustBeFiniteAndInRange() {
+        ArgSpec seconds = ArgSpec.number("seconds", "");
+        assertThrows(ArgException.class, () -> seconds.coerce("NaN"));
+        assertThrows(ArgException.class, () -> seconds.coerce("Infinity"));
+        assertThrows(ArgException.class, () -> seconds.coerce(Double.POSITIVE_INFINITY));
+        assertEquals(1.5, seconds.coerce(" 1.5 "));
+        ArgSpec ranged = ArgSpec.number("scale", "")
+            .range(0, 2);
+        assertThrows(ArgException.class, () -> ranged.coerce("2.5"));
+        assertThrows(ArgException.class, () -> ranged.coerce(-1L));
+        assertEquals(2.0, ranged.coerce(2L));
+    }
+
+    @Test
+    void ownWaitNeverOverflowsADeadline() {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("timeout", 1e300);
+        long wait = CommandTable.ownWaitMs(args);
+        assertTrue(System.currentTimeMillis() + wait + 15_000 > System.currentTimeMillis());
+    }
+
+    @Test
+    void badGlobalSecondsAreAJsonFailureNotAStackTrace() throws Exception {
+        for (String flag : new String[] { "--timeout", "--stall" }) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            int code = new Main(new PrintStream(bytes, true, "UTF-8"))
+                .run(new ArrayList<>(Arrays.asList(flag, "soon", "state")));
+            String printed = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            assertEquals(1, code, printed);
+            assertTrue(printed.contains("\"bad_args\""), printed);
+        }
+        assertEquals(-1, Main.secondsToMs("-3"));
+        assertEquals(-1, Main.secondsToMs("NaN"));
+        assertEquals(2500, Main.secondsToMs("2.5"));
+    }
+
+    @Test
+    void blankJvmOrGradleArgsAddNoEmptyWord() {
+        assertEquals(Collections.emptyList(), Launcher.words("   "));
+        assertEquals(Collections.emptyList(), Launcher.words(""));
+        assertEquals(Arrays.asList("-Xmx4G", "-Dx=1"), Launcher.words(" -Xmx4G   -Dx=1 "));
+    }
+
+    @Test
+    void worldLeaveHasItsOwnTimeout() {
+        Map<String, Object> raw = new LinkedHashMap<>();
+        raw.put("leave", Boolean.TRUE);
+        Map<String, Object> args = CommandTable.get("world")
+            .validate(raw);
+        assertTrue(CommandTable.ownWaitMs(args) >= 120_000, "leave waits up to two minutes, past the 30s default");
+    }
+}

@@ -187,8 +187,7 @@ public final class ClientRuntime {
                 if (Mute.wanted()) Mute.apply(mc);
             }
             // An agent's game window is rarely the focused one, and a paused world looks like a hang. Every tick since
-            // the
-            // options get reloaded later on and would turn it back on
+            // the options get reloaded later on and would turn it back on
             mc.gameSettings.pauseOnLostFocus = false;
             ticks.onClientTickStart();
             input.applyPins();
@@ -199,7 +198,12 @@ public final class ClientRuntime {
         pump(Phase.CLIENT_END);
         Runnable action;
         while ((action = nextTick.poll()) != null) {
-            action.run();
+            try {
+                action.run();
+            } catch (Throwable t) {
+                // Out here a throw would go up through FML's tick event and crash the game.
+                LOG.error("Marionette next-tick action failed", t);
+            }
         }
     }
 
