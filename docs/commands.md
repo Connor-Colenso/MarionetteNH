@@ -608,6 +608,24 @@ Returns: class, the formatted and plain text as the client draws it, and clientC
 marionette chat-print --json '{"text":"hello"}' --client-click true
 ```
 
+### `send-packet`
+
+Send the server a payload written by hand on a mod's FML channel, the way a modified client would, to prove what a packet handler accepts. It goes out through the channel's own pipeline, so the server decodes and handles it like one the mod sent.
+
+MCP tool: `send_packet`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--channel` | string | yes |  | FML channel name, such as modularui or LogisticsPipes. |
+| `--parts` | string | yes |  | JSON array of the payload in order. Each part is "type:value": byte, short, int and long (a number, #modid:name for an item's id or #block:modid:name for a block's), float, double, bool, varint, utf (varint length and UTF-8), text (UTF-8 bytes alone), hex, item (vanilla PacketBuffer stack, modid:name@meta{nbt}*count or null), nbt (vanilla compressed compound with its short length, or null) and gzipnbt (the gzip bytes alone). ["varlen", parts...], shortlen and intlen put the inner parts after their length in bytes. |
+| `--count` | integer | no | `1` | How many times to send it. |
+
+Returns: channel, bytes (payload size), sent, and hex, the payload's first 256 bytes.
+
+```bash
+marionette send-packet --channel examplemod --parts '["byte:1","utf:hello","int:42","bool:true"]'
+```
+
 ### `look`
 
 Turn the player, by angles or towards a world position.

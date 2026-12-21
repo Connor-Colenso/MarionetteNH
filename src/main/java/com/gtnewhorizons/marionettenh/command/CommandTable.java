@@ -677,6 +677,30 @@ public final class CommandTable {
                     "class, the formatted and plain text as the client draws it, and clientClick when one was attached.")
                 .example("marionette chat-print --json '{\"text\":\"hello\"}' --client-click true")
                 .build(),
+            CommandSpec.of(
+                "send-packet",
+                ACT,
+                "Send the server a payload written by hand on a mod's FML channel, the way a modified client would, to"
+                    + " prove what a packet handler accepts. It goes out through the channel's own pipeline, so the"
+                    + " server decodes and handles it like one the mod sent.")
+                .arg(string("channel", "FML channel name, such as modularui or LogisticsPipes.").required())
+                .arg(
+                    string(
+                        "parts",
+                        "JSON array of the payload in order. Each part is \"type:value\": byte, short, int and long"
+                            + " (a number, #modid:name for an item's id or #block:modid:name for a block's), float,"
+                            + " double, bool, varint, utf (varint length and UTF-8), text (UTF-8 bytes alone), hex,"
+                            + " item (vanilla PacketBuffer stack, modid:name@meta{nbt}*count or null), nbt (vanilla"
+                            + " compressed compound with its short length, or null) and gzipnbt (the gzip bytes"
+                            + " alone). [\"varlen\", parts...], shortlen and intlen put the inner parts after their"
+                            + " length in bytes.").required())
+                .arg(
+                    integer("count", "How many times to send it.").def(1L)
+                        .range(1, 1000))
+                .returns("channel, bytes (payload size), sent, and hex, the payload's first 256 bytes.")
+                .example(
+                    "marionette send-packet --channel examplemod --parts '[\"byte:1\",\"utf:hello\",\"int:42\",\"bool:true\"]'")
+                .build(),
             CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
                 .arg(number("yaw", "Yaw in degrees."))
                 .arg(number("pitch", "Pitch in degrees, 90 is straight down."))
