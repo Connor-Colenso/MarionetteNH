@@ -241,6 +241,13 @@ public final class GameCommands {
         boolean takesPosition = spec.arg("x") != null && !spec.arg("x").required && !tp;
         if (!takesPosition) return out;
         boolean rooted = !("peek".equals(name) || "poke".equals(name)) || "tile".equals(args.get("root"));
+        if ("watch".equals(name)) {
+            // Listing and stopping need no block, and nor does a path from the world, server, player or a class
+            boolean power = Boolean.TRUE.equals(args.get("power"));
+            boolean adding = power || args.get("path") != null;
+            rooted = adding && !Boolean.TRUE.equals(args.get("stop"))
+                && (power || args.get("root") == null || "tile".equals(args.get("root")));
+        }
         if (out.containsKey("x") || !rooted) return out;
         if ("chunk-load".equals(name)) {
             // A bare release lets everything go and a list needs no place, only holding defaults to where you stand.
