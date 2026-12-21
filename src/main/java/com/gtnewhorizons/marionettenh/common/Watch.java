@@ -49,6 +49,8 @@ public final class Watch {
         String last;
         long lines;
         long changes;
+        /** The server it was added on. Another one is another world, where its block or path means nothing. */
+        MinecraftServer server;
     }
 
     private Watch() {}
@@ -79,6 +81,7 @@ public final class Watch {
         if (w.name.contains(" ")) throw new CommandException("bad_args", "a watch name has no spaces");
         w.args = new HashMap<>(args);
         w.args.putIfAbsent("root", "tile");
+        w.server = MinecraftServer.getServer();
         w.power = power;
         w.path = path == null ? "" : path;
         w.depth = args.containsKey("depth") ? ((Long) args.get("depth")).intValue() : 0;
@@ -160,6 +163,14 @@ public final class Watch {
         if (server == null) return;
         int tick = server.getTickCounter();
         for (Watcher w : new ArrayList<>(watchers.values())) {
+            if (w.server != server) {
+                // Left over from the last world: stop it, saying so in its file, rather than log errors on
+                watchers.remove(w.name);
+                PrintWriter out = files.get(w.file);
+                if (out != null) out.println("# " + w.name + " stopped, its world closed");
+                close(w);
+                continue;
+            }
             if (tick % w.every != 0) continue;
             try {
                 record(w, value(w), tick);
