@@ -151,16 +151,16 @@ final class Monitor {
                 Map<String, Object> found = line("connected_to_game");
                 found.put("pid", state.get("pid"));
                 found.put("label", state.get("label"));
-                found.put("loaded", state.get("clientThreadRunning"));
+                found.put("loaded", Launcher.gameThreadRunning(state));
                 if (state.get("trouble") != null) found.put("trouble", state.get("trouble"));
                 emit(found);
                 // Loaded already: only what happens from now on. Still loading: everything once it is up.
-                if (Boolean.TRUE.equals(state.get("clientThreadRunning"))) {
+                if (Launcher.gameThreadRunning(state)) {
                     running = true;
                     cursor = eventCursor();
                 }
             }
-            boolean nowRunning = Boolean.TRUE.equals(state.get("clientThreadRunning"));
+            boolean nowRunning = Launcher.gameThreadRunning(state);
             if (nowRunning && !running) {
                 running = true;
                 Map<String, Object> ready = line("ready");

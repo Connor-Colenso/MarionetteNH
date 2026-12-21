@@ -838,7 +838,7 @@ final class Launcher {
             if (!Boolean.TRUE.equals(hello.get("ok"))) {
                 return "unauthorized".equals(((Map<?, ?>) hello.get("error")).get("code")) ? null : hello;
             }
-            if (Boolean.TRUE.equals(((Map<?, ?>) hello.get("result")).get("clientThreadRunning"))) {
+            if (gameThreadRunning((Map<?, ?>) hello.get("result"))) {
                 long slice = Math.max(1000, Math.min(READY_SLICE_MS, deadline - System.currentTimeMillis()));
                 args.put("timeout", slice / 1000.0);
                 Map<String, Object> reply = connection.call("wait-for", args, slice);
@@ -856,6 +856,15 @@ final class Launcher {
         return withAlerts(
             failure("timeout", "the game was still loading when the timeout ran out"),
             connection.alerts());
+    }
+
+    /**
+     * Whether the game's main thread is pumping commands yet, so a wait-for --ready can be answered. A client says
+     * clientThreadRunning, a dedicated server says serverThreadRunning.
+     */
+    static boolean gameThreadRunning(Map<?, ?> hello) {
+        return hello != null && (Boolean.TRUE.equals(hello.get("clientThreadRunning"))
+            || Boolean.TRUE.equals(hello.get("serverThreadRunning")));
     }
 
     private static final long READY_SLICE_MS = 2_000;
