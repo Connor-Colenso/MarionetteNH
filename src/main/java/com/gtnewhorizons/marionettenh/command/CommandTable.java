@@ -1869,8 +1869,9 @@ public final class CommandTable {
                     string(
                         "from",
                         "Where the rebuilt classes are, comma separated: a jar, a classes folder, or a build/libs folder"
-                            + " (newest jar of the right kind). Default is the class folders the game runs from, which"
-                            + " covers a dev run after gradlew classes."))
+                            + " (newest jar of the right kind). Default for a dev run of a game under the current folder"
+                            + " is build/classes/java/main when it's there, which covers gradlew classes on any Java,"
+                            + " else the class folders the game runs from."))
                 .arg(string("class", "Only classes whose name matches this regex."))
                 .arg(bool("dry-run", "Say what would be swapped and change nothing.").def(Boolean.FALSE))
                 .arg(

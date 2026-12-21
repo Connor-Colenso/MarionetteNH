@@ -294,6 +294,23 @@ final class Targets implements Closeable {
                 if (output.exists()) sent.put("from", output.getAbsolutePath());
             }
         }
+        // A Java 17+ dev run has no class folders hotswap can find by itself, so try where gradlew classes puts them
+        File classes = new File("build/classes/java/main");
+        if (sent.get("from") == null && classes.isDirectory()
+            && gameDir.getAbsoluteFile()
+                .toPath()
+                .startsWith(
+                    new File(".").getAbsoluteFile()
+                        .toPath()
+                        .normalize())) {
+            Map<String, Object> hello = callGame(
+                gameDir,
+                CommandTable.get("hello"),
+                new LinkedHashMap<String, Object>());
+            if (hello.get("result") instanceof Map
+                && Boolean.TRUE.equals(((Map<?, ?>) hello.get("result")).get("deobf")))
+                sent.put("from", classes.getAbsolutePath());
+        }
         Map<String, Object> reply = withBuild(callGame(gameDir, spec, sent), built);
         Object error = reply.get("error");
         if (!(error instanceof Map) || !"needs_agent".equals(((Map<?, ?>) error).get("code"))) return reply;
