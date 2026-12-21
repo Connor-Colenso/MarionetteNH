@@ -206,9 +206,10 @@ crash screen, and with `trouble` when it comes up on one. `hello` has `trouble` 
 
 A game that hangs is caught too. A hung client thread never gets to a command or its timeout, so while a command waits
 for its reply the CLI checks every few seconds that the game still runs frames (ticks, for a server). Once it hasn't for
-90 seconds, the command stops with code `stalled` and the stacks of the client and server threads, which is usually
+60 seconds, the command stops with code `stalled` and the stacks of the client and server threads, which is usually
 enough to see the deadlock. Loading a world or reloading resources gets 300 seconds, since both run no frames for a
-while in a full pack. `--stall SECONDS` or `MARIONETTE_STALL_SECONDS` changes the limit, 0 turns it off. The command
+while in a full pack, and a thread busy with one of Marionette's own commands (a dump, a profile) isn't hung at all, so
+that command's own timeout is what ends the wait. `--stall SECONDS` or `MARIONETTE_STALL_SECONDS` changes the limit, 0 turns it off. The command
 may still run if the game comes back, and its late reply is dropped rather than taken for the next one.
 
 A wait also stops when what it waits on has failed. `wait-for` on a screen, event, item, log line, peek value or
@@ -299,7 +300,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
 | copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
 | deleting an `--instance` folder by hand | `instances --remove`, which never follows a link into the base |
-| sitting out a command's timeout on a hung game | nothing, a call stops with `stalled` and the stuck threads' stacks after 90 seconds without a frame |
+| sitting out a command's timeout on a hung game | nothing, a call stops with `stalled` and the stuck threads' stacks after 60 seconds without a frame |
 | `until [ -s report.log ]; do sleep 10; done` after a chat command | `wait-for --file report.log`, `--matches REGEX` for a line in a file written bit by bit |
 | sitting out a wait's timeout when the command behind it threw | nothing, waits stop with `problem_logged` and the stack. `--fail-log REGEX` for your own failure line, `--stuck 30` for a value or file that stops moving |
 | reading chat replies to see whether a command worked | nothing, `chat` and `command` fail with `unknown_command`, `command_usage` or `command_failed` when it answered in red |

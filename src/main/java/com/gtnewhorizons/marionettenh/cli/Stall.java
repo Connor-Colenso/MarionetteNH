@@ -42,8 +42,12 @@ final class Stall {
                 return null;
             }
         long age = ((Number) hello.get(field)).longValue();
-        List<?> stack = hello.get("clientThreadStack") instanceof List ? (List<?>) hello.get("clientThreadStack")
-            : null;
+        Object rawStack = hello.get("clientThreadStack") != null ? hello.get("clientThreadStack")
+            : hello.get("serverThreadStack");
+        List<?> stack = rawStack instanceof List ? (List<?>) rawStack : null;
+        // A thread inside one of Marionette's own commands, a dump or a profile say, is busy rather than hung, and the
+        // game's socket thread answers that command's own timeout whatever the game thread is doing.
+        if (ownCommand(stack)) return null;
         boolean slow = Connection.slowFrame(stack);
         long limit = slow ? Math.max(limitMs, Connection.SLOW_STALL_MS) : limitMs;
         if (age < limit) return null;
@@ -80,6 +84,21 @@ final class Stall {
         reply.put("ok", false);
         reply.put("error", error);
         return reply;
+    }
+
+    private static final String[] PUMP_FRAMES = { "com.gtnewhorizons.marionettenh.server.Dispatcher.pump(",
+        "com.gtnewhorizons.marionettenh.server.Dispatcher.start(" };
+
+    /** Whether a game thread's stack is running a Marionette command, which has a timeout of its own. */
+    static boolean ownCommand(List<?> stack) {
+        if (stack == null) return false;
+        for (Object frame : stack) {
+            String text = String.valueOf(frame);
+            for (String pump : PUMP_FRAMES) {
+                if (text.startsWith(pump)) return true;
+            }
+        }
+        return false;
     }
 
     private static String seconds(long ms) {

@@ -42,6 +42,7 @@ public final class ClientRuntime {
 
     private static final Logger LOG = LogManager.getLogger("marionettenh");
     private static final long STALL_MS = 2000;
+    private static final int STACK_FRAMES = 64;
 
     private final Minecraft mc = Minecraft.getMinecraft();
     final EventLog events = new EventLog();
@@ -159,7 +160,8 @@ public final class ClientRuntime {
         if (thread != null && age > STALL_MS) {
             List<String> stack = new ArrayList<>();
             StackTraceElement[] frames = thread.getStackTrace();
-            for (int i = 0; i < Math.min(16, frames.length); i++) {
+            // Deep enough to reach the pump under a command's own work, which tells the CLI it isn't a hang
+            for (int i = 0; i < Math.min(STACK_FRAMES, frames.length); i++) {
                 stack.add(frames[i].toString());
             }
             out.put("clientThreadStack", stack);

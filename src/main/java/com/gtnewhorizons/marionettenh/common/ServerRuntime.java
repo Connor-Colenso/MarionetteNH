@@ -44,6 +44,9 @@ public final class ServerRuntime {
     private final Dispatcher dispatcher;
     private final ControlServer server;
     private volatile long ticks;
+    private volatile Thread serverThread;
+    private static final long STALL_MS = 2000;
+    private static final int STACK_FRAMES = 64;
 
     public ServerRuntime(File gameDir) {
         this.gameDir = gameDir;
@@ -106,12 +109,24 @@ public final class ServerRuntime {
         Clock.stamp(out);
         long lastPump = dispatcher.lastPumpMs();
         out.put("serverThreadRunning", lastPump != 0);
-        out.put("lastTickMsAgo", lastPump == 0 ? -1 : System.currentTimeMillis() - lastPump);
+        long age = lastPump == 0 ? -1 : System.currentTimeMillis() - lastPump;
+        out.put("lastTickMsAgo", age);
+        // As the client does, so the CLI can tell a server busy with a Marionette command from a hung one
+        Thread thread = serverThread;
+        if (thread != null && age > STALL_MS) {
+            List<String> stack = new ArrayList<>();
+            StackTraceElement[] frames = thread.getStackTrace();
+            for (int i = 0; i < Math.min(STACK_FRAMES, frames.length); i++) {
+                stack.add(frames[i].toString());
+            }
+            out.put("serverThreadStack", stack);
+        }
         return out;
     }
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (serverThread == null) serverThread = Thread.currentThread();
         if (event.phase == TickEvent.Phase.START) {
             pump(Phase.CLIENT_START);
             return;

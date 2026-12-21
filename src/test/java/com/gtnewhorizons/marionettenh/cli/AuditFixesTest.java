@@ -95,6 +95,29 @@ class AuditFixesTest {
     }
 
     @Test
+    void aThreadBusyWithAMarionetteCommandIsNotAStall() {
+        Map<String, Object> busy = new LinkedHashMap<>();
+        busy.put("clientThreadRunning", Boolean.TRUE);
+        busy.put("lastFrameMsAgo", 400_000L);
+        busy.put(
+            "clientThreadStack",
+            Arrays.asList(
+                "gregtech.api.util.GTRecipe.toString(GTRecipe.java:10)",
+                "com.gtnewhorizons.marionettenh.common.Dumps.recipes(Dumps.java:120)",
+                "com.gtnewhorizons.marionettenh.server.Dispatcher.start(Dispatcher.java:146)",
+                "com.gtnewhorizons.marionettenh.server.Dispatcher.pump(Dispatcher.java:101)"));
+        assertEquals(null, Stall.check(busy, 0, 90_000));
+        Map<String, Object> server = new LinkedHashMap<>();
+        server.put("lastTickMsAgo", 400_000L);
+        server.put(
+            "serverThreadStack",
+            Arrays.asList("com.gtnewhorizons.marionettenh.server.Dispatcher.pump(Dispatcher.java:101)"));
+        assertEquals(null, Stall.check(server, 0, 90_000));
+        busy.put("clientThreadStack", Arrays.asList("java.lang.Object.wait(Native Method)"));
+        assertTrue(Stall.check(busy, 0, 90_000) != null, "a thread stuck anywhere else still counts");
+    }
+
+    @Test
     void worldLeaveHasItsOwnTimeout() {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("leave", Boolean.TRUE);

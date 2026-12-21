@@ -33,6 +33,13 @@ final class Connection implements Closeable {
     static long stallLimitMs = stallFromEnvironment();
 
     /**
+     * 60 seconds. Marionette's own long commands (dumps, profiles, hot swaps) don't count towards it, since the thread
+     * is
+     * busy with them rather than hung, so the limit only has to outlast a long garbage collection.
+     */
+    static final long DEFAULT_STALL_MS = 60_000;
+
+    /**
      * The limit while the client is busy with something that blocks it for a long time on purpose: loading a world or
      * reloading resources. Both can take a minute in a full pack with no frame at all.
      */
@@ -169,9 +176,9 @@ final class Connection implements Closeable {
     private static long stallFromEnvironment() {
         String value = System.getenv("MARIONETTE_STALL_SECONDS");
         try {
-            return value == null || value.isEmpty() ? 90_000 : (long) (Double.parseDouble(value) * 1000);
+            return value == null || value.isEmpty() ? DEFAULT_STALL_MS : (long) (Double.parseDouble(value) * 1000);
         } catch (NumberFormatException e) {
-            return 90_000;
+            return DEFAULT_STALL_MS;
         }
     }
 
