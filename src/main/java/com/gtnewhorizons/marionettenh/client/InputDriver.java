@@ -507,6 +507,9 @@ public final class InputDriver {
         private boolean locked;
         private ByteBuffer realKeys;
         private ByteBuffer lockedKeys;
+        /** lwjgl3ify's text input for GuiTextField, null in a version without it. */
+        private Method onTextInput;
+        private Constructor<?> textEvent;
 
         Lwjgl3ifyBackend(Class<?> mouse) throws ReflectiveOperationException {
             loader = mouse.getClassLoader();
@@ -519,6 +522,14 @@ public final class InputDriver {
             Class<?> event = Class.forName("org.lwjglx.input.Keyboard$KeyEvent", false, loader);
             Class<?> state = Class.forName("org.lwjglx.input.Keyboard$KeyState", false, loader);
             addKey = keyboard.getMethod("addRawKeyEvent", event);
+            try {
+                Class<?> text = Class.forName("me.eigenraven.lwjgl3ify.api.InputEvents$TextEvent", false, loader);
+                onTextInput = Class.forName("me.eigenraven.lwjgl3ify.client.TextFieldHandler", false, loader)
+                    .getMethod("onTextInput", text);
+                textEvent = text.getConstructor(String.class);
+            } catch (ReflectiveOperationException | LinkageError e) {
+                onTextInput = null;
+            }
             keyEvent = event.getConstructor(int.class, int.class, int.class, state, long.class);
             press = enumConstant(state, "PRESS");
             release = enumConstant(state, "RELEASE");
@@ -644,6 +655,14 @@ public final class InputDriver {
 
         @Override
         public void key(int key, char character, boolean down) throws Exception {
+            // lwjgl3ify stops a GuiTextField writing the character of a key event, and writes what SDL's text input
+            // buffered instead, which ours never goes through: type into chat or a search box left it empty. So the
+            // character goes into that buffer first, and the key event below writes it as a real keystroke would.
+            if (down && character != '\0'
+                && onTextInput != null
+                && net.minecraft.util.ChatAllowedCharacters.isAllowedCharacter(character)) {
+                onTextInput.invoke(null, textEvent.newInstance(String.valueOf(character)));
+            }
             addKey.invoke(
                 null,
                 keyEvent.newInstance(key, key, (int) character, down ? press : release, System.nanoTime()));
