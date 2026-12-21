@@ -81,7 +81,14 @@ public final class Packets implements Deferred {
                 "client".equals(side) ? "not connected to a server" : "no players are connected");
         }
         Packets watch = new Packets(side, args);
-        for (NetworkManager connection : connections) watch.install(connection);
+        try {
+            for (NetworkManager connection : connections) watch.install(connection);
+        } catch (RuntimeException e) {
+            // Nobody gets this watch to cancel, so taps already in an earlier connection would stay there for good.
+            watch.remove();
+            if (e instanceof CommandException) throw e;
+            throw new CommandException("internal", "can't tap the connection: " + e);
+        }
         return watch;
     }
 
@@ -110,7 +117,9 @@ public final class Packets implements Deferred {
         }
         ChannelPipeline pipeline = channel.pipeline();
         String anchor = pipeline.get("fml:packet_handler") != null ? "fml:packet_handler" : "packet_handler";
-        boolean framed = pipeline.get("decoder") != null && pipeline.get("encoder") != null;
+        // The frame taps hang off the decoder and the prepender, so all of those have to be there
+        boolean framed = pipeline.get("decoder") != null && pipeline.get("encoder") != null
+            && pipeline.get("prepender") != null;
         if (!framed) anyLocal = true;
         String id = "marionette:packets:" + IDS.incrementAndGet();
         Queue<Integer> inSizes = new ConcurrentLinkedQueue<>();
@@ -141,8 +150,8 @@ public final class Packets implements Deferred {
                 }
             };
             pipeline.addBefore("decoder", id + ":in", frameIn);
-            pipeline.addAfter("prepender", id + ":out", frameOut);
             installed.add(new Object[] { pipeline, frameIn });
+            pipeline.addAfter("prepender", id + ":out", frameOut);
             installed.add(new Object[] { pipeline, frameOut });
         }
     }
