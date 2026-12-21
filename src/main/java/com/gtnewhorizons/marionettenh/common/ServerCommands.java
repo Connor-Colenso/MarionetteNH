@@ -181,6 +181,8 @@ public final class ServerCommands {
     /** The error code for a failed command's translation key. */
     public static String commandFailureCode(String key) {
         if ("commands.generic.notFound".equals(key)) return "unknown_command";
+        // A Brigadier-style command handler (Java 17+ dev runs) answers with plain text, not vanilla's key
+        if (key != null && key.startsWith("Unknown command")) return "unknown_command";
         if ("commands.generic.permission".equals(key)) return "no_permission";
         if (key != null && key.endsWith(".usage")) return "command_usage";
         return "command_failed";

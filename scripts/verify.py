@@ -284,8 +284,8 @@ def verify_world_tools():
 
     done = must("command", "--text", "/time set 6000")
     check(done.get("result") == 1 and any("6000" in line for line in done.get("output", [])), "command returns its output")
-    missing = must("command", "--text", "/thisisnotacommand")
-    check(missing.get("result") == 0, "command reports an unknown command")
+    check(code_of(mar("command", "--text", "/thisisnotacommand")) == "unknown_command",
+          "command reports an unknown command")
     said = must("chat", "--text", "/time set 6001")
     check(any("6001" in line for line in said.get("replies", [])), "chat returns the replies")
 
