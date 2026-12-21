@@ -428,7 +428,8 @@ public final class GameCommands {
     }
 
     private static int intArg(Map<String, Object> args, String name) {
-        return ((Long) args.get(name)).intValue();
+        // Number, since an argument declared as a decimal (look's x, say) comes as a Double
+        return ((Number) args.get(name)).intValue();
     }
 
     private static Map<String, Object> map() {
@@ -1125,7 +1126,8 @@ public final class GameCommands {
         }
         if (args.containsKey("event")) {
             String type = (String) args.get("event");
-            long since = args.containsKey("since") ? (Long) args.get("since") : runtime.events.head();
+            // since is a number for file waits (epoch ms), so it arrives as a Double
+            long since = args.containsKey("since") ? ((Number) args.get("since")).longValue() : runtime.events.head();
             return () -> runtime.events.any(type, since);
         }
         String wanted = (String) args.get("item");
