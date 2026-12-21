@@ -17,7 +17,7 @@ public final class Docs {
         out.append(
             "       marionette session     read commands from stdin, one JSON reply per line. It stops at the\n");
         out.append("       first failure, --keep-going runs on. --quiet prints only failures, lines with --fields\n");
-        out.append("       and a last line with how many commands ran.\n");
+        out.append("       and a last line with how many commands ran. Lines starting with # are comments.\n");
         out.append("       Under Claude Code one run blocks for 110s at most, as a Bash call is given up on at 120\n");
         out.append(
             "       unless it asks for more: launch and wait-for answer still_waiting with the commands to carry\n");

@@ -263,6 +263,9 @@ public final class Main {
                 pending = null;
                 if (line == null) break;
                 number++;
+                // A # line is a comment, so a saved script can say what its steps are for
+                if (line.trim()
+                    .startsWith("#")) continue;
                 List<String> tokens = tokenize(line);
                 if (tokens.isEmpty()) continue;
                 if (Budget.roomMs() <= 0) return outOfTime(number, line, stdin);
