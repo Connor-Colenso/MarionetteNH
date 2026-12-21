@@ -2581,9 +2581,31 @@ public final class GameCommands {
         };
     }
 
+    /** What C01PacketChatMessage keeps of a message. */
+    private static final int MAX_CHAT = 100;
+
     private Object chat(Map<String, Object> args) {
         if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
         String text = (String) args.get("text");
+        for (int i = 0; i < text.length(); i++) {
+            // The server kicks the player for any of these, in singleplayer too
+            if (!net.minecraft.util.ChatAllowedCharacters.isAllowedCharacter(text.charAt(i))) {
+                throw new CommandException(
+                    "bad_args",
+                    "chat can't send "
+                        + (text.charAt(i) == '\u00a7' ? "a section sign" : "character " + (int) text.charAt(i))
+                        + ": the server would kick the player for it. command runs server commands with any text");
+            }
+        }
+        if (text.length() > MAX_CHAT) {
+            // The packet would cut it at 100 without a word
+            throw new CommandException(
+                "bad_args",
+                "chat sends at most " + MAX_CHAT
+                    + " characters, as the chat box does, and this is "
+                    + text.length()
+                    + ". command takes longer server commands");
+        }
         boolean command = text.startsWith("/");
         // A command that throws logs the stack trace, which is what to show for it.
         WaitGuard guard = command ? CommonCommands.guard(mc.mcDataDir, args, true) : null;
