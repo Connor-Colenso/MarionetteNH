@@ -2943,15 +2943,22 @@ public final class GameCommands {
                     return placeNext() ? null : finish();
                 }
                 if (phase == Phase.RENDER_END && current != null) {
-                    List<String> lines = capture.lines();
-                    if (ChromaticTooltips.available()) {
-                        lines = ChromaticTooltips.build(current);
-                    } else if (lines.isEmpty()) {
-                        directFallbacks++;
-                        lines = TooltipCapture.neiTooltip(current, gui);
-                    }
-                    row(current, lines, null);
+                    ItemStack stack = current;
                     current = null;
+                    // One item whose tooltip throws is a row with an error, as in nei mode, not the end of the dump
+                    try {
+                        List<String> lines = capture.lines();
+                        if (ChromaticTooltips.available()) {
+                            lines = ChromaticTooltips.build(stack);
+                        } else if (lines.isEmpty()) {
+                            directFallbacks++;
+                            lines = TooltipCapture.neiTooltip(stack, gui);
+                        }
+                        row(stack, lines, null);
+                    } catch (Throwable t) {
+                        errors++;
+                        errorRow(stack, t);
+                    }
                 }
                 return null;
             }
@@ -2968,7 +2975,7 @@ public final class GameCommands {
                         null);
                 } catch (Throwable t) {
                     errors++;
-                    row(stack, new ArrayList<String>(), t.toString());
+                    errorRow(stack, t);
                 }
             }
             return null;
@@ -3011,6 +3018,21 @@ public final class GameCommands {
             json.put("plain", hover || error == null ? TooltipCapture.plain(lines) : new ArrayList<String>());
             if (error != null) json.put("error", error);
             rows.add(Json.write(json));
+        }
+
+        /** row for an item that threw, down to its bare registry name when even item() throws on it. */
+        private void errorRow(ItemStack stack, Throwable t) {
+            try {
+                row(stack, new ArrayList<String>(), t.toString());
+            } catch (Throwable again) {
+                Map<String, Object> json = map(
+                    "key",
+                    String.valueOf(
+                        GameData.getItemRegistry()
+                            .getNameForObject(stack.getItem())));
+                json.put("error", t.toString());
+                rows.add(Json.write(json));
+            }
         }
 
         private Object finish() throws Exception {
