@@ -82,7 +82,9 @@ final class Connection implements Closeable {
         out.write((Json.write(request) + "\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
         long wait = Math.max(timeoutMs, CommandTable.ownWaitMs(args));
-        long deadline = System.currentTimeMillis() + wait + 15_000;
+        // hello is answered by the control thread at once, so the slack a game-thread command gets past its own
+        // timeout only made every is-it-up check on a frozen game cost 18s, and stop --timeout 5 take 40
+        long deadline = System.currentTimeMillis() + wait + ("hello".equals(command) ? 0 : 15_000);
         Object id = request.get("id");
         while (true) {
             Map<String, Object> reply = readReply(deadline, command);

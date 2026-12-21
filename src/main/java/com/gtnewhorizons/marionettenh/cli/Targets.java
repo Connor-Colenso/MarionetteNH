@@ -473,7 +473,14 @@ final class Targets implements Closeable {
             } catch (SocketTimeoutException e) {
                 // It may still be running the command, so sending it again would be wrong
                 drop(gameDir);
-                return offlineOrFail(spec, args, gameDir, "the game did not answer in time");
+                if (spec.offline) return offlineOrFail(spec, args, gameDir, "the game did not answer in time");
+                // Not "not running": it took the connection and then said nothing, which a live game always does
+                // within a second or two even while busy, as Marionette answers stalled for a hung game thread
+                return Launcher.failure(
+                    "not_answering",
+                    "the game took the connection but never answered " + spec.name
+                        + ". Its whole process is paused (a debugger, kill -STOP, a sleeping machine) or hung"
+                        + " below Marionette. marionette stop kills it when it won't quit");
             } catch (IOException e) {
                 // A connection to a game that has since been relaunched, one fresh try
                 drop(gameDir);
