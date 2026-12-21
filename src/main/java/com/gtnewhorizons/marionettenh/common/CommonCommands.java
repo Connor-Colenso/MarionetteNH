@@ -85,8 +85,13 @@ public final class CommonCommands {
         if (path == null) return null;
         Object since = args.get("since");
         Object fromByte = args.get("from-byte");
+        File file = new File((String) path);
+        if (file.isDirectory()) {
+            // It could never be written as a file, so the wait only ever sat out its whole timeout
+            throw new CommandException("bad_args", file + " is a folder. wait-for --file waits on one file in it");
+        }
         return new FileWait(
-            new File((String) path),
+            file,
             Boolean.TRUE.equals(args.get("exists")),
             pattern(args, "matches", 0),
             since instanceof Number ? ((Number) since).longValue() : 0,
