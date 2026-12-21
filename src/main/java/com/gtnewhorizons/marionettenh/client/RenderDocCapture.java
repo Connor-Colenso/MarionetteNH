@@ -74,7 +74,10 @@ final class RenderDocCapture {
                 staticCall(mem, "nmemFree", out);
             }
         } catch (ReflectiveOperationException e) {
-            throw new CommandException("renderdoc_failed", "could not call RenderDoc: " + e);
+            Throwable cause = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null
+                ? e.getCause()
+                : e;
+            throw new CommandException("renderdoc_failed", "could not call RenderDoc: " + cause);
         }
     }
 
@@ -85,6 +88,14 @@ final class RenderDocCapture {
             .contains("win");
         long module;
         long function;
+        if (System.getProperty("os.name", "")
+            .toLowerCase()
+            .contains("mac")) {
+            // There is no RenderDoc for macOS, and LWJGL's Linux loader throws rather than finding nothing here
+            throw new CommandException(
+                "renderdoc_not_loaded",
+                "RenderDoc doesn't run on macOS, so capture-frame only works on Windows and Linux");
+        }
         if (windows) {
             Class<?> winBase = Class.forName("org.lwjgl.system.windows.WinBase", true, loader);
             module = (Long) lenientCall(winBase, "GetModuleHandle", "renderdoc.dll");
