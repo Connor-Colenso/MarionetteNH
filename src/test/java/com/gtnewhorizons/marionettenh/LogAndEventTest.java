@@ -89,6 +89,15 @@ class LogAndEventTest {
     }
 
     @Test
+    void typesListsWhatWasRecordedOnce() {
+        EventLog log = new EventLog();
+        log.add("chat", Collections.emptyMap());
+        log.add("gui_open", Collections.emptyMap());
+        log.add("chat", Collections.emptyMap());
+        assertEquals(Arrays.asList("chat", "gui_open"), new java.util.ArrayList<>(log.types()));
+    }
+
+    @Test
     void newestCrashReportWinsAndIsReadFromTheTop() throws Exception {
         File dir = temp.resolve("crash-reports")
             .toFile();

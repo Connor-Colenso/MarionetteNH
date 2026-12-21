@@ -1109,7 +1109,8 @@ public final class GameCommands {
                     "timeout",
                     "condition never held: " + description
                         + (file != null ? ", " + file.describe() : ", the open screen is " + screenName())
-                        + WaitHistory.hint(mc.mcDataDir, key),
+                        + WaitHistory.hint(mc.mcDataDir, key)
+                        + eventHint(args),
                     file != null ? map("resume", file.resume()) : null);
             }
             return null;
@@ -1820,6 +1821,15 @@ public final class GameCommands {
             com.gtnewhorizons.marionettenh.MarionetteNH.LOG.warn("could not cancel the connection attempt", e);
         }
         return false;
+    }
+
+    /** For an event wait that timed out: the types this run has recorded, so a misspelled one shows. */
+    private String eventHint(Map<String, Object> args) {
+        Object type = args.get("event");
+        if (type == null) return "";
+        java.util.Set<String> seen = runtime.events.types();
+        if (seen.contains(type)) return "";
+        return ". No " + type + " event has been recorded this run, the types seen are " + seen;
     }
 
     /** The reason on a disconnect screen, which only lives in private fields. */

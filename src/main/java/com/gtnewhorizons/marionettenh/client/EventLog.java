@@ -40,6 +40,13 @@ public final class EventLog {
         if (entries.size() > CAPACITY) entries.removeFirst();
     }
 
+    /** The types of the events still held, in the order first seen. */
+    public synchronized java.util.Set<String> types() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (Entry entry : entries) out.add(entry.type);
+        return out;
+    }
+
     /** True if an event of this type was recorded after the cursor. */
     public synchronized boolean any(String type, long since) {
         for (Entry entry : entries) {
