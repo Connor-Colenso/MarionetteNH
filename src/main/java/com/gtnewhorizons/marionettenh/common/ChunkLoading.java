@@ -67,6 +67,17 @@ public final class ChunkLoading implements ForgeChunkManager.LoadingCallback {
         }
     }
 
+    /**
+     * Drops the tickets of worlds no longer loaded: a world closed, or another opened. The map is weak, but an old
+     * world lingers until collected, so its tickets were listed in the next world and --release let them go there.
+     * Forge saved them with their own world, which hands them back through ticketsLoaded when it opens again.
+     */
+    private static void pruneClosedWorlds() {
+        TICKETS.keySet()
+            .removeIf(
+                world -> net.minecraftforge.common.DimensionManager.getWorld(world.provider.dimensionId) != world);
+    }
+
     private static List<Ticket> tickets(World world) {
         return TICKETS.computeIfAbsent(world, w -> new ArrayList<>());
     }
@@ -81,6 +92,7 @@ public final class ChunkLoading implements ForgeChunkManager.LoadingCallback {
         if (args.get("x") != null ^ args.get("z") != null) {
             throw new CommandException("bad_args", "give both x and z");
         }
+        pruneClosedWorlds();
         Map<String, Object> out = new LinkedHashMap<>();
         if (list) {
             out.put("held", held());
