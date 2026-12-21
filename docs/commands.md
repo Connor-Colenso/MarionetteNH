@@ -582,7 +582,7 @@ MCP tool: `type`
 | --- | --- | --- | --- | --- |
 | `--text` | string | yes |  | ASCII letters, digits, space and common punctuation. |
 
-Returns: typed count.
+Returns: typed count, the screen, and fieldText, what the focused text field holds afterwards, so text that didn't land shows.
 
 ```bash
 marionette type --text iron

@@ -2374,7 +2374,23 @@ public final class GameCommands {
                 if (waitUntil >= 0 && tick < waitUntil) return null;
                 if (position >= text.length()) {
                     runtime.input.release(this);
-                    return map("typed", (long) text.length());
+                    Map<String, Object> out = map("typed", (long) text.length());
+                    // What the focused field holds now, so text that never landed shows instead of passing silently
+                    try {
+                        if (mc.currentScreen != null) {
+                            for (Object field : textFields(mc.currentScreen)) {
+                                Map<?, ?> view = (Map<?, ?>) field;
+                                if (Boolean.TRUE.equals(view.get("focused"))) {
+                                    out.put("fieldText", view.get("text"));
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (IllegalAccessException | RuntimeException e) {
+                        // only a report, the typing is done
+                    }
+                    out.put("screen", screenName());
+                    return out;
                 }
                 // LWJGL2's queue holds 50 events, so send a few characters per tick.
                 int end = Math.min(text.length(), position + 8);

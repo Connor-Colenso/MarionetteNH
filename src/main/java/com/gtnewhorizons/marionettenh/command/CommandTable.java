@@ -756,7 +756,8 @@ public final class CommandTable {
                 .build(),
             CommandSpec.of("type", ACT, "Type text with real keyboard events, into whatever has focus.")
                 .arg(string("text", "ASCII letters, digits, space and common punctuation.").required())
-                .returns("typed count.")
+                .returns(
+                    "typed count, the screen, and fieldText, what the focused text field holds afterwards, so text that didn't land shows.")
                 .example("marionette type --text iron")
                 .build(),
             CommandSpec
