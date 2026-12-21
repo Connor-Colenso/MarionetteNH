@@ -95,11 +95,12 @@ public final class LogReader {
         }
         byte[] data;
         long start;
+        long from;
         long firstLine = 1;
         try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
             long length = in.length();
             // A cursor past the end is from the log of an earlier launch.
-            long from = cursor == null || cursor > length ? 0 : cursor;
+            from = cursor == null || cursor > length ? 0 : cursor;
             start = Math.max(from, length - MAX_TAIL_BYTES);
             byte[] buffer = new byte[1 << 16];
             long left = start;
@@ -117,6 +118,16 @@ public final class LogReader {
                 out.write(buffer, 0, read);
             }
             data = out.toByteArray();
+        }
+        // Cut to the last 32 MB, the read starts part way through a line, and half a stack trace line can pass for a
+        // problem of its own. Start at the next whole line instead.
+        if (start > from) {
+            int newline = 0;
+            while (newline < data.length && data[newline] != '\n') newline++;
+            int partLine = Math.min(data.length, newline + 1);
+            data = Arrays.copyOfRange(data, partLine, data.length);
+            start += partLine;
+            firstLine++;
         }
         // Stop at the last whole line, the game may be half way through writing the next one.
         int end = data.length;
@@ -233,7 +244,17 @@ public final class LogReader {
             while ((read = in.read(buffer)) > 0) {
                 out.write(buffer, 0, read);
             }
-            return out.toByteArray();
+            byte[] bytes = out.toByteArray();
+            // A last line the game is half way through writing can end in half a character as well
+            int end = bytes.length;
+            while (end > 0 && bytes[end - 1] != '\n') end--;
+            if (end > 0 && end < bytes.length) bytes = Arrays.copyOf(bytes, end);
+            if (start == 0) return bytes;
+            // Cut part way through a line, and maybe a character: one broken UTF-8 character there would fail the
+            // strict decode and turn all 32 MB into Cp1252 mojibake. Start at the next whole line.
+            int newline = 0;
+            while (newline < bytes.length && bytes[newline] != '\n') newline++;
+            return Arrays.copyOfRange(bytes, Math.min(bytes.length, newline + 1), bytes.length);
         }
     }
 
