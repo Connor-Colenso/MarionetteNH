@@ -36,6 +36,14 @@ def mar(command, *rest, timeout=None):
     return json.loads(done.stdout)
 
 
+def budgeted(seconds, command, *rest):
+    """A command run with MARIONETTE_MAX_BLOCK_SECONDS, as under Claude Code but shorter."""
+    env = dict(os.environ, MARIONETTE_MAX_BLOCK_SECONDS=str(seconds))
+    cmd = ["java", "-jar", CLI, "--dir", args.dir, command] + [str(r) for r in rest]
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
+    return json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {"ok": False}
+
+
 def must(command, *rest, timeout=None):
     reply = mar(command, *rest, timeout=timeout)
     if not reply.get("ok"):
@@ -877,6 +885,23 @@ def verify_responsive():
     code, replies = session(["state", "state --fields player.x", "state"], "--quiet")
     check(code == 0 and len(replies) == 2 and replies[-1]["result"].get("commands") == 3,
           f"session --quiet prints the asked for line and a summary ({len(replies)} lines)")
+
+    # a wait longer than the run has left stops in time and says how to carry on, a file wait picks up where it was
+    slow = os.path.join(scratch, "slow.txt")
+    with open(slow, "w") as f:
+        f.write("Done old\n")
+    cut = budgeted(8, "wait-for", "--file", slow, "--matches", "^Done", "--timeout", 60)
+    nxt = (cut.get("error") or {}).get("next", "")
+    check(code_of(cut) == "still_waiting" and "--since" in nxt and "--from-byte" in nxt,
+          f"a wait past the run's time is still_waiting with the command to carry on ({nxt[:160]})")
+    with open(slow, "a") as f:
+        f.write("Done new\n")
+    picked = mar("wait-for", "--file", slow, "--matches", "^Done", "--timeout", 10,
+                 "--since", nxt.split("--since ")[1].split()[0], "--from-byte", nxt.split("--from-byte ")[1].split()[0])
+    check(picked.get("ok") and picked["result"].get("line") == "Done new",
+          f"picking it up finds the line written in between, not the old one ({(picked.get('result') or {}).get('line')})")
+    refused = budgeted(20, "stop", "--timeout", 120)
+    check(code_of(refused) == "too_long", f"a command that would outlast the run is refused first ({code_of(refused)})")
 
     verify_targeted_clicks()
 

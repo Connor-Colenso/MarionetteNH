@@ -1,0 +1,100 @@
+package com.gtnewhorizons.marionettenh.cli;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.gtnewhorizons.marionettenh.command.CommandSpec;
+import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.Json;
+
+class BudgetTest {
+
+    @AfterEach
+    void reset() {
+        Budget.set(null, 0);
+    }
+
+    @Test
+    void noClockNoLimit() {
+        Budget.set(540_000L, 0);
+        assertEquals(Long.MAX_VALUE, Budget.roomMs());
+        Budget.set(0L, System.currentTimeMillis());
+        assertEquals(Long.MAX_VALUE, Budget.roomMs());
+        Budget.set(540_000L, System.currentTimeMillis() - 100_000);
+        long room = Budget.roomMs();
+        assertTrue(room > 430_000 && room <= 440_000 - Budget.MARGIN_MS + 3_000, String.valueOf(room));
+    }
+
+    @Test
+    void theNextCommandLeavesDefaultsOut() {
+        CommandSpec spec = CommandTable.get("wait-for");
+        Map<String, Object> args = spec.validate(new LinkedHashMap<String, Object>() {
+
+            {
+                put("file", "run/client/report.log");
+                put("matches", "^Checked all");
+                put("timeout", "900");
+            }
+        });
+        args.put("timeout", 361.0);
+        args.put("since", 1766275200000L);
+        args.put("from-byte", 120L);
+        assertEquals(
+            "marionette --dir run/client wait-for --file run/client/report.log --matches \"^Checked all\" --timeout 361"
+                + " --since 1766275200000 --from-byte 120",
+            Budget.commandLine("--dir run/client", spec, args));
+    }
+
+    @Test
+    void aCommandThatWouldOutlastTheRunIsRefused(@TempDir File dir) throws Exception {
+        Budget.set(20_000L, System.currentTimeMillis());
+        CommandSpec spec = CommandTable.get("wait-for");
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("ticks", "5");
+        args.put("timeout", "60");
+        try (Targets targets = new Targets(dir.getPath(), 30_000)) {
+            // Cut to what's left and sent, which fails here for want of a game rather than waiting 60s.
+            Map<String, Object> reply = targets.call(null, spec, spec.validate(args));
+            assertEquals("not_running", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+            CommandSpec stop = CommandTable.get("stop");
+            Map<String, Object> stopArgs = new LinkedHashMap<>();
+            stopArgs.put("timeout", "120");
+            reply = targets.call(null, stop, stop.validate(stopArgs));
+            assertEquals("too_long", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+        }
+    }
+
+    @Test
+    void aSessionOutOfTimeStopsBeforeTheNextLine(@TempDir File dir) throws Exception {
+        Budget.set(1_000L, System.currentTimeMillis() - 10_000);
+        InputStream before = System.in;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            System.setIn(new ByteArrayInputStream("state\n\nhello\n".getBytes(StandardCharsets.UTF_8)));
+            int code = new Main(new PrintStream(bytes, true, "UTF-8"))
+                .run(new ArrayList<>(Arrays.asList("--dir", dir.getPath(), "session")));
+            assertEquals(1, code);
+        } finally {
+            System.setIn(before);
+        }
+        Map<?, ?> reply = (Map<?, ?>) Json.parse(new String(bytes.toByteArray(), StandardCharsets.UTF_8).trim());
+        Map<?, ?> error = (Map<?, ?>) reply.get("error");
+        assertEquals("out_of_time", error.get("code"));
+        assertEquals(Arrays.asList("state", "hello"), error.get("rest"));
+    }
+}

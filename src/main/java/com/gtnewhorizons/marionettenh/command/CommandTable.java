@@ -226,7 +226,10 @@ public final class CommandTable {
                         + " replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars"
                         + " swapped for newer builds), and instance and target for a second player or instance. On"
                         + " failure, other_session when another session's game is there, else whether the process is"
-                        + " alive, its exit code, the end of its log, the newest crash report and usualSeconds. Fails"
+                        + " alive, its exit code, the end of its log, the newest crash report and usualSeconds. Under"
+                        + " Claude Code it stops waiting at 540s, before the Bash call is killed, and fails with code"
+                        + " still_waiting and next, the commands that finish what it had left, while the game carries"
+                        + " on loading (MARIONETTE_MAX_BLOCK_SECONDS changes the 540, 0 turns it off). Fails"
                         + " with code crashed as soon as the game writes a crash report while loading, even if it stays"
                         + " up on a crash screen, and with code trouble when it comes up on a death, crash or error"
                         + " screen. alerts carries any trouble seen on the way. Fails with code mods_in_use, before"
@@ -325,8 +328,10 @@ public final class CommandTable {
                 .cliOnly()
                 .example("marionette expect --path player.gameMode --equals creative")
                 .build(),
-            CommandSpec
-                .of("quit", SESSION, "Close the game cleanly, through mc.shutdown() or the server's own shutdown.")
+            CommandSpec.of(
+                "quit",
+                SESSION,
+                "Close the game cleanly, through mc.shutdown() or the server's own shutdown.")
                 .returns("{stopping:true}. The socket closes shortly after.")
                 .onDedicated()
                 .build(),
@@ -547,6 +552,14 @@ public final class CommandTable {
                     string(
                         "ignore-log",
                         "Leave log problems whose message matches this regex out of fail-on-problems."))
+                .arg(
+                    number(
+                        "since",
+                        "With file: a copy written since this time, in epoch milliseconds, counts as if the wait had"
+                            + " started then. still_waiting's next command sets it, to pick a file wait back up."))
+                .arg(
+                    integer("from-byte", "With file and matches: read on from this byte. still_waiting sets it too.")
+                        .range(0, Long.MAX_VALUE))
                 .arg(TIMEOUT_30)
                 .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item", "log", "peek", "file")
                 .returns(
@@ -555,7 +568,9 @@ public final class CommandTable {
                         + " condition never held, says which screen is open, what the value was or what the file looks"
                         + " like, and how long the same wait has taken here before. Fails early with code stuck, with"
                         + " problem_logged and the problem (message and stack) when something threw, and with fail_log"
-                        + " and the line. Fails at once with code trouble when a death, disconnect, crash or error screen"
+                        + " and the line. Under Claude Code a wait that would outlast the Bash call (540s in all, see"
+                        + " launch) fails with still_waiting and next, the command that waits the rest. Fails at once"
+                        + " with code trouble when a death, disconnect, crash or error screen"
                         + " opens meanwhile, unless that screen is what it waits for, and so does every other command"
                         + " that takes a while.")
                 .onDedicated()

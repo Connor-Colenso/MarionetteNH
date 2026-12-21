@@ -245,7 +245,9 @@ final class Launcher {
         Long usualMs = WaitHistory.usualMs(gameDir, historyKey);
         long started = System.currentTimeMillis();
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
-        long deadline = started + limitMs;
+        // Under Claude Code the CLI is killed with its Bash call, so it stops waiting first and says what's left.
+        boolean cut = Budget.roomMs() < limitMs;
+        long deadline = started + Math.min(limitMs, Math.max(0, Budget.roomMs()));
         Process process = builder.start();
         String startedFrom = replay ? "replay" : command;
 
@@ -272,6 +274,12 @@ final class Launcher {
             @SuppressWarnings("unchecked")
             Map<String, Object> error = (Map<String, Object>) failed.get("error");
             if (usualMs != null) error.put("usualSeconds", usualMs / 1000.0);
+            // Out of time before the game opened its socket reads as not running, though it's only still loading
+            if (cut && process.isAlive()
+                && ("timeout".equals(error.get("code")) || "not_running".equals(error.get("code")))) {
+                claim.launched(gameDir);
+                return outOfTime(error, gameDir, args, started, limitMs, false);
+            }
             if (installed != null) error.put("installed", installed);
             if (replayed != null) error.putAll(replayed);
             return withRestore(failed, gameDir);
@@ -338,6 +346,15 @@ final class Launcher {
                     result.put("world", "ignored, a dedicated server already has its world");
                 } else {
                     Map<String, Object> entered = enterWorld(connection, (String) world, deadline);
+                    if (cut && isTimeout(entered)) {
+                        return outOfTime(
+                            (Map<String, Object>) entered.get("error"),
+                            gameDir,
+                            args,
+                            started,
+                            limitMs,
+                            true);
+                    }
                     if (!Boolean.TRUE.equals(entered.get("ok"))) {
                         alerts.addAll(connection.alerts());
                         return withRestore(
@@ -368,6 +385,15 @@ final class Launcher {
                     result.put("server", "ignored, this is the server");
                 } else {
                     Map<String, Object> joined = joinServer(connection, (String) server, deadline);
+                    if (cut && isTimeout(joined)) {
+                        return outOfTime(
+                            (Map<String, Object>) joined.get("error"),
+                            gameDir,
+                            args,
+                            started,
+                            limitMs,
+                            true);
+                    }
                     if (!Boolean.TRUE.equals(joined.get("ok"))) {
                         alerts.addAll(connection.alerts());
                         return withRestore(describeFailure(withAlerts(joined, alerts), process, log, gameDir), gameDir);
@@ -384,6 +410,44 @@ final class Launcher {
             alerts.addAll(connection.alerts());
         }
         return withAlerts(success(result), alerts);
+    }
+
+    private static boolean isTimeout(Map<String, Object> reply) {
+        return !Boolean.TRUE.equals(reply.get("ok")) && reply.get("error") instanceof Map
+            && "timeout".equals(((Map<?, ?>) reply.get("error")).get("code"));
+    }
+
+    /**
+     * launch ran out of this run's time rather than its own --timeout. The game carries on loading, and the reply says
+     * what launch had left to do, as commands to run.
+     */
+    private static Map<String, Object> outOfTime(Map<String, Object> error, File gameDir, Map<String, Object> args,
+        long started, long limitMs, boolean ready) {
+        String at = "marionette --dir \"" + gameDir.getPath() + "\" ";
+        long left = Math.max(30, (limitMs - (System.currentTimeMillis() - started)) / 1000);
+        List<String> next = new ArrayList<>();
+        if (!ready) next.add(at + "wait-for --ready --timeout " + left);
+        Object world = args.get("world");
+        if (world != null) {
+            next.add(at + "world --name " + world);
+            next.add(at + "wait-for --world --timeout " + left);
+            if (!Boolean.FALSE.equals(args.get("safe"))) next.add(at + "safe");
+        }
+        Object server = args.get("server");
+        if (server != null) next.add(at + "connect --address " + server + " --timeout " + left);
+        Map<String, Object> detail = new LinkedHashMap<>(error);
+        detail.remove("code");
+        detail.remove("message");
+        detail.put("gameDir", gameDir.getPath());
+        return Budget.stillWaiting(
+            "the game is still " + (ready ? "joining" : "loading")
+                + " after "
+                + Budget.usedSeconds()
+                + "s and this run has no time left to wait ("
+                + Budget.why()
+                + "). It carries on, so run next to finish what launch had left, in a background call or a new one",
+            next,
+            detail);
     }
 
     /**
@@ -825,7 +889,29 @@ final class Launcher {
         return reply;
     }
 
-    private static boolean isUp(File gameDir) {
+    /**
+     * wait-for --ready on a game whose launch is under way but that hasn't opened its socket yet, which is where a
+     * launch cut short by still_waiting leaves it. Waits as launch would have.
+     */
+    static Map<String, Object> waitForLoad(File gameDir, Map<String, Object> args) throws InterruptedException {
+        long timeoutMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
+        Map<String, Object> ready = waitReady(gameDir, System.currentTimeMillis() + timeoutMs, null);
+        Object error = ready.get("error");
+        if (error instanceof Map && "not_running".equals(((Map<?, ?>) error).get("code")) && loading(gameDir)) {
+            return failure(
+                "timeout",
+                "the game was still loading when the timeout ran out, it hasn't opened its control socket yet");
+        }
+        return ready;
+    }
+
+    /** A launch is under way here: its log was written in the last two minutes. */
+    static boolean loading(File gameDir) {
+        File log = new File(gameDir, "marionette/launch.log");
+        return log.isFile() && System.currentTimeMillis() - log.lastModified() < 120_000;
+    }
+
+    static boolean isUp(File gameDir) {
         File file = ControlFile.location(gameDir);
         if (!file.isFile()) return false;
         try (Connection connection = new Connection(ControlFile.read(file))) {

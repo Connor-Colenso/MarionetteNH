@@ -217,7 +217,8 @@ public final class ServerRuntime {
                 throw new CommandException(
                     "timeout",
                     "condition never held" + (file != null ? ": " + file.describe() : "")
-                        + WaitHistory.hint(gameDir, key));
+                        + WaitHistory.hint(gameDir, key),
+                    file != null ? java.util.Collections.<String, Object>singletonMap("resume", file.resume()) : null);
             }
             return null;
         };

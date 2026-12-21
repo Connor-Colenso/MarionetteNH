@@ -29,6 +29,10 @@ public final class FileWait {
     private final long startLength;
     private final long startModified;
     private final boolean existedAtStart;
+    /** When the wait counts as started, now or the since it was picked back up with. */
+    private final long startedAt;
+    /** A copy written since then counts, for a wait picked back up after still_waiting. */
+    private final boolean writtenSince;
     private long lastLength = -1;
     private long lastModified = -1;
     private long unchangedSince;
@@ -40,6 +44,14 @@ public final class FileWait {
     private String matchedLine;
 
     public FileWait(File file, boolean anyCopy, Pattern matches) {
+        this(file, anyCopy, matches, 0, -1);
+    }
+
+    /**
+     * since (epoch ms, 0 for now) and fromByte (-1 for none) pick up a wait that stopped with still_waiting, so a file
+     * written in between still counts and lines already read aren't read again.
+     */
+    public FileWait(File file, boolean anyCopy, Pattern matches, long since, long fromByte) {
         this.file = file;
         this.anyCopy = anyCopy;
         this.matches = matches;
@@ -49,8 +61,25 @@ public final class FileWait {
         lastLength = startLength;
         lastModified = startModified;
         unchangedSince = System.currentTimeMillis();
-        // Lines already there only count when an old copy does.
-        readOffset = anyCopy || !existedAtStart ? 0 : startLength;
+        startedAt = since > 0 ? since : unchangedSince;
+        writtenSince = since > 0 && existedAtStart && startModified >= since;
+        if (fromByte >= 0) {
+            // Shorter than that means it was written again from the start
+            readOffset = startLength >= fromByte ? fromByte : 0;
+        } else {
+            // Lines already there only count when an old copy does, or it was written since the wait began.
+            readOffset = anyCopy || writtenSince || !existedAtStart ? 0 : startLength;
+        }
+    }
+
+    /** What to pick this wait back up with: since, and with --matches the byte it has read up to. */
+    public Map<String, Object> resume() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("since", startedAt);
+        if (matches != null) {
+            out.put("from-byte", readOffset - partial.getBytes(StandardCharsets.UTF_8).length);
+        }
+        return out;
     }
 
     /** True once the file is there as asked. */
@@ -70,7 +99,7 @@ public final class FileWait {
         }
         if (!there) return false;
         if (matches != null) return scan();
-        boolean fresh = anyCopy || lastChange != 0;
+        boolean fresh = anyCopy || writtenSince || lastChange != 0;
         return fresh && length > 0 && now - unchangedSince >= SETTLE_MS;
     }
 
@@ -127,7 +156,7 @@ public final class FileWait {
     public String describe() {
         if (!file.isFile()) return file.getPath() + " is not there";
         if (matches != null) return file.getPath() + " has no line matching " + matches.pattern();
-        if (!anyCopy && lastChange == 0) {
+        if (!anyCopy && !writtenSince && lastChange == 0) {
             return file.getPath() + " is still the copy from before the wait (pass --exists to accept it)";
         }
         return file.getPath() + " is " + file.length() + " bytes";

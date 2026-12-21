@@ -37,6 +37,7 @@ public final class Main {
     }
 
     public static void main(String[] argv) throws Exception {
+        Budget.start();
         PrintStream utf8 = new PrintStream(System.out, true, "UTF-8");
         System.exit(new Main(utf8).run(Utf8Args.recover(argv)));
     }
@@ -82,6 +83,7 @@ public final class Main {
             case "session":
                 return session(args);
             case "mcp":
+                Budget.stop();
                 return new McpServer(target == null ? dir : new Targets(dir, timeoutMs).dirFor(target), timeoutMs)
                     .run();
             default:
@@ -209,6 +211,7 @@ public final class Main {
                 number++;
                 List<String> tokens = tokenize(line);
                 if (tokens.isEmpty()) continue;
+                if (Budget.roomMs() <= 0) return outOfTime(number, line, stdin);
                 commands++;
                 String target = Targets.isTarget(tokens.get(0)) ? tokens.remove(0) : current;
                 int failed;
@@ -317,6 +320,34 @@ public final class Main {
             }
         }
         return failures > 0 ? 1 : 0;
+    }
+
+    /**
+     * A session that has used all the time a Bash call gets stops before the next line, rather than be killed in the
+     * middle of one. The lines it didn't run come back in rest, as far as they are already there to read.
+     */
+    private int outOfTime(int number, String line, BufferedReader stdin) throws IOException {
+        List<String> rest = new ArrayList<>();
+        rest.add(line);
+        while (rest.size() < 200 && stdin.ready()) {
+            String more = stdin.readLine();
+            if (more == null) break;
+            if (!more.trim()
+                .isEmpty()) rest.add(more);
+        }
+        Map<String, Object> reply = failure(
+            "out_of_time",
+            "stopped before line " + number
+                + ", this session has used its "
+                + Budget.usedSeconds()
+                + "s ("
+                + Budget.why()
+                + "). Nothing from that line on ran, run the lines in rest in another call");
+        Map<String, Object> error = (Map<String, Object>) reply.get("error");
+        error.put("line", (long) number);
+        error.put("rest", rest);
+        print(reply);
+        return 1;
     }
 
     /** Whether a session line is an expect, which may be checking that the command before it failed. */

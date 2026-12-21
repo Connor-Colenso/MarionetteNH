@@ -137,6 +137,15 @@ final class Targets implements Closeable {
     /** Runs one command on a target and always hands back a reply, ok or not. */
     Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args) throws InterruptedException {
         args = withLocalPaths(spec, args);
+        // Under Claude Code the CLI dies with its Bash call, so nothing may block past what this run has left.
+        long room = Budget.roomMs();
+        if (room != Long.MAX_VALUE && !"launch".equals(spec.name) && !"monitor".equals(spec.name)) {
+            long own = CommandTable.ownWaitMs(args);
+            if (own > room) {
+                return "wait-for".equals(spec.name) ? waitWithin(target, spec, args, room)
+                    : Budget.tooLong(spec.name, own, room);
+            }
+        }
         // About this CLI, no game needed
         if ("version".equals(spec.name)) return Release.version();
         // Reads a mod's bytecode, no game needed
@@ -165,6 +174,13 @@ final class Targets implements Closeable {
             if (spec.cliOnly) {
                 drop(gameDir);
                 return Launcher.run(spec, args, dir, takeOver);
+            }
+            // A game still loading has no socket to ask yet, so wait for it the way launch does
+            if ("wait-for".equals(spec.name) && Boolean.TRUE.equals(args.get("ready"))
+                && !Launcher.isUp(gameDir)
+                && Launcher.loading(gameDir)) {
+                drop(gameDir);
+                return Launcher.waitForLoad(gameDir, args);
             }
             if (Boolean.TRUE.equals(args.get("ready"))) {
                 drop(gameDir);
@@ -371,6 +387,40 @@ final class Targets implements Closeable {
             out.append(new File(MsysPaths.toNative(part.trim())).getAbsolutePath());
         }
         return out.toString();
+    }
+
+    /**
+     * A wait longer than this run has left: waits what it can, and if that runs out says still_waiting with the command
+     * that waits the rest, picking a file wait up where it was.
+     */
+    private Map<String, Object> waitWithin(String target, CommandSpec spec, Map<String, Object> args, long room)
+        throws InterruptedException {
+        double wanted = ((Number) args.get("timeout")).doubleValue();
+        Map<String, Object> cut = new LinkedHashMap<>(args);
+        cut.put("timeout", Math.max(1.0, Math.floor(room / 1000.0)));
+        long started = System.currentTimeMillis();
+        Map<String, Object> reply = call(target, spec, cut);
+        Object error = reply.get("error");
+        if (Boolean.TRUE.equals(reply.get("ok")) || !(error instanceof Map)
+            || !"timeout".equals(((Map<?, ?>) error).get("code"))) return reply;
+        Map<String, Object> detail = new LinkedHashMap<>((Map<String, Object>) error);
+        Map<String, Object> next = new LinkedHashMap<>(args);
+        next.put("timeout", Math.max(1.0, Math.ceil(wanted - (System.currentTimeMillis() - started) / 1000.0)));
+        Object resume = detail.remove("resume");
+        if (resume instanceof Map) next.putAll((Map<String, Object>) resume);
+        detail.remove("message");
+        detail.remove("code");
+        String prefix = defaultDir == null ? target
+            : "--dir " + Budget.quote(defaultDir) + (target == null ? "" : " " + target);
+        return Budget.stillWaiting(
+            "still waiting after " + (System.currentTimeMillis() - started) / 1000
+                + "s of its "
+                + Math.round(wanted)
+                + "s, and this run has no time left to wait ("
+                + Budget.why()
+                + "). Run next to wait the rest, it picks up where this one stopped",
+            Budget.commandLine(prefix, spec, next),
+            detail);
     }
 
     private Map<String, Object> callGame(File gameDir, CommandSpec spec, Map<String, Object> args) {

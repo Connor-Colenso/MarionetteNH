@@ -73,10 +73,14 @@ public final class CommonCommands {
     public static FileWait fileWait(Map<String, Object> args) {
         Object path = args.get("file");
         if (path == null) return null;
+        Object since = args.get("since");
+        Object fromByte = args.get("from-byte");
         return new FileWait(
             new File((String) path),
             Boolean.TRUE.equals(args.get("exists")),
-            pattern(args, "matches", 0));
+            pattern(args, "matches", 0),
+            since instanceof Number ? ((Number) since).longValue() : 0,
+            fromByte instanceof Number ? ((Number) fromByte).longValue() : -1);
     }
 
     /** What lets a wait stop early, see WaitGuard. */

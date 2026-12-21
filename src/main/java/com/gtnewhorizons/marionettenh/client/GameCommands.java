@@ -1060,7 +1060,8 @@ public final class GameCommands {
                     "timeout",
                     "condition never held: " + description
                         + (file != null ? ", " + file.describe() : ", the open screen is " + screenName())
-                        + WaitHistory.hint(mc.mcDataDir, key));
+                        + WaitHistory.hint(mc.mcDataDir, key),
+                    file != null ? map("resume", file.resume()) : null);
             }
             return null;
         };
