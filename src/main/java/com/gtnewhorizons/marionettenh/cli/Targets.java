@@ -437,10 +437,18 @@ final class Targets implements Closeable {
 
     private Map<String, Object> callGame(File gameDir, CommandSpec spec, Map<String, Object> args) {
         String key = gameDir.getAbsolutePath();
+        boolean lost = false;
         for (int attempt = 0;; attempt++) {
             Connection connection = connections.get(key);
             if (connection == null) {
                 ControlFile control = readControl(gameDir);
+                if (control == null && lost && !spec.offline) {
+                    // Not "not running": it was, and went away while this command ran
+                    return Launcher.failure(
+                        "game_exited",
+                        "the game closed while " + spec.name
+                            + " ran. If nobody stopped it, it crashed: logs --problems says why");
+                }
                 if (control == null) return offlineOrFail(spec, args, gameDir, "no control file in " + gameDir);
                 try {
                     connection = new Connection(control);
@@ -460,6 +468,7 @@ final class Targets implements Closeable {
             } catch (IOException e) {
                 // A connection to a game that has since been relaunched, one fresh try
                 drop(gameDir);
+                lost = true;
                 if (attempt > 0) return offlineOrFail(spec, args, gameDir, String.valueOf(e));
             }
         }
