@@ -255,8 +255,30 @@ final class WorldTools {
         if (world == null) throw new CommandException("bad_dimension", "dimension " + dim + " would not load");
         boolean placed = args.containsKey("x") && args.containsKey("z");
         ChunkCoordinates spawn = world.getSpawnPoint();
-        double x = placed ? ((Number) args.get("x")).doubleValue() : spawn.posX + 0.5;
-        double z = placed ? ((Number) args.get("z")).doubleValue() : spawn.posZ + 0.5;
+        double x;
+        double z;
+        if (placed) {
+            x = ((Number) args.get("x")).doubleValue();
+            z = ((Number) args.get("z")).doubleValue();
+        } else {
+            // The nether and the End share the overworld's spawn point, which in the End is over the void: where a
+            // portal brings you comes first (the End's platform), then the spawn, then the middle of the world
+            List<ChunkCoordinates> candidates = new ArrayList<>();
+            ChunkCoordinates entrance = world.provider.getEntrancePortalLocation();
+            if (entrance != null) candidates.add(entrance);
+            candidates.add(spawn);
+            candidates.add(new ChunkCoordinates(0, 64, 0));
+            ChunkCoordinates pick = candidates.get(0);
+            for (ChunkCoordinates c : candidates) {
+                world.theChunkProviderServer.loadChunk(c.posX >> 4, c.posZ >> 4);
+                if (standingY(world, c.posX, c.posZ) > 0) {
+                    pick = c;
+                    break;
+                }
+            }
+            x = pick.posX + 0.5;
+            z = pick.posZ + 0.5;
+        }
         double y;
         if (args.containsKey("y")) {
             y = ((Number) args.get("y")).doubleValue();
@@ -265,12 +287,18 @@ final class WorldTools {
             // stand-in for a chunk not made yet, and every never-visited spot came out at the y 64 fallback.
             world.theChunkProviderServer.loadChunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
             int stand = standingY(world, (int) Math.floor(x), (int) Math.floor(z));
-            if (stand > 0) {
-                y = stand;
-            } else {
-                int top = world.getTopSolidOrLiquidBlock((int) Math.floor(x), (int) Math.floor(z));
-                y = top > 0 ? top : Math.max(spawn.posY, 64);
+            if (stand <= 0) {
+                // Dropping the player there would kill them, in creative too once they fall out of the world
+                throw new CommandException(
+                    "no_ground",
+                    "nothing to stand on at " + Math.floor(x)
+                        + ", "
+                        + Math.floor(z)
+                        + " in dimension "
+                        + dim
+                        + ". Give --y to go there anyway, or pick a spot with ground");
             }
+            y = stand;
         }
         float yaw = args.containsKey("yaw") ? ((Number) args.get("yaw")).floatValue() : player.rotationYaw;
         float pitch = args.containsKey("pitch") ? ((Number) args.get("pitch")).floatValue() : player.rotationPitch;

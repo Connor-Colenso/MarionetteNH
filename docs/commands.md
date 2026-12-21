@@ -1120,7 +1120,7 @@ marionette entities --class EntityItem --kill
 
 ### `tp`
 
-Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to that world's spawn.
+Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to where a portal brings you there (the End's platform), else that world's spawn.
 
 MCP tool: `tp`
 
@@ -1129,7 +1129,7 @@ Also works on a dedicated server.
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--x` | number | no |  | World x, with z. Default is the dimension's spawn. |
-| `--y` | number | no |  | World y. Default is the top block there. |
+| `--y` | number | no |  | World y. Default is the highest spot with a floor and room to stand, under the roof in the nether. Fails with no_ground over the void rather than dropping the player. |
 | `--z` | number | no |  | World z, with x. |
 | `--dim` | integer | no |  | Dimension to go to. Default is where the player is. |
 | `--yaw` | number | no |  | Yaw in degrees. |

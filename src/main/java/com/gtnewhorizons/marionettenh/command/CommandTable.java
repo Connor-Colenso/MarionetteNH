@@ -1217,9 +1217,13 @@ public final class CommandTable {
             CommandSpec.of(
                 "tp",
                 WORLD,
-                "Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to that world's spawn.")
+                "Move a player anywhere, other dimensions included, with no portal or rocket. With only a dimension it goes to where a portal brings you there (the End's platform), else that world's spawn.")
                 .arg(number("x", "World x, with z. Default is the dimension's spawn.").range(-WORLD_EDGE, WORLD_EDGE))
-                .arg(number("y", "World y. Default is the top block there.").range(-WORLD_HEIGHT, WORLD_HEIGHT))
+                .arg(
+                    number(
+                        "y",
+                        "World y. Default is the highest spot with a floor and room to stand, under the roof in the nether. Fails with no_ground over the void rather than dropping the player.")
+                            .range(-WORLD_HEIGHT, WORLD_HEIGHT))
                 .arg(number("z", "World z, with x.").range(-WORLD_EDGE, WORLD_EDGE))
                 .arg(integer("dim", "Dimension to go to. Default is where the player is."))
                 .arg(number("yaw", "Yaw in degrees."))
