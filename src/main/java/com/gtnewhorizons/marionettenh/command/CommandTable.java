@@ -644,7 +644,7 @@ public final class CommandTable {
                 "click-at",
                 ACT,
                 "Click a GUI point with a real mouse event. For buttons, NEI panels and lists. The button stays down for a tick, as a real one does.")
-                .arg(integer("x", "GUI x, as listed by ui, with y."))
+                .arg(integer("x", "GUI x, as listed by ui, with y. A point off the screen is refused."))
                 .arg(integer("y", "GUI y, as listed by ui, with x."))
                 .arg(
                     string(

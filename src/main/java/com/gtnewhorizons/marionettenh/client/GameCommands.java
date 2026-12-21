@@ -1446,6 +1446,20 @@ public final class GameCommands {
             }
             x = intArg(args, "x");
             y = intArg(args, "y");
+            GuiScreen screen = mc.currentScreen;
+            if (screen != null && (x < 0 || y < 0 || x >= screen.width || y >= screen.height)) {
+                // A real mouse can't be there, and in a container a click outside it drops the held stack
+                throw new CommandException(
+                    "bad_args",
+                    "x " + x
+                        + ", y "
+                        + y
+                        + " is off the screen, which is "
+                        + screen.width
+                        + " by "
+                        + screen.height
+                        + " GUI pixels");
+            }
         }
         return expectScreen(
             new ClickTask(
