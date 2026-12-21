@@ -1,0 +1,36 @@
+# MarionetteNH
+
+A control socket inside a running GTNH 1.7.10 client or server, driven by `bin/marionette` (JSON in, JSON out).
+README.md explains how it works and `docs/commands.md` is the full command reference (generated, don't edit it).
+
+## Driving a game without waiting around
+
+- `bin/marionette` runs the release built from master. `bin/marionette-dev` runs this working tree's build
+  (`./gradlew cliJar` first). `bin/marionette version` says which release you're on and whether master's is building.
+- Under Claude Code one CLI run blocks for 110s at most, which fits a Bash call with the default 120s timeout. Anything
+  longer answers `still_waiting` with `next`, the exact commands that carry on, and launch adds `progress` (the last log
+  lines). Run `next` straight away rather than sleeping or polling. Don't wrap the CLI in `sleep` loops.
+- For a wait you know is long (a cold full pack launch, a long `wait-for --file`), run it in the background with
+  `MARIONETTE_MAX_BLOCK_SECONDS=0` and get on with something else; you're told when it exits. With a 600s Bash timeout,
+  set `MARIONETTE_MAX_BLOCK_SECONDS=540` instead.
+- Many commands in a row: `bin/marionette session --quiet` with one command per stdin line. It keeps one connection open,
+  stops at the first failure, and prints only failures and a summary.
+- A hung game ends a call with `stalled` after 60s without a frame, with the stuck threads' stacks. Marionette's own long
+  commands (dumps, profiles, hotswap) don't count as a hang. `--stall SECONDS` changes the limit.
+- Trouble (death, crash, disconnect, error screens) stops waits at once and rides along on the next reply as `alerts`.
+  Read them before carrying on.
+- Several sessions can share this checkout: a game belongs to the session that launched it. Use `launch --instance NAME`
+  for a game of your own rather than `--take-over`.
+
+## Working on Marionette itself
+
+- Java 17+ for Gradle (`JAVA_HOME`), the mod and CLI target Java 8. `./gradlew build` builds and runs the unit tests.
+- Every command is a row in `command/CommandTable.java` plus a handler (`client/GameCommands.java`, or
+  `common/ServerCommands.java` for server-thread commands). After changing the table run `./gradlew generateDocs`; a test
+  fails when `docs/commands.md` is stale.
+- `./gradlew spotlessApply` before committing.
+- Game-side code must never throw out of a tick, render or FML event: a control tool must not take the game down.
+  Anything that waits across frames is a `Deferred` with a deadline, and releases what it holds in `cancel()`.
+- Commit finished work on master as the user, with no Claude attribution, and never push. Each commit starts a
+  background release build (`scripts/release.py`, hooks installed with `--install-hooks`), and `bin/marionette` moves to
+  it once its tests pass.
