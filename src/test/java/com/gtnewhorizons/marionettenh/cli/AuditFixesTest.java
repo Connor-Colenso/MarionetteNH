@@ -66,6 +66,35 @@ class AuditFixesTest {
     }
 
     @Test
+    void underClaudeCodeARunFitsTheDefaultBashTimeout() {
+        assertEquals(110_000, Budget.claudeCodeMs(null));
+        assertEquals(110_000, Budget.claudeCodeMs("not a number"));
+        assertEquals(290_000, Budget.claudeCodeMs("300000"));
+        assertEquals(590_000, Budget.claudeCodeMs("3600000"));
+        assertEquals(10_000, Budget.claudeCodeMs("5000"));
+    }
+
+    @Test
+    void progressIsTheLastLogLinesWithoutTheirPrefix(@org.junit.jupiter.api.io.TempDir java.io.File dir)
+        throws Exception {
+        java.io.File log = new java.io.File(dir, "launch.log");
+        java.nio.file.Files.write(
+            log.toPath(),
+            Arrays.asList(
+                "> Task :compileJava",
+                "",
+                "[12:00:01] [Client thread/INFO] [FML]: Forge Mod Loader has identified 210 mods to load",
+                "[12:00:09] [Client thread/INFO] [FML]: Processing ObjectHolder annotations"));
+        assertEquals(
+            Arrays.asList(
+                "> Task :compileJava",
+                "Forge Mod Loader has identified 210 mods to load",
+                "Processing ObjectHolder annotations"),
+            Launcher.progress(log));
+        assertEquals(Collections.emptyList(), Launcher.progress(new java.io.File(dir, "missing.log")));
+    }
+
+    @Test
     void worldLeaveHasItsOwnTimeout() {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("leave", Boolean.TRUE);

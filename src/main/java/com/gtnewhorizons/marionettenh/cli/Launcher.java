@@ -443,6 +443,8 @@ final class Launcher {
         detail.remove("code");
         detail.remove("message");
         detail.put("gameDir", gameDir.getPath());
+        List<String> progress = progress(new File(new File(gameDir, "marionette"), "launch.log"));
+        if (!progress.isEmpty()) detail.put("progress", progress);
         return Budget.stillWaiting(
             "the game is still " + (ready ? "joining" : "loading")
                 + " after "
@@ -952,6 +954,26 @@ final class Launcher {
         detail.put("logTail", tail(log));
         File crash = newestCrash(gameDir);
         if (crash != null) detail.put("newestCrashReport", crash.getPath());
+        return out;
+    }
+
+    private static final int PROGRESS_LINES = 5;
+
+    /**
+     * The last few non-blank lines of the launch log, trimmed of log4j's time and thread, so a launch cut short says
+     * where the load had got to (a Gradle task, an FML stage) rather than leaving it to a guess.
+     */
+    static List<String> progress(File log) {
+        List<String> out = new ArrayList<>();
+        List<String> lines = tail(log);
+        for (int i = lines.size() - 1; i >= 0 && out.size() < PROGRESS_LINES; i--) {
+            String line = lines.get(i)
+                .trim();
+            if (line.isEmpty()) continue;
+            int at = line.indexOf("]: ");
+            if (at >= 0) line = line.substring(at + 3);
+            out.add(0, line.length() > 200 ? line.substring(0, 200) + "..." : line);
+        }
         return out;
     }
 

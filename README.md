@@ -74,9 +74,11 @@ action, wait or expect carries `error.context`: the open screen, where the playe
 the crosshair is on. `session --quiet` prints only failures, lines that ask for `--fields`, and a last line saying
 how many commands ran. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
 
-Under Claude Code, where a Bash call is killed at 600 seconds and the CLI with it, one run of the CLI blocks for 540
-seconds at most. `launch` and `wait-for` that run out of that answer `still_waiting`, with `next`: the commands that
-carry on from there. The game keeps loading meanwhile, and a file wait picks up where it stopped (`--since`,
+Under Claude Code, where a Bash call is killed at its timeout and the CLI with it, one run of the CLI blocks for 110
+seconds at most, inside the 120 second default (or `BASH_DEFAULT_TIMEOUT_MS` less ten seconds, when that's set). A
+call given a longer Bash timeout can set `MARIONETTE_MAX_BLOCK_SECONDS` to match, 540 for 600. `launch` and `wait-for`
+that run out of that answer `still_waiting`, with `next`: the commands that carry on from there, and for `launch`
+`progress`, the last lines of its log, so you can see how far it got. The game keeps loading meanwhile, and a file wait picks up where it stopped (`--since`,
 `--from-byte`). Anything else that would block longer is refused up front with `too_long`, and a session stops before a
 line with `out_of_time` and the lines it didn't run. `MARIONETTE_MAX_BLOCK_SECONDS` sets another limit, and 0 turns it
 off for a call run in the background.
@@ -308,7 +310,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | `ui` to find a button's x and y, then `click-at` | `click-at --text Done` |
 | piping a reply through python, jq or grep for two values | `--fields a.b,c` |
 | a session's whole output read back for a run that worked | `session --quiet` |
-| a launch or long wait killed with its Bash call at 600s, then guessing where it got to | nothing, it stops at 540s with `still_waiting` and the commands that carry on |
+| a launch or long wait killed with its Bash call, or a background call left for ten minutes, then guessing where it got to | nothing, it stops at 110s with `still_waiting`, how far it got and the commands that carry on |
 | `./gradlew runFullPackClient` and a few minutes' wait | `--task runFullPackClient17`, in a world in about a third of the time |
 | a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |
