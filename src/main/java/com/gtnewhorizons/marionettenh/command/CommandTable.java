@@ -644,7 +644,8 @@ public final class CommandTable {
                         "text",
                         "Click the middle of the button with this label instead, ignoring case and colour codes. Part of a"
                             + " label is enough when only one button has it. Fails with no_button and the labels there"
-                            + " are, ambiguous, or button_disabled."))
+                            + " are, ambiguous, or button_disabled when it stays greyed out for 2s (Respawn is grey for"
+                            + " its first second, so clicking it straight after a death waits)."))
                 .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
                 .arg(bool("shift", "Hold shift during the click.").def(Boolean.FALSE))
                 .arg(

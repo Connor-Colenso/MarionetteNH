@@ -463,7 +463,7 @@ MCP tool: `click_at`
 | --- | --- | --- | --- | --- |
 | `--x` | integer | no |  | GUI x, as listed by ui, with y. |
 | `--y` | integer | no |  | GUI y, as listed by ui, with x. |
-| `--text` | string | no |  | Click the middle of the button with this label instead, ignoring case and colour codes. Part of a label is enough when only one button has it. Fails with no_button and the labels there are, ambiguous, or button_disabled. |
+| `--text` | string | no |  | Click the middle of the button with this label instead, ignoring case and colour codes. Part of a label is enough when only one button has it. Fails with no_button and the labels there are, ambiguous, or button_disabled when it stays greyed out for 2s (Respawn is grey for its first second, so clicking it straight after a death waits). |
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
 | `--double` | boolean | no | `false` | Double click, which joins a server or opens a world in a list. |

@@ -1371,10 +1371,59 @@ public final class GameCommands {
             intArg(args, "settle-ticks"));
     }
 
+    /** How long click-at --text waits for a greyed-out button, such as Respawn for its first second, to light up. */
+    private static final long DISABLED_BUTTON_GRACE_MS = 2000;
+
     private Object clickAt(Map<String, Object> args) throws IllegalAccessException {
         if (mc.currentScreen == null) {
             throw new CommandException("no_screen", "click-at needs an open screen");
         }
+        if (args.containsKey("text")) {
+            try {
+                buttonLabelled((String) args.get("text"));
+            } catch (CommandException e) {
+                if (!"button_disabled".equals(e.code)) throw e;
+                return waitForButton(args);
+            }
+        }
+        return clickNow(args);
+    }
+
+    /** click-at --text once the button lights up, or button_disabled when it stays grey past the grace. */
+    private Deferred waitForButton(Map<String, Object> args) {
+        GuiScreen screen = mc.currentScreen;
+        long until = System.currentTimeMillis() + DISABLED_BUTTON_GRACE_MS;
+        return new Deferred() {
+
+            private Deferred click;
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (click != null) return click.poll(phase);
+                if (phase != Phase.RENDER_START) return null;
+                if (mc.currentScreen != screen) {
+                    throw new CommandException("screen_changed", "the screen changed while the button was greyed out");
+                }
+                try {
+                    buttonLabelled((String) args.get("text"));
+                } catch (CommandException e) {
+                    if ("button_disabled".equals(e.code) && System.currentTimeMillis() < until) return null;
+                    throw e;
+                }
+                Object started = clickNow(args);
+                if (!(started instanceof Deferred)) return started;
+                click = (Deferred) started;
+                return null;
+            }
+
+            @Override
+            public void cancel() {
+                if (click != null) click.cancel();
+            }
+        };
+    }
+
+    private Object clickNow(Map<String, Object> args) throws IllegalAccessException {
         int x, y;
         if (args.containsKey("text")) {
             GuiButton button = buttonLabelled((String) args.get("text"));
