@@ -29,8 +29,7 @@ public final class SaveCopies {
         File save = new File(new File(gameDir, "saves"), world);
         if (!save.isDirectory()) throw new IOException("there is no save called " + world);
         File target = new File(folder(gameDir), name);
-        delete(target);
-        long[] copied = copy(save, target);
+        long[] copied = replace(save, target);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("snapshot", name);
         out.put("world", world);
@@ -44,8 +43,7 @@ public final class SaveCopies {
         File source = new File(folder(gameDir), name);
         if (!source.isDirectory()) throw new IOException("there is no snapshot called " + name);
         File save = new File(new File(gameDir, "saves"), world);
-        delete(save);
-        long[] copied = copy(source, save);
+        long[] copied = replace(source, save);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("restored", name);
         out.put("world", world);
@@ -56,7 +54,10 @@ public final class SaveCopies {
 
     public static List<Object> list(File gameDir) {
         List<Object> out = new ArrayList<>();
-        File[] all = folder(gameDir).listFiles(File::isDirectory);
+        // Not a copy that a failed replace left half done
+        File[] all = folder(gameDir).listFiles(
+            file -> file.isDirectory() && !file.getName()
+                .contains(".marionette-"));
         if (all == null) return out;
         List<File> sorted = new ArrayList<>();
         Collections.addAll(sorted, all);
@@ -93,6 +94,41 @@ public final class SaveCopies {
             }
         }
         return out;
+    }
+
+    /**
+     * Makes target a copy of from without ever leaving it half done. The copy goes into a folder beside target first
+     * and only then takes its place, so a full disk or a locked file part way through leaves the old save or snapshot
+     * as it was, rather than deleted with half a copy in its place.
+     */
+    static long[] replace(File from, File target) throws IOException {
+        File parent = target.getAbsoluteFile()
+            .getParentFile();
+        File fresh = new File(parent, target.getName() + ".marionette-new");
+        File old = new File(parent, target.getName() + ".marionette-old");
+        delete(fresh);
+        long[] copied;
+        try {
+            copied = copy(from, fresh);
+        } catch (IOException | RuntimeException e) {
+            try {
+                delete(fresh);
+            } catch (IOException ignored) {
+                // The error that matters is the copy's
+            }
+            throw e;
+        }
+        delete(old);
+        if (target.exists()) Files.move(target.toPath(), old.toPath());
+        try {
+            Files.move(fresh.toPath(), target.toPath());
+        } catch (IOException e) {
+            // Put the old one back, so the folder is never missing
+            if (old.exists() && !target.exists()) Files.move(old.toPath(), target.toPath());
+            throw e;
+        }
+        delete(old);
+        return copied;
     }
 
     private static void delete(File dir) throws IOException {
