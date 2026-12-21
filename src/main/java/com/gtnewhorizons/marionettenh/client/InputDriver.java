@@ -224,6 +224,7 @@ public final class InputDriver {
         } catch (Exception e) {
             throw new IllegalStateException("could not inject mouse event", e);
         }
+        if (!down) letGoOfBinding(button - 100);
     }
 
     public void key(int key, char character, boolean down) {
@@ -231,6 +232,21 @@ public final class InputDriver {
             backend.key(key, character, down);
         } catch (Exception e) {
             throw new IllegalStateException("could not inject key event", e);
+        }
+        if (!down) letGoOfBinding(key);
+    }
+
+    /**
+     * A key that went down in the world and comes up while a screen is open has its up event eaten by the screen, so
+     * its KeyBinding stayed pressed: after a world --leave mid-hold, the player walked off on their own in the next
+     * world. A real window clears every binding when a screen opens, but only while it has focus, which a driven game
+     * often hasn't. Letting go of the binding here is what a real key-up ends up doing either way.
+     */
+    private static void letGoOfBinding(int code) {
+        try {
+            net.minecraft.client.settings.KeyBinding.setKeyBindState(code, false);
+        } catch (RuntimeException e) {
+            // no binding table yet, early in startup
         }
     }
 
