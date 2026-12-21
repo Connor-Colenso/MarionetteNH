@@ -261,10 +261,16 @@ final class WorldTools {
         if (args.containsKey("y")) {
             y = ((Number) args.get("y")).doubleValue();
         } else {
-            // Loads the chunk, so the height is real.
-            world.getChunkFromBlockCoords((int) Math.floor(x), (int) Math.floor(z));
-            int top = world.getTopSolidOrLiquidBlock((int) Math.floor(x), (int) Math.floor(z));
-            y = top > 0 ? top : Math.max(spawn.posY, 64);
+            // Loads or generates the chunk, so the height is real. getChunkFromBlockCoords could hand back the empty
+            // stand-in for a chunk not made yet, and every never-visited spot came out at the y 64 fallback.
+            world.theChunkProviderServer.loadChunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
+            int stand = standingY(world, (int) Math.floor(x), (int) Math.floor(z));
+            if (stand > 0) {
+                y = stand;
+            } else {
+                int top = world.getTopSolidOrLiquidBlock((int) Math.floor(x), (int) Math.floor(z));
+                y = top > 0 ? top : Math.max(spawn.posY, 64);
+            }
         }
         float yaw = args.containsKey("yaw") ? ((Number) args.get("yaw")).floatValue() : player.rotationYaw;
         float pitch = args.containsKey("pitch") ? ((Number) args.get("pitch")).floatValue() : player.rotationPitch;
@@ -285,6 +291,31 @@ final class WorldTools {
         out.put("yaw", (double) yaw);
         out.put("pitch", (double) pitch);
         return out;
+    }
+
+    /**
+     * The highest spot with something to stand on and room for a body, or -1. getTopSolidOrLiquidBlock alone put a
+     * player on the nether roof, or inside netherrack at y 64 when a fresh chunk had no height yet. A dimension with
+     * a roof is searched from under it, so the nether gives a cave floor.
+     */
+    static int standingY(net.minecraft.world.World world, int x, int z) {
+        int start = world.provider.hasNoSky ? world.getActualHeight() - 6 : world.getActualHeight() - 2;
+        for (int y = start; y > 1; y--) {
+            if (!roomAt(world, x, y, z) || !roomAt(world, x, y + 1, z)) continue;
+            net.minecraft.block.material.Material below = world.getBlock(x, y - 1, z)
+                .getMaterial();
+            if (below == net.minecraft.block.material.Material.lava
+                || below == net.minecraft.block.material.Material.fire) continue;
+            if (below.blocksMovement() || below.isLiquid()) return y;
+        }
+        return -1;
+    }
+
+    private static boolean roomAt(net.minecraft.world.World world, int x, int y, int z) {
+        net.minecraft.block.material.Material m = world.getBlock(x, y, z)
+            .getMaterial();
+        return !m.blocksMovement() && m != net.minecraft.block.material.Material.lava
+            && m != net.minecraft.block.material.Material.fire;
     }
 
     // ---- give ----
