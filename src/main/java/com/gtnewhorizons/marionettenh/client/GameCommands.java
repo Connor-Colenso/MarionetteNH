@@ -1379,7 +1379,7 @@ public final class GameCommands {
             slotGuiY(gui, target),
             mouseButton((String) args.get("button")),
             (Boolean) args.get("shift"),
-            intArg(args, "settle-ticks"));
+            intArg(args, "settle-ticks")).with(args);
     }
 
     /** How long click-at --text waits for a greyed-out button, such as Respawn for its first second, to light up. */
@@ -1471,7 +1471,7 @@ public final class GameCommands {
                 (Boolean) args.get("shift"),
                 intArg(args, "settle-ticks"),
                 Boolean.TRUE.equals(args.get("double")) ? 2 : 1,
-                Boolean.TRUE.equals(args.get("quick"))),
+                Boolean.TRUE.equals(args.get("quick"))).with(args),
             args);
     }
 
@@ -2074,6 +2074,8 @@ public final class GameCommands {
         private final int clicks;
         /** Down and up in the same frame, so one tick reads both. */
         private final boolean quick;
+        private final List<String> withNames = new ArrayList<>();
+        private final List<Integer> withCodes = new ArrayList<>();
         private int clicksDone;
         private int stage;
         private long waitUntilTick;
@@ -2105,6 +2107,12 @@ public final class GameCommands {
             this.quick = quick;
         }
 
+        /** Holds the command's --with keys during the click. release lets go of them. */
+        ClickTask with(Map<String, Object> args) {
+            parseWith(args, withNames, withCodes);
+            return this;
+        }
+
         @Override
         public Object poll(Phase phase) throws Exception {
             if (phase != Phase.RENDER_START) return null;
@@ -2120,6 +2128,7 @@ public final class GameCommands {
                         slotBefore = item(target.getStack());
                     }
                     if (shift) runtime.input.hold(LSHIFT);
+                    for (int code : withCodes) runtime.input.hold(code);
                     runtime.input.pin(rawX(guiX), rawY(guiY));
                     stage = 1;
                     return null;
@@ -2170,6 +2179,7 @@ public final class GameCommands {
             out.put("y", (long) guiY);
             out.put("button", (long) button);
             out.put("shift", shift);
+            if (!withNames.isEmpty()) out.put("with", withNames);
             if (clicks > 1) out.put("clicks", (long) clicks);
             out.put("screenBefore", screenBefore);
             out.put("screenAfter", screenName());
@@ -2275,6 +2285,22 @@ public final class GameCommands {
         };
     }
 
+    /** The keys in a command's --with, as upper case names and as codes in the same order. */
+    private static void parseWith(Map<String, Object> args, List<String> names, List<Integer> codes) {
+        if (!args.containsKey("with")) return;
+        for (String part : ((String) args.get("with")).split(",")) {
+            String modifier = part.trim()
+                .toUpperCase(java.util.Locale.ROOT);
+            if (modifier.isEmpty()) continue;
+            int code = KeyNames.code(modifier);
+            if (code == Keyboard.KEY_NONE) {
+                throw new CommandException("bad_args", "unknown key in with: " + modifier);
+            }
+            names.add(modifier);
+            codes.add(code);
+        }
+    }
+
     private Object key(Map<String, Object> args) {
         String name = ((String) args.get("key")).toUpperCase(java.util.Locale.ROOT);
         int code = KeyNames.code(name);
@@ -2283,19 +2309,7 @@ public final class GameCommands {
         int holdTicks = intArg(args, "hold-ticks");
         List<String> withNames = new ArrayList<>();
         List<Integer> withCodes = new ArrayList<>();
-        if (args.containsKey("with")) {
-            for (String part : ((String) args.get("with")).split(",")) {
-                String modifier = part.trim()
-                    .toUpperCase(java.util.Locale.ROOT);
-                if (modifier.isEmpty()) continue;
-                int modifierCode = KeyNames.code(modifier);
-                if (modifierCode == Keyboard.KEY_NONE) {
-                    throw new CommandException("bad_args", "unknown key in with: " + modifier);
-                }
-                withNames.add(modifier);
-                withCodes.add(modifierCode);
-            }
-        }
+        parseWith(args, withNames, withCodes);
         return new Deferred() {
 
             private int stage = withCodes.isEmpty() ? 1 : 0;

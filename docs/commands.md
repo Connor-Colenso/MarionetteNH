@@ -445,6 +445,7 @@ MCP tool: `click_slot`
 | `--slot` | integer | yes |  | Container slot index, as listed by ui. |
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
+| `--with` | string | no |  | Other keys held during the click, comma separated, such as LCONTROL. |
 | `--settle-ticks` | integer | no | `5` | Client ticks to wait for the server's answer afterwards. |
 
 Returns: The slot and held item before and after, plus every slot that changed.
@@ -466,6 +467,7 @@ MCP tool: `click_at`
 | `--text` | string | no |  | Click the middle of the button with this label instead, ignoring case and colour codes. Part of a label is enough when only one button has it. Fails with no_button and the labels there are, ambiguous, or button_disabled when it stays greyed out for 2s (Respawn is grey for its first second, so clicking it straight after a death waits). |
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
+| `--with` | string | no |  | Other keys held during the click, comma separated, such as LCONTROL. |
 | `--double` | boolean | no | `false` | Double click, which joins a server or opens a world in a list. |
 | `--quick` | boolean | no | `false` | Press and let go in the same frame, so the game reads both in one tick, the way a fast real click often lands. Catches screens that open another from a click and break on the events left in that tick. |
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |

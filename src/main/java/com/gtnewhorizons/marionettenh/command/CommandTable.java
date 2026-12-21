@@ -636,6 +636,7 @@ public final class CommandTable {
                 .arg(integer("slot", "Container slot index, as listed by ui.").required())
                 .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
                 .arg(bool("shift", "Hold shift during the click.").def(Boolean.FALSE))
+                .arg(string("with", "Other keys held during the click, comma separated, such as LCONTROL."))
                 .arg(
                     integer("settle-ticks", "Client ticks to wait for the server's answer afterwards.").def(5L)
                         .range(0, 400))
@@ -657,6 +658,7 @@ public final class CommandTable {
                             + " its first second, so clicking it straight after a death waits)."))
                 .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
                 .arg(bool("shift", "Hold shift during the click.").def(Boolean.FALSE))
+                .arg(string("with", "Other keys held during the click, comma separated, such as LCONTROL."))
                 .arg(
                     bool("double", "Double click, which joins a server or opens a world in a list.").def(Boolean.FALSE))
                 .arg(
