@@ -248,6 +248,8 @@ public final class GameCommands {
             rooted = adding && !Boolean.TRUE.equals(args.get("stop"))
                 && (power || args.get("root") == null || "tile".equals(args.get("root")));
         }
+        // snapshot without a name lists the saved ones, nothing to aim at
+        if ("snapshot".equals(name) && args.get("name") == null) rooted = false;
         if (out.containsKey("x") || !rooted) return out;
         if ("chunk-load".equals(name)) {
             // A bare release lets everything go and a list needs no place, only holding defaults to where you stand.
