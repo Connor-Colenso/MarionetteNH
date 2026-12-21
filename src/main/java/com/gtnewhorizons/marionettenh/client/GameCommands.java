@@ -1518,15 +1518,24 @@ public final class GameCommands {
             private int step;
             private long waitUntilTick;
             private String screenBefore;
+            private GuiScreen dragging;
 
             @Override
             public Object poll(Phase phase) {
                 if (phase != Phase.RENDER_START) return null;
                 long tick = runtime.clientTicks();
+                if (stage >= 1 && stage <= 2 && mc.currentScreen != dragging) {
+                    // With no screen a held left button breaks blocks, so stop rather than drag on in the world. The
+                    // throw cancels the job, which lets the button go.
+                    throw new CommandException(
+                        "screen_changed",
+                        "the screen changed mid-drag, from " + screenBefore + " to " + screenName());
+                }
                 switch (stage) {
                     case 0:
                         if (!runtime.input.acquire(this)) return null;
                         screenBefore = screenName();
+                        dragging = mc.currentScreen;
                         runtime.input.pin(rawX(fromX), rawY(fromY));
                         stage = 1;
                         return null;
@@ -1580,7 +1589,7 @@ public final class GameCommands {
 
             @Override
             public void cancel() {
-                runtime.input.releaseButton(button);
+                // release lets the button go with its up event, releaseButton first would skip that
                 runtime.input.release(this);
             }
         };
