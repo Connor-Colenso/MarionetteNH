@@ -40,6 +40,7 @@ class ControlServerTest {
     private ControlServer server;
     private ControlFile control;
     private volatile boolean pumping = true;
+    private final java.util.concurrent.CountDownLatch waitCancelled = new java.util.concurrent.CountDownLatch(1);
     private volatile Thread commandThread;
     private Thread pump;
 
@@ -51,7 +52,24 @@ class ControlServerTest {
             return Collections.singletonMap("hello", "world");
         });
         handlers.put("chat", args -> { throw new CommandException("no_player", "not in a world"); });
-        handlers.put("wait-for", args -> (Dispatcher.Deferred) phase -> null);
+        handlers.put("wait-for", args -> {
+            long started = System.currentTimeMillis();
+            return new Dispatcher.Deferred() {
+
+                @Override
+                public Object poll(Phase phase) {
+                    // With ticks 5 it answers after 600ms, past one hang-up check, otherwise never
+                    if (!Long.valueOf(5)
+                        .equals(args.get("ticks")) || System.currentTimeMillis() - started < 600) return null;
+                    return Collections.singletonMap("matched", true);
+                }
+
+                @Override
+                public void cancel() {
+                    waitCancelled.countDown();
+                }
+            };
+        });
         handlers.put("events", args -> Collections.singletonMap("events", Collections.emptyList()));
         handlers.put("world", args -> {
             Map<String, Object> detail = new LinkedHashMap<>();
@@ -115,6 +133,47 @@ class ControlServerTest {
         @Override
         public void close() throws IOException {
             socket.close();
+        }
+    }
+
+    @Test
+    void aCallerThatHangsUpCancelsItsWait() throws Exception {
+        Client client = new Client();
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("id", 1L);
+        request.put("token", control.token);
+        request.put("cmd", "wait-for");
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("ticks", 100000L);
+        args.put("timeout", 60L);
+        request.put("args", args);
+        client.send(Json.write(request));
+        Thread.sleep(100);
+        client.close();
+        // Released within a hang-up check or two, not when the 60s run out
+        assertTrue(waitCancelled.await(5, java.util.concurrent.TimeUnit.SECONDS), "the wait was cancelled");
+    }
+
+    @Test
+    void aRequestSentDuringAWaitIsStillAnswered() throws Exception {
+        try (Client client = new Client()) {
+            Map<String, Object> wait = new LinkedHashMap<>();
+            wait.put("id", 1L);
+            wait.put("token", control.token);
+            wait.put("cmd", "wait-for");
+            wait.put("args", Collections.singletonMap("ticks", 5L));
+            Map<String, Object> state = new LinkedHashMap<>(wait);
+            state.put("id", 2L);
+            state.put("cmd", "state");
+            state.put("args", new LinkedHashMap<>());
+            // Both at once, so the hang-up check finds the second waiting while the first runs
+            client.send(Json.write(wait) + "\n" + Json.write(state));
+            Map<?, ?> first = (Map<?, ?>) Json.parse(client.in.readLine());
+            Map<?, ?> second = (Map<?, ?>) Json.parse(client.in.readLine());
+            assertEquals(1L, first.get("id"), String.valueOf(first));
+            assertEquals(Boolean.TRUE, first.get("ok"), String.valueOf(first));
+            assertEquals(2L, second.get("id"), String.valueOf(second));
+            assertEquals(Boolean.TRUE, second.get("ok"), String.valueOf(second));
         }
     }
 

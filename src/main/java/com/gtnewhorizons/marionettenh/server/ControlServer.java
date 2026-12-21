@@ -129,13 +129,13 @@ public final class ControlServer {
 
     private void serve(Socket client) {
         try (Socket s = client;
-            InputStream in = new BufferedInputStream(s.getInputStream());
+            BufferedInputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream()) {
             s.setTcpNoDelay(true);
             String line;
             while ((line = readLine(in)) != null) {
                 if (line.isEmpty()) continue;
-                Reply reply = handle(line);
+                Reply reply = handle(line, () -> hungUp(s, in));
                 out.write((Json.write(reply.body) + "\n").getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 if (reply.close) return;
@@ -179,6 +179,35 @@ public final class ControlServer {
 
     @SuppressWarnings("unchecked")
     Reply handle(String line) {
+        return handle(line, () -> false);
+    }
+
+    /**
+     * Whether the caller has closed its end, found by peeking at the next byte without taking it. A command it
+     * pipelined
+     * meanwhile is put back, a read that times out means it is still there.
+     */
+    private static boolean hungUp(Socket socket, BufferedInputStream in) {
+        try {
+            if (in.available() > 0) return false;
+            int old = socket.getSoTimeout();
+            socket.setSoTimeout(1);
+            try {
+                in.mark(1);
+                if (in.read() == -1) return true;
+                in.reset();
+                return false;
+            } catch (java.net.SocketTimeoutException e) {
+                return false;
+            } finally {
+                socket.setSoTimeout(old);
+            }
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
+    Reply handle(String line, java.util.function.BooleanSupplier hungUp) {
         Object id = null;
         Map<String, Object> request;
         try {
@@ -213,7 +242,7 @@ public final class ControlServer {
             if ("threads".equals(spec.name)) return new Reply(threads(id, args), false);
             return new Reply(ok(id, hello.get()), false);
         }
-        Map<String, Object> reply = runOnClientThread(id, spec, args, request.get("timeoutMs"));
+        Map<String, Object> reply = runOnClientThread(id, spec, args, request.get("timeoutMs"), hungUp);
         // "alerts":false leaves them for whoever drives the game, for a watcher such as monitor
         return new Reply(Boolean.FALSE.equals(request.get("alerts")) ? reply : withAlerts(spec, reply), false);
     }
@@ -238,15 +267,32 @@ public final class ControlServer {
         }
     }
 
+    /** How often a waiting request looks to see whether its caller is still there. */
+    private static final long HANGUP_CHECK_MS = 250;
+
     private Map<String, Object> runOnClientThread(Object id, CommandSpec spec, Map<String, Object> args,
-        Object requestedTimeout) {
+        Object requestedTimeout, java.util.function.BooleanSupplier hungUp) {
         long timeout = requestedTimeout instanceof Number ? ((Number) requestedTimeout).longValue()
             : DEFAULT_TIMEOUT_MS;
         long own = CommandTable.ownWaitMs(args);
         if (own > 0) timeout = Math.max(timeout, own + TIMEOUT_GRACE_MS);
         CompletableFuture<Object> future = dispatcher.submit(spec, args);
+        long deadline = System.currentTimeMillis() + timeout;
         try {
-            return ok(id, future.get(timeout, TimeUnit.MILLISECONDS));
+            while (true) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) throw new TimeoutException();
+                try {
+                    return ok(id, future.get(Math.min(left, HANGUP_CHECK_MS), TimeUnit.MILLISECONDS));
+                } catch (TimeoutException e) {
+                    if (System.currentTimeMillis() < deadline && hungUp.getAsBoolean()) {
+                        // A killed CLI must not leave keys held or the mouse pinned for the rest of the wait: a
+                        // cancelled job is cancelled on the next frame, which releases what it holds.
+                        future.cancel(true);
+                        return error(id, "cancelled", "the caller hung up");
+                    }
+                }
+            }
         } catch (TimeoutException e) {
             future.cancel(true);
             long stale = System.currentTimeMillis() - dispatcher.lastPumpMs();
