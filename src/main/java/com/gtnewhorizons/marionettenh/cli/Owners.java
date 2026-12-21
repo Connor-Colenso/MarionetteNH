@@ -266,6 +266,8 @@ final class Owners {
         private File gameDir;
         private byte[] previous;
         private boolean launched;
+        private FileChannel launchChannel;
+        private FileLock launchLock;
 
         Claim(String caller) {
             this.caller = caller;
@@ -314,8 +316,34 @@ final class Owners {
             }
         }
 
+        /**
+         * Held from the check that no game is up until this launch returns, so two launches of one folder at once
+         * can't both find it free and start two games on one save. False when another launch holds it.
+         */
+        boolean lockLaunch(File gameDir) throws IOException {
+            File lockFile = new File(location(gameDir).getParentFile(), "launch.lock");
+            if (!lockFile.getParentFile()
+                .isDirectory()
+                && !lockFile.getParentFile()
+                    .mkdirs())
+                throw new IOException("could not create " + lockFile.getParentFile());
+            launchChannel = new RandomAccessFile(lockFile, "rw").getChannel();
+            try {
+                launchLock = launchChannel.tryLock();
+            } catch (java.nio.channels.OverlappingFileLockException e) {
+                // Another launch in this same CLI, a session or MCP server
+                launchLock = null;
+            }
+            return launchLock != null;
+        }
+
         @Override
         public void close() {
+            try {
+                if (launchChannel != null) launchChannel.close();
+            } catch (IOException ignored) {
+                // Closing the channel lets the lock go, and the process exiting does too
+            }
             if (gameDir == null || launched) return;
             try {
                 if (previous == null) Files.deleteIfExists(location(gameDir).toPath());

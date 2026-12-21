@@ -113,6 +113,11 @@ final class Launcher {
         // Before anything is stopped, so another session's game is never the one --restart takes down
         Map<String, Object> refused = claim.take(gameDir, takeOver);
         if (refused != null) return refused;
+        if (!claim.lockLaunch(gameDir)) {
+            return failure(
+                "already_launching",
+                "another launch is starting the game in " + gameDir + " right now. wait-for --ready waits for it");
+        }
         // And before anything in mods/ moves, since instances share it with the base folder and each other
         boolean install = Boolean.TRUE.equals(args.get("install"));
         String change = SharedMods.change(
