@@ -86,6 +86,12 @@ class BudgetTest {
             CommandSpec dump = CommandTable.get("dump-tooltips");
             reply = targets.call(null, dump, dump.validate(new LinkedHashMap<>()));
             assertEquals("too_long", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+            // profile's 180s default covers parsing too, but a 5s sample says the work itself is short
+            CommandSpec profile = CommandTable.get("profile");
+            Map<String, Object> profileArgs = new LinkedHashMap<>();
+            profileArgs.put("seconds", "1");
+            reply = targets.call(null, profile, profile.validate(profileArgs));
+            assertEquals("not_running", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
         }
     }
 

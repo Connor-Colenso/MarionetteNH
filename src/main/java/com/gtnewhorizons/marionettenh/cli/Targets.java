@@ -145,16 +145,19 @@ final class Targets implements Closeable {
         if (room != Long.MAX_VALUE && !"launch".equals(spec.name) && !"monitor".equals(spec.name)) {
             long own = CommandTable.ownWaitMs(args);
             ArgSpec timeout = spec.arg("timeout");
+            Object seconds = args.get("seconds");
+            // The work's own length when the command says it (perf, profile), and it fits with room to spare
+            boolean workFits = seconds instanceof Number && ((Number) seconds).doubleValue() * 1000 < room / 2;
             if (own > room && room >= 1000
                 && timeout != null
-                && args.get("seconds") == null
                 && timeout.defaultValue instanceof Number
-                && ((Number) timeout.defaultValue).doubleValue() <= GUARD_TIMEOUT_S
+                && (workFits || seconds == null && ((Number) timeout.defaultValue).doubleValue() <= GUARD_TIMEOUT_S)
                 && args.get("timeout") instanceof Number
                 && ((Number) timeout.defaultValue).doubleValue() == ((Number) args.get("timeout")).doubleValue()) {
                 // A default of two minutes or less is only a guard, so it shrinks to what this run has left rather than
-                // refusing. A longer one (dumps, profile, language) means the work takes that long, so cutting it
-                // would only fail it half done: that one is still refused, with the advice to run it in the background
+                // refusing, and so does any default when --seconds says the work itself is short. A longer default
+                // with nothing saying so (dumps, language) means the work takes that long, so cutting it would only
+                // fail it half done: that one is still refused, with the advice to run it in the background
                 args = new LinkedHashMap<>(args);
                 args.put("timeout", (double) (room / 1000));
                 own = CommandTable.ownWaitMs(args);
