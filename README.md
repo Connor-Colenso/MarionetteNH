@@ -286,6 +286,9 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | reading chat replies to see whether a command worked | nothing, `chat` and `command` fail with `unknown_command`, `command_usage` or `command_failed` when it answered in red |
 | reading a whole session's output for the first failure, and the failures that followed from it | nothing, `session` stops at the first one with `session_stopped`. `--keep-going` for the old way |
 | a `state` call after a failed click or wait to see where the player ended up | nothing, the failure has `error.context` |
+| `look --x 962.5 --y 4.5 --z -598.5` then `use`, which can land on the block next to it and carry on | `use --x 962 --y 4 --z -598`, which checks the raytrace first and fails `wrong_target` without clicking |
+| `tp` close, `look`, `use`, then `wait-for --screen` | `use --x .. --y .. --z .. --move --expect-screen GuiChest` |
+| `ui` to find a button's x and y, then `click-at` | `click-at --text Done` |
 | `./gradlew runFullPackClient` and a few minutes' wait | `--task runFullPackClient17`, in a world in about a third of the time |
 | a dozen commands after every launch to mute the game and make the player creative and peaceful, with names that differ between a dev run and a pack | nothing, `launch` mutes it and `--world` runs `safe`. `safe` again after a respawn or a dimension change |
 | `poke mWorks true` before `gt-feed --run` | nothing, `--run` switches it on, or `gt-feed --enable` |
@@ -320,6 +323,14 @@ also hold `Mouse.isButtonDown` for a tick, since GuiSlot lists (languages, world
 and never look at the event. `scroll` sends wheel events the same way.
 `InputDriver` has one backend for LWJGL2 (Java 8) and one for lwjgl3ify (Java 17+), because lwjgl3ify replaces those
 classes' internals.
+
+`use` and `attack` with `--x --y --z` (and `--side`) aim at that block before pressing anything. They turn the player at
+the face's selection box, the middle first and then points further out, and run the game's own raytrace after each try.
+Only a crosshair that lands on that block and face gets a click. Otherwise it fails with `wrong_target`, saying what the
+crosshair hit and whether the block is out of reach, behind something or facing away, and nothing is clicked. `--move`
+teleports to a free spot in front of the face first when it can't be clicked from where you are.
+`--expect-screen GuiChest` then waits for the screen it should open, and `click-at --text Done` clicks a button by its
+label, so a GUI flow needs neither `ui` for coordinates nor a separate `wait-for`.
 
 `input-lock` keeps your real mouse and keyboard out while Marionette drives, and `launch` turns it on from the first
 frame (`--input-lock false` to skip it). On LWJGL2 the wrapper around LWJGL's input implementation reads the real events

@@ -8,6 +8,7 @@ Exit code 0 means every check passed.
 """
 import argparse
 import json
+import math
 import os
 import random
 import string
@@ -866,6 +867,68 @@ def verify_responsive():
     check(code == 1 and len(replies) == 2 and replies[1].get("ok") is True, "--keep-going runs past a failure")
     said = must("events", "--type", "chat").get("events", [])
     check(not any("should not run" in json.dumps(e) for e in said), "nothing after the failed line ran")
+
+    verify_targeted_clicks()
+
+
+def verify_targeted_clicks():
+    """use and attack aimed at a block, --move and --expect-screen, and click-at --text."""
+    close_screens()
+    me = must("state").get("player") or {}
+    x, z = math.floor(me["x"]), math.floor(me["z"])
+    y = math.floor(me["y"] - 1.62)
+    chest, far, stone = (x + 3, y, z), (x + 16, y, z), (x + 1, y, z + 2)
+    placed = [chest, far, stone, (x + 3, y, z - 1), (x + 3, y, z + 1)]
+    for at, block in zip(placed, ["chest", "chest", "stone", "stone", "stone"]):
+        must("command", "--text", f"setblock {at[0]} {at[1]} {at[2]} minecraft:{block}")
+    try:
+        def at(block):
+            return ["--x", block[0], "--y", block[1], "--z", block[2]]
+        must("look", "--yaw", 180, "--pitch", -30)
+        used = mar("use", *at(chest), "--expect-screen", "GuiChest")
+        check(used.get("ok") and "GuiChest" in str(used["result"].get("screen")),
+              f"use --x --y --z opens the chest between two stones ({code_of(used)})")
+        close_screens()
+        missed = mar("use", *at(chest), "--side", "east")
+        check(code_of(missed) == "wrong_target" and "points away" in missed["error"].get("reason", ""),
+              f"a face that points away is wrong_target ({code_of(missed)})")
+        check(must("state").get("screen") is None, "and nothing was clicked")
+        missed = mar("use", *at(far))
+        check(code_of(missed) == "wrong_target" and missed["error"].get("reason") == "out of reach"
+              and missed["error"].get("reach"), f"out of reach says so, with the reach ({code_of(missed)})")
+        moved = mar("use", *at(far), "--move", "--expect-screen", "GuiChest")
+        check(moved.get("ok") and moved["result"].get("movedTo"), f"--move gets in reach and opens it ({code_of(moved)})")
+        close_screens()
+        moved = mar("use", *at(chest), "--side", "east", "--move", "--expect-screen", "GuiChest")
+        check(moved.get("ok") and (moved["result"].get("targetBefore") or {}).get("side") == 5,
+              f"--move goes round to the face asked for ({code_of(moved)})")
+        close_screens()
+        must("tp", "--x", x + 0.5, "--y", y, "--z", z + 0.5)
+        hit = mar("attack", *at(stone))
+        check(hit.get("ok") and must("block", *at(stone)).get("block") == "minecraft:air",
+              f"attack breaks the block it was aimed at ({code_of(hit)})")
+        nothing = mar("use", "--x", x, "--y", y + 30, "--z", z)
+        check(code_of(nothing) == "bad_target", f"aiming at air is bad_target ({code_of(nothing)})")
+        never = mar("use", *at(placed[3]), "--expect-screen", "GuiChest", "--screen-ticks", 20)
+        check(code_of(never) == "screen_not_opened", f"a screen that never opens fails ({code_of(never)})")
+    finally:
+        close_screens()
+        for spot in placed:
+            mar("command", "--text", f"setblock {spot[0]} {spot[1]} {spot[2]} minecraft:air")
+        mar("tp", "--x", me["x"], "--y", me["y"] - 1.62, "--z", me["z"])
+
+    # click-at --text through the pause menu and back
+    must("key", "--key", "ESCAPE", "--allow-pause")
+    try:
+        check(code_of(mar("click-at", "--text", "no such button")) == "no_button", "an unknown label is no_button")
+        options = mar("click-at", "--text", "options", "--expect-screen", "GuiOptions")
+        check(options.get("ok") is True, f"--text options picks Options..., not Mod Options... ({code_of(options)})")
+        done = mar("click-at", "--text", "Done", "--expect-screen", "GuiIngameMenu")
+        check(done.get("ok") is True, f"--text Done goes back ({code_of(done)})")
+        back = mar("click-at", "--text", "back to game", "--expect-screen", "none")
+        check(back.get("ok") is True, f"--expect-screen none waits for it to close ({code_of(back)})")
+    finally:
+        close_screens()
 
 
 def close_screens():

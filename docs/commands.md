@@ -459,18 +459,24 @@ MCP tool: `click_at`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--x` | integer | yes |  | GUI x, as listed by ui. |
-| `--y` | integer | yes |  | GUI y, as listed by ui. |
+| `--x` | integer | no |  | GUI x, as listed by ui, with y. |
+| `--y` | integer | no |  | GUI y, as listed by ui, with x. |
+| `--text` | string | no |  | Click the middle of the button with this label instead, ignoring case and colour codes. Part of a label is enough when only one button has it. Fails with no_button and the labels there are, ambiguous, or button_disabled. |
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
 | `--double` | boolean | no | `false` | Double click, which joins a server or opens a world in a list. |
 | `--quick` | boolean | no | `false` | Press and let go in the same frame, so the game reads both in one tick, the way a fast real click often lands. Catches screens that open another from a click and break on the events left in that tick. |
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
+| `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
+| `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
 
-Returns: The screen before and after.
+Give exactly one of `x`, `text`.
+
+Returns: The point clicked and the screen before and after.
 
 ```bash
 marionette click-at --x 200 --y 120
+marionette click-at --text "Singleplayer" --expect-screen GuiSelectWorld
 ```
 
 ### `drag`
@@ -656,31 +662,46 @@ marionette look --pitch 90
 
 ### `use`
 
-Right click in the world with a real mouse event. Places blocks, opens machines.
+Right click in the world with a real mouse event. Places blocks, opens machines. With --x --y --z it aims at that block first, so a click a little off can't land on the block next to it.
 
 MCP tool: `use`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--ticks` | integer | no | `1` | Client ticks to hold the button. |
+| `--x` | integer | no |  | Block x to use, with y and z. The crosshair is put on it and checked with the game's own raytrace before anything is pressed, and nothing is pressed when it lands elsewhere (wrong_target, with what it hit, the distance and reach). |
+| `--y` | integer | no |  | Block y, with x and z. |
+| `--z` | integer | no |  | Block z, with x and y. |
+| `--side` | string | no |  | Face to use: down, up, north, south, west, east or 0 to 5. Default is any face you can see. |
+| `--move` | boolean | no | `false` | When the block can't be clicked from here (out of reach, behind something, or the face points away), teleport to a free spot in front of the face first, flying if you can. Singleplayer only. |
+| `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
+| `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
 
-Returns: What the crosshair was on and the screen afterwards.
+Returns: What the crosshair was on before and after and the screen afterwards, and movedTo after a --move.
 
 ```bash
 marionette use
+marionette use --x 10 --y 4 --z 10 --side up --move --expect-screen GuiContainer
 ```
 
 ### `attack`
 
-Left click in the world with a real mouse event, held long enough to break things.
+Left click in the world with a real mouse event, held long enough to break things. With --x --y --z it aims at that block first.
 
 MCP tool: `attack`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--ticks` | integer | no | `1` | Client ticks to hold the button. |
+| `--x` | integer | no |  | Block x to attack, with y and z. The crosshair is put on it and checked with the game's own raytrace before anything is pressed, and nothing is pressed when it lands elsewhere (wrong_target, with what it hit, the distance and reach). |
+| `--y` | integer | no |  | Block y, with x and z. |
+| `--z` | integer | no |  | Block z, with x and y. |
+| `--side` | string | no |  | Face to attack: down, up, north, south, west, east or 0 to 5. Default is any face you can see. |
+| `--move` | boolean | no | `false` | When the block can't be clicked from here (out of reach, behind something, or the face points away), teleport to a free spot in front of the face first, flying if you can. Singleplayer only. |
+| `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
+| `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
 
-Returns: What the crosshair was on before and after.
+Returns: What the crosshair was on before and after, and movedTo after a --move.
 
 ```bash
 marionette attack --ticks 40

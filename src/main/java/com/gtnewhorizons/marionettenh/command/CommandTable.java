@@ -33,6 +33,33 @@ public final class CommandTable {
 
     private static final ArgSpec TIMEOUT_30 = number("timeout", "Give up after this many seconds.").def(30L);
 
+    private static final ArgSpec EXPECT_SCREEN = string(
+        "expect-screen",
+        "After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails"
+            + " with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile.");
+    private static final ArgSpec SCREEN_TICKS = integer("screen-ticks", "Client ticks to wait for --expect-screen.")
+        .def(100L)
+        .range(1, 2400);
+
+    private static ArgSpec[] clickTarget(String verb) {
+        return new ArgSpec[] {
+            integer(
+                "x",
+                "Block x to " + verb
+                    + ", with y and z. The crosshair is put on it and checked with the game's own raytrace before"
+                    + " anything is pressed, and nothing is pressed when it lands elsewhere (wrong_target, with what it"
+                    + " hit, the distance and reach)."),
+            integer("y", "Block y, with x and z."), integer("z", "Block z, with x and y."),
+            string(
+                "side",
+                "Face to " + verb + ": down, up, north, south, west, east or 0 to 5. Default is any face you can see."),
+            bool(
+                "move",
+                "When the block can't be clicked from here (out of reach, behind something, or the face points away),"
+                    + " teleport to a free spot in front of the face first, flying if you can. Singleplayer only.")
+                        .def(Boolean.FALSE) };
+    }
+
     private static final ArgSpec QUEST_ARG = string(
         "quest",
         "Quest id as Copy Quest ID gives it (the == is optional), an old number id, or the exact name.").required();
@@ -590,8 +617,14 @@ public final class CommandTable {
                 "click-at",
                 ACT,
                 "Click a GUI point with a real mouse event. For buttons, NEI panels and lists. The button stays down for a tick, as a real one does.")
-                .arg(integer("x", "GUI x, as listed by ui.").required())
-                .arg(integer("y", "GUI y, as listed by ui.").required())
+                .arg(integer("x", "GUI x, as listed by ui, with y."))
+                .arg(integer("y", "GUI y, as listed by ui, with x."))
+                .arg(
+                    string(
+                        "text",
+                        "Click the middle of the button with this label instead, ignoring case and colour codes. Part of a"
+                            + " label is enough when only one button has it. Fails with no_button and the labels there"
+                            + " are, ambiguous, or button_disabled."))
                 .arg(choice("button", "Mouse button.", "left", "right", "middle").def("left"))
                 .arg(bool("shift", "Hold shift during the click.").def(Boolean.FALSE))
                 .arg(
@@ -604,8 +637,12 @@ public final class CommandTable {
                 .arg(
                     integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
                         .range(0, 400))
-                .returns("The screen before and after.")
+                .arg(EXPECT_SCREEN)
+                .arg(SCREEN_TICKS)
+                .exactlyOneOf("x", "text")
+                .returns("The point clicked and the screen before and after.")
                 .example("marionette click-at --x 200 --y 120")
+                .example("marionette click-at --text \"Singleplayer\" --expect-screen GuiSelectWorld")
                 .build(),
             CommandSpec.of(
                 "drag",
@@ -750,20 +787,34 @@ public final class CommandTable {
                 .returns("yaw, pitch and what the crosshair is on afterwards.")
                 .example("marionette look --pitch 90")
                 .build(),
-            CommandSpec
-                .of("use", ACT, "Right click in the world with a real mouse event. Places blocks, opens machines.")
+            CommandSpec.of(
+                "use",
+                ACT,
+                "Right click in the world with a real mouse event. Places blocks, opens machines. With --x --y --z it"
+                    + " aims at that block first, so a click a little off can't land on the block next to it.")
                 .arg(
                     integer("ticks", "Client ticks to hold the button.").def(1L)
                         .range(1, 12000))
-                .returns("What the crosshair was on and the screen afterwards.")
+                .args(clickTarget("use"))
+                .arg(EXPECT_SCREEN)
+                .arg(SCREEN_TICKS)
+                .returns(
+                    "What the crosshair was on before and after and the screen afterwards, and movedTo after a --move.")
                 .example("marionette use")
+                .example("marionette use --x 10 --y 4 --z 10 --side up --move --expect-screen GuiContainer")
                 .build(),
-            CommandSpec
-                .of("attack", ACT, "Left click in the world with a real mouse event, held long enough to break things.")
+            CommandSpec.of(
+                "attack",
+                ACT,
+                "Left click in the world with a real mouse event, held long enough to break things. With --x --y --z"
+                    + " it aims at that block first.")
                 .arg(
                     integer("ticks", "Client ticks to hold the button.").def(1L)
                         .range(1, 12000))
-                .returns("What the crosshair was on before and after.")
+                .args(clickTarget("attack"))
+                .arg(EXPECT_SCREEN)
+                .arg(SCREEN_TICKS)
+                .returns("What the crosshair was on before and after, and movedTo after a --move.")
                 .example("marionette attack --ticks 40")
                 .build(),
             CommandSpec.of("chat", ACT, "Send a chat message or /command as the player would.")

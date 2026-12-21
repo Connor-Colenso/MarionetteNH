@@ -117,8 +117,8 @@ public final class GameCommands {
         h.put("close", this::close);
         h.put("type", this::type);
         h.put("look", this::look);
-        h.put("use", args -> new WorldClickTask(1, intArg(args, "ticks")));
-        h.put("attack", args -> new WorldClickTask(0, intArg(args, "ticks")));
+        h.put("use", args -> expectScreen(new WorldClickTask(1, args), args));
+        h.put("attack", args -> expectScreen(new WorldClickTask(0, args), args));
         h.put("inventory", this::inventory);
         h.put("chat", this::chat);
         h.put("world", this::world);
@@ -1329,20 +1329,85 @@ public final class GameCommands {
             intArg(args, "settle-ticks"));
     }
 
-    private Object clickAt(Map<String, Object> args) {
+    private Object clickAt(Map<String, Object> args) throws IllegalAccessException {
         if (mc.currentScreen == null) {
             throw new CommandException("no_screen", "click-at needs an open screen");
         }
-        return new ClickTask(
-            mc.currentScreen,
-            null,
-            intArg(args, "x"),
-            intArg(args, "y"),
-            mouseButton((String) args.get("button")),
-            (Boolean) args.get("shift"),
-            intArg(args, "settle-ticks"),
-            Boolean.TRUE.equals(args.get("double")) ? 2 : 1,
-            Boolean.TRUE.equals(args.get("quick")));
+        int x, y;
+        if (args.containsKey("text")) {
+            GuiButton button = buttonLabelled((String) args.get("text"));
+            x = button.xPosition + ReflectNames.BUTTON_WIDTH.getInt(button) / 2;
+            y = button.yPosition + ReflectNames.BUTTON_HEIGHT.getInt(button) / 2;
+        } else {
+            if (!args.containsKey("x") || !args.containsKey("y")) {
+                throw new CommandException("bad_args", "click-at needs x and y, or text");
+            }
+            x = intArg(args, "x");
+            y = intArg(args, "y");
+        }
+        return expectScreen(
+            new ClickTask(
+                mc.currentScreen,
+                null,
+                x,
+                y,
+                mouseButton((String) args.get("button")),
+                (Boolean) args.get("shift"),
+                intArg(args, "settle-ticks"),
+                Boolean.TRUE.equals(args.get("double")) ? 2 : 1,
+                Boolean.TRUE.equals(args.get("quick"))),
+            args);
+    }
+
+    /** A button label to match on: no colour codes, lower case, and no trailing dots as in Options... */
+    private static String label(String text) {
+        String plain = EnumChatFormatting.getTextWithoutFormattingCodes(text)
+            .trim()
+            .toLowerCase();
+        while (plain.endsWith(".") || plain.endsWith("\u2026")) plain = plain.substring(0, plain.length() - 1)
+            .trim();
+        return plain;
+    }
+
+    /**
+     * The visible button whose label is this text, ignoring case and colour codes. A label that only contains the text
+     * counts when no label matches whole and only one contains it.
+     */
+    private GuiButton buttonLabelled(String text) throws IllegalAccessException {
+        String want = label(text);
+        List<GuiButton> whole = new ArrayList<>();
+        List<GuiButton> part = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (GuiButton button : (List<GuiButton>) ReflectNames.BUTTON_LIST.get(mc.currentScreen)) {
+            if (!button.visible || button.displayString == null) continue;
+            labels.add(
+                EnumChatFormatting.getTextWithoutFormattingCodes(button.displayString)
+                    .trim());
+            String label = label(button.displayString);
+            if (label.equals(want)) whole.add(button);
+            else if (label.contains(want)) part.add(button);
+        }
+        List<GuiButton> found = whole.isEmpty() ? part : whole;
+        if (found.isEmpty()) {
+            throw new CommandException(
+                "no_button",
+                "no button on " + screenName() + " says " + text + ", its buttons say " + labels,
+                map("buttons", labels));
+        }
+        if (found.size() > 1) {
+            List<String> which = new ArrayList<>();
+            for (GuiButton button : found)
+                which.add(button.displayString + " at " + button.xPosition + "," + button.yPosition);
+            throw new CommandException(
+                "ambiguous",
+                found.size() + " buttons say " + text + ": " + which + ". Click one with --x and --y",
+                map("buttons", which));
+        }
+        GuiButton button = found.get(0);
+        if (!button.enabled) {
+            throw new CommandException("button_disabled", "the " + button.displayString + " button is greyed out");
+        }
+        return button;
     }
 
     private Object drag(Map<String, Object> args) {
@@ -2185,9 +2250,11 @@ public final class GameCommands {
             if (!args.containsKey("x") || !args.containsKey("y") || !args.containsKey("z")) {
                 throw new CommandException("bad_args", "x, y and z go together");
             }
-            double dx = (Double) args.get("x") - mc.thePlayer.posX;
-            double dy = (Double) args.get("y") - (mc.thePlayer.posY + mc.thePlayer.getEyeHeight());
-            double dz = (Double) args.get("z") - mc.thePlayer.posZ;
+            // From where the game's raytrace starts, which on a client is posY already.
+            net.minecraft.util.Vec3 eye = mc.thePlayer.getPosition(1.0F);
+            double dx = (Double) args.get("x") - eye.xCoord;
+            double dy = (Double) args.get("y") - eye.yCoord;
+            double dz = (Double) args.get("z") - eye.zCoord;
             yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
             pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
         }
@@ -2213,26 +2280,57 @@ public final class GameCommands {
 
         private final int button;
         private final int holdTicks;
+        /** The block to click, or null to click whatever the crosshair is on. */
+        private final BlockAim aim;
+        private final boolean move;
         private int stage;
         private long waitUntil;
         private boolean forcedFocus;
         private Map<String, Object> targetBefore;
+        private Deferred moving;
+        private double[] spot;
+        private Map<String, Object> moved;
+        private long arriveBy;
 
-        WorldClickTask(int button, int holdTicks) {
+        WorldClickTask(int button, Map<String, Object> args) {
             if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
             if (mc.currentScreen != null)
                 throw new CommandException("screen_open", "close " + screenName() + " first, with close");
             this.button = button;
-            this.holdTicks = holdTicks;
+            this.holdTicks = intArg(args, "ticks");
+            boolean any = args.containsKey("x") || args.containsKey("y") || args.containsKey("z");
+            if (any && !(args.containsKey("x") && args.containsKey("y") && args.containsKey("z"))) {
+                throw new CommandException("bad_args", "x, y and z go together");
+            }
+            if (!any && (args.containsKey("side") || Boolean.TRUE.equals(args.get("move")))) {
+                throw new CommandException("bad_args", "side and move need the block's x, y and z");
+            }
+            this.aim = any
+                ? new BlockAim(
+                    mc,
+                    intArg(args, "x"),
+                    intArg(args, "y"),
+                    intArg(args, "z"),
+                    BlockAim.side(args.get("side")))
+                : null;
+            this.move = Boolean.TRUE.equals(args.get("move"));
         }
 
         @Override
-        public Object poll(Phase phase) {
+        public Object poll(Phase phase) throws Exception {
+            if (moving != null) {
+                Object done = moving.poll(phase);
+                if (done == null) return null;
+                moving = null;
+                moved = (Map<String, Object>) done;
+                arriveBy = runtime.clientTicks() + 40;
+            }
             if (phase != Phase.RENDER_START) return null;
             long tick = runtime.clientTicks();
             switch (stage) {
                 case 0:
                     if (!runtime.input.acquire(this)) return null;
+                    if (aim != null && !aimed(tick)) return null;
                     targetBefore = target();
                     // Holding attack only counts while the game thinks it has focus, and an agent's window often
                     // doesn't.
@@ -2256,19 +2354,127 @@ public final class GameCommands {
                     Map<String, Object> out = map("targetBefore", targetBefore);
                     out.put("targetAfter", target());
                     out.put("screen", screenName());
+                    if (moved != null)
+                        out.put("movedTo", Arrays.asList(moved.get("x"), moved.get("y"), moved.get("z")));
                     runtime.event(button == 1 ? "use" : "attack", out);
                     return out;
             }
         }
 
+        /**
+         * Puts the crosshair on the block, moving the player first with --move when it can't be clicked from here.
+         * False while a move is still under way. Throws wrong_target when it can't be done.
+         */
+        private boolean aimed(long tick) {
+            if (spot != null) {
+                if (moved == null) return false;
+                boolean there = Math.abs(mc.thePlayer.posX - spot[0]) < 0.01
+                    && Math.abs(mc.thePlayer.posY - spot[1]) < 0.01
+                    && Math.abs(mc.thePlayer.posZ - spot[2]) < 0.01;
+                if (!there && tick < arriveBy) return false;
+            }
+            Map<String, Object> miss = aim.aim();
+            if (miss == null) return true;
+            if (move && spot == null) {
+                spot = aim.spot();
+                if (spot != null) {
+                    if (mc.thePlayer.capabilities.allowFlying && !mc.thePlayer.capabilities.isFlying) {
+                        mc.thePlayer.capabilities.isFlying = true;
+                        mc.thePlayer.sendPlayerAbilities();
+                    }
+                    Map<String, Object> to = map("x", spot[0]);
+                    to.put("y", spot[1] - spot[3]);
+                    to.put("z", spot[2]);
+                    moving = (Deferred) teleport(to);
+                    return false;
+                }
+                miss.put("reason", miss.get("reason") + ", and there is no free spot in reach with a clear view of it");
+            }
+            throw new CommandException("wrong_target", missMessage(miss), miss);
+        }
+
+        private String missMessage(Map<String, Object> miss) {
+            String block = miss.get("block") + " at " + aim.x + " " + aim.y + " " + aim.z;
+            if (aim.side >= 0) block = "the " + BlockAim.SIDES[aim.side] + " face of " + block;
+            Object hit = miss.get("hit");
+            String on = hit == null ? "nothing"
+                : ((Map<?, ?>) hit).get("block") != null ? ((Map<?, ?>) hit).get("block") + " at "
+                    + ((Map<?, ?>) hit).get("x")
+                    + " "
+                    + ((Map<?, ?>) hit).get("y")
+                    + " "
+                    + ((Map<?, ?>) hit).get("z")
+                    + " ("
+                    + ((Map<?, ?>) hit).get("side")
+                    + ")" : "the entity " + ((Map<?, ?>) hit).get("name");
+            String message = "can't put the crosshair on " + block + ", it lands on " + on + ": " + miss.get("reason");
+            if ("out of reach".equals(miss.get("reason"))) {
+                message += " (" + miss.get("distance") + " blocks, reach " + miss.get("reach") + ")";
+            }
+            return move ? message + ". Nothing was clicked"
+                : message + ". Nothing was clicked, --move goes somewhere it can be";
+        }
+
         @Override
         public void cancel() {
+            if (moving != null) {
+                moving.cancel();
+                moving = null;
+            }
             if (forcedFocus) {
                 mc.inGameHasFocus = false;
                 forcedFocus = false;
             }
             runtime.input.release(this);
         }
+    }
+
+    /**
+     * --expect-screen: after the click, waits for that screen to open, failing early on a stack trace in the log, so a
+     * use that opens nothing fails here and not at the next step.
+     */
+    private Deferred expectScreen(Deferred click, Map<String, Object> args) {
+        String wanted = (String) args.get("expect-screen");
+        if (wanted == null) return click;
+        int ticks = intArg(args, "screen-ticks");
+        WaitGuard guard = CommonCommands.guard(mc.mcDataDir, args, true);
+        long started = System.currentTimeMillis();
+        return new Deferred() {
+
+            private Map<String, Object> clicked;
+            private long until;
+
+            @Override
+            public Object poll(Phase phase) throws Exception {
+                if (clicked == null) {
+                    clicked = (Map<String, Object>) click.poll(phase);
+                    if (clicked == null) return null;
+                    until = runtime.clientTicks() + ticks;
+                }
+                if (phase != Phase.CLIENT_END) return null;
+                if (screenMatches(wanted)) {
+                    clicked.put("screen", screenName());
+                    return clicked;
+                }
+                CommonCommands.failIfGuarded(guard, System.currentTimeMillis() - started);
+                if (runtime.clientTicks() < until) return null;
+                Map<String, Object> detail = new LinkedHashMap<>(clicked);
+                detail.put("screen", screenName());
+                String now = mc.currentScreen == null ? "no screen is open" : screenName() + " is open";
+                throw new CommandException(
+                    "screen_not_opened",
+                    ("none".equals(wanted) ? "the screen didn't close" : wanted + " didn't open") + " within "
+                        + ticks
+                        + " ticks of the click, "
+                        + now,
+                    detail);
+            }
+
+            @Override
+            public void cancel() {
+                click.cancel();
+            }
+        };
     }
 
     private Object chat(Map<String, Object> args) {

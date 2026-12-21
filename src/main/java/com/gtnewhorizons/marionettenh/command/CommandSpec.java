@@ -159,6 +159,11 @@ public final class CommandSpec {
             return this;
         }
 
+        public Builder args(ArgSpec... specs) {
+            args.addAll(Arrays.asList(specs));
+            return this;
+        }
+
         public Builder atMostOneOf(String... names) {
             oneOf.addAll(Arrays.asList(names));
             return this;
