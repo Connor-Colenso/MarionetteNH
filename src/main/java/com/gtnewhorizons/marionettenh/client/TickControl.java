@@ -17,6 +17,8 @@ public final class TickControl {
 
     private final Minecraft mc = Minecraft.getMinecraft();
     private volatile boolean frozen;
+    /** The integrated server the freeze is for, null when frozen in multiplayer. */
+    private volatile MinecraftServer frozenServer;
     private final AtomicInteger serverBudget = new AtomicInteger();
     private final AtomicInteger clientBudget = new AtomicInteger();
     private final AtomicInteger serverDone = new AtomicInteger();
@@ -35,6 +37,7 @@ public final class TickControl {
     public void freeze() {
         serverBudget.set(0);
         clientBudget.set(0);
+        frozenServer = mc.getIntegratedServer();
         frozen = true;
     }
 
@@ -59,6 +62,11 @@ public final class TickControl {
     /** Runs before the game looks at the paused flag in this tick. */
     public void onClientTickStart() {
         if (!frozen) return;
+        if (mc.getIntegratedServer() != frozenServer) {
+            // The world it froze is gone. Kept on, the next world's server never ticks and its join stalls
+            unfreeze();
+            return;
+        }
         try {
             if (clientBudget.get() > 0) {
                 clientBudget.decrementAndGet();
@@ -79,6 +87,7 @@ public final class TickControl {
             return;
         }
         MinecraftServer server = MinecraftServer.getServer();
+        if (frozen && server != frozenServer) unfreeze();
         while (frozen && serverBudget.get() <= 0 && server != null && server.isServerRunning()) {
             whileParked.run();
             try {
