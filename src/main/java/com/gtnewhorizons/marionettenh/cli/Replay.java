@@ -29,6 +29,8 @@ final class Replay {
     private static final Set<String> OWN_FOLDERS = new HashSet<>(
         Arrays.asList(
             "saves",
+            // A dedicated server's save. Linked, two servers would write one world and wreck it
+            "world",
             "logs",
             "crash-reports",
             "marionette",
@@ -158,11 +160,13 @@ final class Replay {
         clone.mkdirs();
         File[] inside = base.listFiles();
         if (inside == null) return clone;
+        String level = serverLevel(base);
         for (File file : inside) {
             File dest = new File(clone, file.getName());
             if (Files.exists(dest.toPath(), LinkOption.NOFOLLOW_LINKS)) continue;
             if (file.isDirectory()) {
-                if (OWN_FOLDERS.contains(file.getName())) dest.mkdirs();
+                if (OWN_FOLDERS.contains(file.getName()) || file.getName()
+                    .equals(level)) dest.mkdirs();
                 else link(dest, file);
             } else {
                 // options.txt, servers.dat and the like start as copies and are the second player's from then on.
@@ -170,6 +174,21 @@ final class Replay {
             }
         }
         return clone;
+    }
+
+    /** A dedicated server's world folder when server.properties renames it from world, else null. */
+    static String serverLevel(File base) {
+        File properties = new File(base, "server.properties");
+        if (!properties.isFile()) return null;
+        java.util.Properties read = new java.util.Properties();
+        try (java.io.InputStream in = new java.io.FileInputStream(properties)) {
+            read.load(in);
+        } catch (IOException e) {
+            return null;
+        }
+        String level = read.getProperty("level-name");
+        return level == null || level.trim()
+            .isEmpty() ? null : level.trim();
     }
 
     /** A junction on Windows, which needs no admin rights unlike a symbolic link. */

@@ -59,6 +59,20 @@ class InstancesTest {
     }
 
     @Test
+    void aServerInstanceGetsAWorldOfItsOwn() throws Exception {
+        File base = base();
+        new File(base, "world/region").mkdirs();
+        new File(base, "testlevel").mkdirs();
+        File instance = Replay.cloneInstance(base, "second");
+        assertFalse(Instances.isLink(new File(instance, "world").toPath()), "world is its own");
+        Files.write(
+            new File(base, "server.properties").toPath(),
+            "level-name=testlevel\n".getBytes(StandardCharsets.UTF_8));
+        File third = Replay.cloneInstance(base, "third");
+        assertFalse(Instances.isLink(new File(third, "testlevel").toPath()), "a renamed level is its own too");
+    }
+
+    @Test
     void listsInstancesFromTheBaseOrFromAnInstance() throws Exception {
         File base = base();
         File instance = Replay.cloneInstance(base, "second");
