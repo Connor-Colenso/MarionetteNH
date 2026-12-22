@@ -904,6 +904,27 @@ Returns: player, uuid, online, onlineMode, op, and removed, older entries for th
 marionette op --player Developer --timeout 120
 ```
 
+### `push-packet`
+
+Send a player's client a payload written by hand on a mod's FML channel, the way any server they join could, to prove what the client's handler accepts. The other direction of send-packet.
+
+MCP tool: `push_packet`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--player` | string | yes |  | Player name. |
+| `--channel` | string | yes |  | FML channel name. |
+| `--parts` | string | yes |  | JSON array of the payload in order, as send-packet takes it. |
+| `--count` | integer | no | `1` | How many times to send it. |
+
+Returns: channel, bytes (payload size), sent, and hex, the payload's first 256 bytes.
+
+```bash
+marionette push-packet --player Developer --channel examplemod --parts '["byte:1","utf:hello"]'
+```
+
 ### `weather`
 
 Set the weather and time of day, and hold them so rain or nightfall can't spoil a run of screenshots. With neither, holds what's there now.

@@ -1013,6 +1013,22 @@ public final class CommandTable {
                 .example("marionette op --player Developer --timeout 120")
                 .build(),
             CommandSpec.of(
+                "push-packet",
+                WORLD,
+                "Send a player's client a payload written by hand on a mod's FML channel, the way any server they join"
+                    + " could, to prove what the client's handler accepts. The other direction of send-packet.")
+                .arg(string("player", "Player name.").required())
+                .arg(string("channel", "FML channel name.").required())
+                .arg(string("parts", "JSON array of the payload in order, as send-packet takes it.").required())
+                .arg(
+                    integer("count", "How many times to send it.").def(1L)
+                        .range(1, 1000))
+                .returns("channel, bytes (payload size), sent, and hex, the payload's first 256 bytes.")
+                .onDedicated()
+                .example(
+                    "marionette push-packet --player Developer --channel examplemod --parts '[\"byte:1\",\"utf:hello\"]'")
+                .build(),
+            CommandSpec.of(
                 "weather",
                 WORLD,
                 "Set the weather and time of day, and hold them so rain or nightfall can't spoil a run of screenshots. With neither, holds what's there now.")

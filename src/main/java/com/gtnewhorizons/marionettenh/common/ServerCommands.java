@@ -76,6 +76,7 @@ public final class ServerCommands {
         h.put("restore", Snapshots::restore);
         h.put("gt-ores", GtOres::run);
         h.put("packets", Packets::server);
+        h.put("push-packet", PacketParts::push);
         h.putAll(QuestCommands.handlers());
         return h;
     }
