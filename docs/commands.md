@@ -987,6 +987,24 @@ Returns: player, gameMode, flying, onGround, health, difficulty, mobSpawning, ki
 marionette safe
 ```
 
+### `drop-connection`
+
+Cut a player's connection from the server's end, the way a lost network does, with whatever window they have open left open. The server then runs its normal log out code. world --leave doesn't in singleplayer, it stops the server instead, so use this to test what a log out saves.
+
+MCP tool: `drop_connection`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--player` | string | no |  | Player name. Default is the only player on. |
+
+Returns: player, window (the container class they had open) and closed. In singleplayer the world stops straight after, so load it again with world.
+
+```bash
+marionette drop-connection
+```
+
 ### `chunk-load`
 
 Hold chunks loaded with a Forge chunk ticket, so machines keep running on a server with nobody online. A dimension with no players and no tickets stops ticking entities and tile entities a minute after it empties, and one ticket keeps every loaded chunk in that dimension ticking. Tickets are saved with the world and come back after a restart, until released.

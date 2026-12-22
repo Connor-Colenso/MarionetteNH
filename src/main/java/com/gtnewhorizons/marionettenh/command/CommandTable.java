@@ -1100,6 +1100,19 @@ public final class CommandTable {
                 .example("marionette safe")
                 .build(),
             CommandSpec.of(
+                "drop-connection",
+                WORLD,
+                "Cut a player's connection from the server's end, the way a lost network does, with whatever window they"
+                    + " have open left open. The server then runs its normal log out code. world --leave doesn't in"
+                    + " singleplayer, it stops the server instead, so use this to test what a log out saves.")
+                .arg(string("player", "Player name. Default is the only player on."))
+                .returns(
+                    "player, window (the container class they had open) and closed. In singleplayer the world stops"
+                        + " straight after, so load it again with world.")
+                .onDedicated()
+                .example("marionette drop-connection")
+                .build(),
+            CommandSpec.of(
                 "chunk-load",
                 WORLD,
                 "Hold chunks loaded with a Forge chunk ticket, so machines keep running on a server with nobody online."
