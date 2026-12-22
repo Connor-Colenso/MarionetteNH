@@ -136,8 +136,12 @@ final class WorldTools {
             String type = entity.getClass()
                 .getName();
             String id = EntityList.getEntityString(entity);
-            if (filter != null && !filter.matcher(type + " " + id)
-                .find()) continue;
+            // Matched one at a time, so ^ and $ in the regex work on either.
+            if (filter != null && !filter.matcher(type)
+                .find()
+                && !(id != null && filter.matcher(id)
+                    .find()))
+                continue;
             matched++;
             byClass.merge(type, 1L, Long::sum);
             if (rows.size() < limit) rows.add(entityRow(entity, id, withNbt));
