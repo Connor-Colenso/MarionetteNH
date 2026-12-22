@@ -698,6 +698,7 @@ MCP tool: `use`
 | `--z` | integer | no |  | Block z, with x and y. |
 | `--side` | string | no |  | Face to use: down, up, north, south, west, east or 0 to 5. Default is any face you can see. |
 | `--move` | boolean | no | `false` | When the block can't be clicked from here (out of reach, behind something, or the face points away), teleport to a free spot in front of the face first, flying if you can. Singleplayer only. |
+| `--with` | string | no |  | Keys held during the click, comma separated, such as LSHIFT to sneak. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
 
@@ -722,6 +723,7 @@ MCP tool: `attack`
 | `--z` | integer | no |  | Block z, with x and y. |
 | `--side` | string | no |  | Face to attack: down, up, north, south, west, east or 0 to 5. Default is any face you can see. |
 | `--move` | boolean | no | `false` | When the block can't be clicked from here (out of reach, behind something, or the face points away), teleport to a free spot in front of the face first, flying if you can. Singleplayer only. |
+| `--with` | string | no |  | Keys held during the click, comma separated, such as LSHIFT to sneak. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
 

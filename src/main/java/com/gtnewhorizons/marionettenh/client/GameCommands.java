@@ -2496,6 +2496,8 @@ public final class GameCommands {
 
     private final class WorldClickTask implements Deferred {
 
+        private static final int WITH_SETTLE_TICKS = 4;
+
         private final int button;
         private final int holdTicks;
         /** The block to click, or null to click whatever the crosshair is on. */
@@ -2509,6 +2511,9 @@ public final class GameCommands {
         private double[] spot;
         private Map<String, Object> moved;
         private long arriveBy;
+        private final List<String> withNames = new ArrayList<>();
+        private final List<Integer> withCodes = new ArrayList<>();
+        private boolean withHeld;
 
         WorldClickTask(int button, Map<String, Object> args) {
             if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
@@ -2532,6 +2537,7 @@ public final class GameCommands {
                     BlockAim.side(args.get("side")))
                 : null;
             this.move = Boolean.TRUE.equals(args.get("move"));
+            parseWith(args, withNames, withCodes);
         }
 
         @Override
@@ -2549,6 +2555,13 @@ public final class GameCommands {
                 case 0:
                     if (!runtime.input.acquire(this)) return null;
                     if (aim != null && !aimed(tick)) return null;
+                    if (!withCodes.isEmpty() && !withHeld) {
+                        // Let the server hear about the sneak before the click, then aim again from the lower eyes.
+                        holdWith(true);
+                        waitUntil = tick + WITH_SETTLE_TICKS;
+                        return null;
+                    }
+                    if (tick < waitUntil) return null;
                     targetBefore = target();
                     // Holding attack only counts while the game thinks it has focus, and an agent's window often
                     // doesn't.
@@ -2572,6 +2585,7 @@ public final class GameCommands {
                     Map<String, Object> out = map("targetBefore", targetBefore);
                     out.put("targetAfter", target());
                     out.put("screen", screenName());
+                    if (!withNames.isEmpty()) out.put("with", withNames);
                     if (moved != null)
                         out.put("movedTo", Arrays.asList(moved.get("x"), moved.get("y"), moved.get("z")));
                     runtime.event(button == 1 ? "use" : "attack", out);
@@ -2633,12 +2647,22 @@ public final class GameCommands {
                 : message + ". Nothing was clicked, --move goes somewhere it can be";
         }
 
+        private void holdWith(boolean down) {
+            withHeld = down;
+            for (int code : withCodes) {
+                if (!down) runtime.input.unhold(code);
+                runtime.input.key(code, '\0', down);
+                if (down) runtime.input.hold(code);
+            }
+        }
+
         @Override
         public void cancel() {
             if (moving != null) {
                 moving.cancel();
                 moving = null;
             }
+            if (withHeld) holdWith(false);
             if (forcedFocus) {
                 mc.inGameHasFocus = false;
                 forcedFocus = false;

@@ -864,6 +864,7 @@ public final class CommandTable {
                     integer("ticks", "Client ticks to hold the button.").def(1L)
                         .range(1, 12000))
                 .args(clickTarget("use"))
+                .arg(string("with", "Keys held during the click, comma separated, such as LSHIFT to sneak."))
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
                 .returns(
@@ -880,6 +881,7 @@ public final class CommandTable {
                     integer("ticks", "Client ticks to hold the button.").def(1L)
                         .range(1, 12000))
                 .args(clickTarget("attack"))
+                .arg(string("with", "Keys held during the click, comma separated, such as LSHIFT to sneak."))
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
                 .returns("What the crosshair was on before and after, and movedTo after a --move.")
