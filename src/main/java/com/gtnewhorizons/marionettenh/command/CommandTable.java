@@ -816,6 +816,36 @@ public final class CommandTable {
                 .example(
                     "marionette send-packet --channel examplemod --parts '[\"byte:1\",\"utf:hello\",\"int:42\",\"bool:true\"]'")
                 .build(),
+            CommandSpec.of(
+                "window-click",
+                ACT,
+                "Send the server a vanilla slot click written by hand, the way a modified client would, to prove what a"
+                    + " container accepts. It skips the open screen and its checks, and no screen has to be open. For a"
+                    + " click like a real player's use click-slot.")
+                .arg(integer("slot", "Slot number in the server's container, -999 for outside the window.").required())
+                .arg(
+                    integer(
+                        "button",
+                        "Mouse button. With mode 2 the hotbar slot 0 to 8, with mode 4 0 drops one and 1 the stack.")
+                            .def(0L))
+                .arg(
+                    integer(
+                        "mode",
+                        "0 click, 1 shift click, 2 hotbar number key, 3 middle click, 4 drop, 5 drag, 6 double click.")
+                            .def(0L))
+                .arg(
+                    integer(
+                        "window",
+                        "Window id. Default is the open container's, 0 being the player's inventory. The server counts"
+                            + " up by one for each window it opens, 1 to 100, so the next one can be guessed."))
+                .arg(
+                    integer("count", "How many times to send it.").def(1L)
+                        .range(1, 1000))
+                .returns(
+                    "window, slot, button, mode and sent. The server's answer isn't waited for, read the container"
+                        + " afterwards with ui or peek.")
+                .example("marionette window-click --slot 0 --button 0 --mode 2")
+                .build(),
             CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
                 .arg(number("yaw", "Yaw in degrees."))
                 .arg(number("pitch", "Pitch in degrees, 90 is straight down."))

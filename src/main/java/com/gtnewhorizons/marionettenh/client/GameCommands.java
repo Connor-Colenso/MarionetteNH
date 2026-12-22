@@ -109,6 +109,7 @@ public final class GameCommands {
         h.put("chat-click", this::chatClick);
         h.put("chat-print", this::chatPrint);
         h.put("send-packet", SendPacket::send);
+        h.put("window-click", WindowClick::send);
         h.put("click-list", this::clickList);
         h.put("scroll", this::scroll);
         h.put("connect", this::connect);
