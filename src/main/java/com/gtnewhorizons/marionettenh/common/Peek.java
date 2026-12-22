@@ -271,6 +271,8 @@ public final class Peek {
                 else if (types[i].isEnum() && enumConstant(types[i], text) != null)
                     out[i] = enumConstant(types[i], text);
                 else if (types[i] == FluidStack.class && fluidStack(text) != null) out[i] = fluidStack(text);
+                else if (types[i] == ItemStack.class && text.startsWith("\""))
+                    out[i] = PacketParts.stack(String.valueOf(unquote(text)));
                 else if (!types[i].isPrimitive() && text.equals("null")) out[i] = null;
                 else return null;
             } catch (NumberFormatException e) {
@@ -411,6 +413,7 @@ public final class Peek {
             if (fluid != null) return fluid;
             throw new CommandException("bad_args", "a fluid is name:amount with a registered name, got " + text);
         }
+        if (type == ItemStack.class) return PacketParts.stack(text);
         throw new CommandException(
             "bad_args",
             "can't make a " + type.getName() + " from text. Set a field inside it, or call a setter with peek");

@@ -1175,7 +1175,7 @@ public final class CommandTable {
                 .arg(
                     string(
                         "path",
-                        "Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, \"quoted text\", enum names or fluid:amount, and a varargs method takes its extra arguments as they are, like openRecipeGui(\"id\") or format(\"key\", 5). Empty shows the root."))
+                        "Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, \"quoted text\", enum names, fluid:amount or a quoted modid:name@meta{nbt}*count for an item, and a varargs method takes its extra arguments as they are, like openRecipeGui(\"id\") or format(\"key\", 5). Empty shows the root."))
                 .arg(
                     choice(
                         "root",
@@ -1215,7 +1215,7 @@ public final class CommandTable {
                 .arg(
                     string(
                         "value",
-                        "New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), or null.")
+                        "New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), an item as modid:name@meta{nbt}*count, or null.")
                             .required())
                 .arg(
                     choice(
