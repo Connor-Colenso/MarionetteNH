@@ -103,7 +103,7 @@ public final class Packets implements Deferred {
         return watch(connections, "server", args);
     }
 
-    private static Channel channel(NetworkManager connection) throws IllegalAccessException {
+    static Channel channel(NetworkManager connection) throws IllegalAccessException {
         return (Channel) Reflect.field(NetworkManager.class, "channel", "field_150746_k")
             .get(connection);
     }

@@ -45,6 +45,7 @@ import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.ScreenShotHelper;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraftforge.client.ClientCommandHandler;
@@ -103,23 +104,24 @@ public final class GameCommands {
         h.put("logs", args -> LogReader.read(mc.mcDataDir, args));
         h.put("wait-for", this::waitFor);
         h.put("screenshot", this::screenshot);
-        h.put("click-slot", this::clickSlot);
-        h.put("click-at", this::clickAt);
+        h.put("sync", args -> new Sync(runtime, intArg(args, "ticks"), ((Number) args.get("timeout")).doubleValue()));
+        h.put("click-slot", synced(this::clickSlot));
+        h.put("click-at", synced(this::clickAt));
         h.put("drag", this::drag);
         h.put("chat-click", this::chatClick);
         h.put("chat-print", this::chatPrint);
-        h.put("send-packet", SendPacket::send);
-        h.put("window-click", WindowClick::send);
+        h.put("send-packet", synced(SendPacket::send));
+        h.put("window-click", synced(WindowClick::send));
         h.put("click-list", this::clickList);
         h.put("scroll", this::scroll);
         h.put("connect", this::connect);
         h.put("language", this::language);
-        h.put("key", this::key);
+        h.put("key", synced(this::key));
         h.put("close", this::close);
         h.put("type", this::type);
         h.put("look", this::look);
-        h.put("use", args -> expectScreen(new WorldClickTask(1, args), args));
-        h.put("attack", args -> expectScreen(new WorldClickTask(0, args), args));
+        h.put("use", synced(args -> expectScreen(new WorldClickTask(1, args), args)));
+        h.put("attack", synced(args -> expectScreen(new WorldClickTask(0, args), args)));
         h.put("inventory", this::inventory);
         h.put("chat", this::chat);
         h.put("world", this::world);
@@ -151,6 +153,48 @@ public final class GameCommands {
         h.put("capture-frame", this::captureFrame);
         return h;
     }
+
+    /** With --sync, runs sync after the command and adds to its reply how that went and any new problem logged. */
+    private Handler synced(Handler handler) {
+        return args -> {
+            if (!Boolean.TRUE.equals(args.get("sync"))) return handler.run(args);
+            WaitGuard guard = CommonCommands.guard(mc.mcDataDir, args, true);
+            Object started = handler.run(args);
+            return new Deferred() {
+
+                private Object done = started instanceof Deferred ? null : started;
+                private Sync sync;
+
+                @Override
+                public Object poll(Phase phase) throws Exception {
+                    if (done == null) done = ((Deferred) started).poll(phase);
+                    if (done == null) return null;
+                    if (sync == null) sync = new Sync(runtime, 1, SYNC_SECONDS);
+                    Object synced = sync.poll(phase);
+                    if (synced == null) return null;
+                    Map<String, Object> out = map();
+                    if (done instanceof Map) {
+                        for (Map.Entry<?, ?> entry : ((Map<?, ?>) done).entrySet()) {
+                            out.put(String.valueOf(entry.getKey()), entry.getValue());
+                        }
+                    }
+                    out.put("screen", screenName());
+                    out.put("sync", synced);
+                    Map<String, Object> problem = guard.poll();
+                    if (problem != null) out.put("problem", problem.get("problem"));
+                    return out;
+                }
+
+                @Override
+                public void cancel() {
+                    if (started instanceof Deferred) ((Deferred) started).cancel();
+                    if (sync != null) sync.cancel();
+                }
+            };
+        };
+    }
+
+    private static final double SYNC_SECONDS = 10;
 
     // ---- commands that belong to the integrated server ----
 

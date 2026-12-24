@@ -448,6 +448,7 @@ MCP tool: `click_slot`
 | `--shift` | boolean | no | `false` | Hold shift during the click. |
 | `--with` | string | no |  | Other keys held during the click, comma separated, such as LCONTROL. |
 | `--settle-ticks` | integer | no | `5` | Client ticks to wait for the server's answer afterwards. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
 Returns: The slot and held item before and after, plus every slot that changed.
 
@@ -474,6 +475,7 @@ MCP tool: `click_at`
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
 Give exactly one of `x`, `text`.
 
@@ -556,6 +558,7 @@ MCP tool: `key`
 | `--with` | string | no |  | Keys held around it, comma separated, such as F3 for F3+G or LSHIFT,LCONTROL. Pressed first, let go last. |
 | `--hold-ticks` | integer | no | `1` | Client ticks to hold it down. |
 | `--allow-pause` | boolean | no | `false` | Press Escape even with no screen open, to open the pause menu on purpose. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
 Returns: key, code, the keys held with it and the screen afterwards.
 
@@ -638,11 +641,29 @@ MCP tool: `send_packet`
 | `--channel` | string | yes |  | FML channel name, such as modularui or LogisticsPipes. |
 | `--parts` | string | yes |  | JSON array of the payload in order. Each part is "type:value": byte, short, int and long (a number, #modid:name for an item's id or #block:modid:name for a block's), float, double, bool, varint, utf (varint length and UTF-8), text (UTF-8 bytes alone), hex, item (vanilla PacketBuffer stack, modid:name@meta{nbt}*count or null), nbt (vanilla compressed compound with its short length, or null) and gzipnbt (the gzip bytes alone). ["varlen", parts...], shortlen and intlen put the inner parts after their length in bytes. |
 | `--count` | integer | no | `1` | How many times to send it. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
 Returns: channel, bytes (payload size), sent, and hex, the payload's first 256 bytes.
 
 ```bash
 marionette send-packet --channel examplemod --parts '["byte:1","utf:hello","int:42","bool:true"]'
+```
+
+### `sync`
+
+Wait until the server has handled everything this client has sent, run a tick on it, and its answers have arrived. Use it instead of a sleep between doing something and checking what came of it, most of all to show that nothing did. Works on any server, it asks for an ordinary tab completion.
+
+MCP tool: `sync`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ticks` | integer | no | `1` | Whole server ticks to let pass at least, after it has handled what was sent. |
+| `--timeout` | number | no | `30` | Give up after this many seconds. |
+
+Returns: synced, serverTicks and ms. Doesn't wait for work the server put off for longer than those ticks. Fails with frozen, game_paused or timeout when the server isn't answering.
+
+```bash
+marionette sync
 ```
 
 ### `window-click`
@@ -658,8 +679,9 @@ MCP tool: `window_click`
 | `--mode` | integer | no | `0` | 0 click, 1 shift click, 2 hotbar number key, 3 middle click, 4 drop, 5 drag, 6 double click. |
 | `--window` | integer | no |  | Window id. Default is the open container's, 0 being the player's inventory. The server counts up by one for each window it opens, 1 to 100, so the next one can be guessed. |
 | `--count` | integer | no | `1` | How many times to send it. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
-Returns: window, slot, button, mode and sent. The server's answer isn't waited for, read the container afterwards with ui or peek.
+Returns: window, slot, button, mode and sent. Without --sync the server's answer isn't waited for. Read the container afterwards with ui or peek.
 
 ```bash
 marionette window-click --slot 0 --button 0 --mode 2
@@ -702,6 +724,7 @@ MCP tool: `use`
 | `--with` | string | no |  | Keys held during the click, comma separated, such as LSHIFT to sneak. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
 Returns: What the crosshair was on before and after and the screen afterwards, and movedTo after a --move.
 
@@ -727,6 +750,7 @@ MCP tool: `attack`
 | `--with` | string | no |  | Keys held during the click, comma separated, such as LSHIFT to sneak. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
 Returns: What the crosshair was on before and after, and movedTo after a --move.
 

@@ -37,6 +37,14 @@ public final class CommandTable {
         "expect-screen",
         "After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails"
             + " with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile.");
+    private static final ArgSpec SYNC = bool(
+        "sync",
+        "Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the"
+            + " reply, the screen open by then, and problem when an exception was logged in this game meanwhile.")
+                .def(Boolean.FALSE);
+    private static final ArgSpec ROOT_PLAYER = string(
+        "player",
+        "With root player on the server, which one. Default is you, or the only player on a server.");
     private static final ArgSpec SCREEN_TICKS = integer("screen-ticks", "Client ticks to wait for --expect-screen.")
         .def(100L)
         .range(1, 2400);
@@ -648,6 +656,7 @@ public final class CommandTable {
                 .arg(
                     integer("settle-ticks", "Client ticks to wait for the server's answer afterwards.").def(5L)
                         .range(0, 400))
+                .arg(SYNC)
                 .returns("The slot and held item before and after, plus every slot that changed.")
                 .example("marionette click-slot --slot 36 --button right")
                 .build(),
@@ -680,6 +689,7 @@ public final class CommandTable {
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
                 .exactlyOneOf("x", "text")
+                .arg(SYNC)
                 .returns("The point clicked and the screen before and after.")
                 .example("marionette click-at --x 200 --y 120")
                 .example("marionette click-at --text \"Singleplayer\" --expect-screen GuiSelectWorld")
@@ -755,6 +765,7 @@ public final class CommandTable {
                 .arg(
                     bool("allow-pause", "Press Escape even with no screen open, to open the pause menu on purpose.")
                         .def(Boolean.FALSE))
+                .arg(SYNC)
                 .returns("key, code, the keys held with it and the screen afterwards.")
                 .example("marionette key --key G --with F3")
                 .build(),
@@ -820,9 +831,26 @@ public final class CommandTable {
                 .arg(
                     integer("count", "How many times to send it.").def(1L)
                         .range(1, 1000))
+                .arg(SYNC)
                 .returns("channel, bytes (payload size), sent, and hex, the payload's first 256 bytes.")
                 .example(
                     "marionette send-packet --channel examplemod --parts '[\"byte:1\",\"utf:hello\",\"int:42\",\"bool:true\"]'")
+                .build(),
+            CommandSpec.of(
+                "sync",
+                ACT,
+                "Wait until the server has handled everything this client has sent, run a tick on it, and its answers"
+                    + " have arrived. Use it instead of a sleep between doing something and checking what came of it,"
+                    + " most of all to show that nothing did. Works on any server, it asks for an ordinary tab completion.")
+                .arg(
+                    integer("ticks", "Whole server ticks to let pass at least, after it has handled what was sent.")
+                        .def(1L)
+                        .range(0, 200))
+                .arg(TIMEOUT_30)
+                .returns(
+                    "synced, serverTicks and ms. Doesn't wait for work the server put off for longer than those ticks."
+                        + " Fails with frozen, game_paused or timeout when the server isn't answering.")
+                .example("marionette sync")
                 .build(),
             CommandSpec.of(
                 "window-click",
@@ -849,9 +877,10 @@ public final class CommandTable {
                 .arg(
                     integer("count", "How many times to send it.").def(1L)
                         .range(1, 1000))
+                .arg(SYNC)
                 .returns(
-                    "window, slot, button, mode and sent. The server's answer isn't waited for, read the container"
-                        + " afterwards with ui or peek.")
+                    "window, slot, button, mode and sent. Without --sync the server's answer isn't waited for."
+                        + " Read the container afterwards with ui or peek.")
                 .example("marionette window-click --slot 0 --button 0 --mode 2")
                 .build(),
             CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
@@ -875,6 +904,7 @@ public final class CommandTable {
                 .arg(string("with", "Keys held during the click, comma separated, such as LSHIFT to sneak."))
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
+                .arg(SYNC)
                 .returns(
                     "What the crosshair was on before and after and the screen afterwards, and movedTo after a --move.")
                 .example("marionette use")
@@ -892,6 +922,7 @@ public final class CommandTable {
                 .arg(string("with", "Keys held during the click, comma separated, such as LSHIFT to sneak."))
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
+                .arg(SYNC)
                 .returns("What the crosshair was on before and after, and movedTo after a --move.")
                 .example("marionette attack --ticks 40")
                 .build(),
