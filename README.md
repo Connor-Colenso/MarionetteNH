@@ -74,6 +74,53 @@ action, wait or expect carries `error.context`: the open screen, where the playe
 the crosshair is on. `session --quiet` prints only failures, lines that ask for `--fields`, and a last line saying
 how many commands ran. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
 
+### From a script
+
+Every CLI call starts a JVM, about 0.3 seconds. A script that makes more than a few should keep one `session` open on a
+pipe rather than call the CLI each time or talk to the socket itself:
+
+```python
+import json, os, subprocess
+
+# The full path to this repo's bin, Windows won't start a relative one
+CLI = os.path.abspath("bin/marionette" + (".cmd" if os.name == "nt" else ""))
+
+class Game:
+    def __init__(self, target):
+        # 0 lets it run past the 110 seconds a session gets under Claude Code, for a script run in the background
+        env = dict(os.environ, MARIONETTE_MAX_BLOCK_SECONDS="0")
+        self.cli = subprocess.Popen([CLI, "session", "--keep-going"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    text=True, encoding="utf-8", env=env)
+        self.target = target
+
+    def __call__(self, line):
+        self.cli.stdin.write(self.target + " " + line + "\n")
+        self.cli.stdin.flush()
+        reply = json.loads(self.cli.stdout.readline())
+        if not reply["ok"]:
+            raise RuntimeError(line + ": " + reply["error"]["message"])
+        return reply["result"]
+
+client = Game("@client")
+client("give --item minecraft:chest --hotbar 0")
+client("use --x 10 --y 3 --z 10 --side up --move --sync")
+client("use --x 10 --y 4 --z 10 --expect-screen GuiChest --sync")
+print(client("player")["container"])
+```
+
+What saves the most time and wrong results in a script like that:
+
+- `sync`, or `--sync` on `use`, `attack`, `key`, `click-slot`, `click-at`, `window-click` and `send-packet`, instead of
+  a sleep. It answers once the server has handled what was sent and run a tick, usually in 0.2 seconds. A sleep that's too
+  short looks just like "nothing happened".
+- `player` for what the server thinks: the held item, the open container, health, what they ride. A client can show a
+  screen the server refused to open.
+- `use --expect-screen GuiChest` when a screen should open, and `wait-for --peek` when something takes a while.
+- `sync` between changing the world from the server (`fill`, `give`, `tp`) and clicking on it, so the client has it too.
+- `tp` rather than `command --text "tp ..."`, which adds half a block to whole numbers and leaves the player falling.
+- `give --slot` when a screen is open. `--hotbar` also changes the held slot.
+- `poke --undo` at the end, or at the start of the next run after one that was killed.
+
 Under Claude Code, where a Bash call is killed at its timeout and the CLI with it, one run of the CLI blocks for 110
 seconds at most, inside the 120 second default (or `BASH_DEFAULT_TIMEOUT_MS` less ten seconds, when that's set). A
 call given a longer Bash timeout can set `MARIONETTE_MAX_BLOCK_SECONDS` to match, 540 for 600. `launch` and `wait-for`
@@ -131,7 +178,7 @@ built now. The reply's `replayRecord` and `newerBuilds` say which record it used
 mods live in `mods/`, which a replay leaves alone, so a new Marionette jar there needs `--install`.
 
 A jar changed under a running game breaks it, sometimes much later, on the next class it loads from that jar. So
-`launch` refuses with `mods_in_use`, before touching anything, when `--install`, `--without-mod` or a Gradle full pack
+`launch` refuses with `mods_in_use`, before touching anything, when `--install`, `--without-mod`, `--with-mod` or a Gradle full pack
 task would change the jars in a `mods/` that another live game loads from, whichever session it belongs to. A second
 game next to a running one goes in with `--replay`, and `--install` of the same jar is fine. Before copying a jar into
 `mods/` by hand, `mods-in-use` lists who is using it:
@@ -272,6 +319,10 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | a rebuild to flip a debug flag or config field | `poke --root class --class x.Config --path flag --value true` |
 | a `/setblock` loop to clear or floor a test area (1.7.10 has no `/fill`) | `fill --x .. --y .. --z .. --x2 .. --y2 .. --z2 .. --block minecraft:stone` |
 | rockets and portals to test something in another dimension | `tp --dim -1` |
+| swapping a fixed jar into `mods/` by hand to compare it with the shipped one | `launch --replay --with-mod <jar>`, `stop` puts the pack's own back. `hotswap --from` is quicker for method bodies |
+| a sleep after a click or a packet, so the server has time to handle it | `sync`, or `--sync` on the command |
+| `peek` calls for a player's held slot, open container or health on the server | `player`, `--player Name` for one of several |
+| a `finally` that pokes the old values back | `poke --undo`, `poke --list` shows them |
 | `/give`, then shuffling the item into the hand | `give --item modid:name@meta --hotbar 0`, `--nbt` for a tag |
 | mobs and dropped items left over from the last test | `entities --kill`, or `--class EntityItem` to see what dropped |
 | scrolling the log for exceptions after a change | `logs --problems`, then `--cursor` from its reply to see only new ones |
