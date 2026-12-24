@@ -224,6 +224,13 @@ final class BlockAim {
      * reach. Returns {eye x, eye y, eye z} or null when there is none.
      */
     double[] spot() {
+        // Clear of where a block placed on that face would go first. Standing in it, the server refuses to place one
+        // there and says nothing, and use still looks like it worked.
+        double[] clear = spot(false);
+        return clear != null ? clear : spot(true);
+    }
+
+    private double[] spot(boolean inTheWay) {
         AxisAlignedBB box = box();
         Vec3 now = eye();
         List<Integer> faces = new ArrayList<>();
@@ -253,6 +260,9 @@ final class BlockAim {
                         .getBoundingBox(ex - 0.3, feet, ez - 0.3, ex + 0.3, feet + 1.8, ez + 0.3);
                     if (!mc.theWorld.getCollidingBoundingBoxes(mc.thePlayer, room)
                         .isEmpty()) continue;
+                    AxisAlignedBB placed = AxisAlignedBB
+                        .getBoundingBox(x + n[0], y + n[1], z + n[2], x + n[0] + 1, y + n[1] + 1, z + n[2] + 1);
+                    if (!inTheWay && room.intersectsWith(placed)) continue;
                     // rayTraceBlocks moves the start vector as it steps, so it gets its own.
                     MovingObjectPosition seen = mc.theWorld.rayTraceBlocks(
                         Vec3.createVectorHelper(ex, ey, ez),
