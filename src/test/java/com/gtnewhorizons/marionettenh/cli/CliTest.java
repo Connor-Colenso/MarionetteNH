@@ -42,6 +42,10 @@ class CliTest {
             Arrays.asList("chat", "--text", "/give @p stone"),
             Main.tokenize("chat --text \"/give @p stone\""));
         assertEquals(Arrays.asList("a", ""), Main.tokenize("a \"\""));
+        assertEquals(
+            Arrays.asList("send-packet", "--parts", "[\"byte:1\", \"utf:it's\"]", "--sync"),
+            Main.tokenize("send-packet --parts '[\"byte:1\", \"utf:it's\"]' --sync"));
+        assertEquals(Arrays.asList("don't", "'open", "x"), Main.tokenize("don't 'open x"));
     }
 
     @Test

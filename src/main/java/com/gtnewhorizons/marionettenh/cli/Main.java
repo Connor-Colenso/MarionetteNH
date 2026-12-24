@@ -419,14 +419,24 @@ public final class Main {
         return 1;
     }
 
-    /** Splits on spaces, with double quotes grouping. */
+    /**
+     * Splits on spaces, with double quotes grouping. Single quotes group too and keep double ones inside as they are,
+     * so an example written for a shell works as a session line. Only around a whole argument, which leaves the
+     * apostrophe in a word alone.
+     */
     static List<String> tokenize(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
         boolean any = false;
-        for (char c : line.toCharArray()) {
-            if (c == '"') {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            int close = c == '\'' && !inQuotes && !any ? closingQuote(line, i) : -1;
+            if (close > 0) {
+                current.append(line, i + 1, close);
+                any = true;
+                i = close;
+            } else if (c == '"') {
                 inQuotes = !inQuotes;
                 any = true;
             } else if (Character.isWhitespace(c) && !inQuotes) {
@@ -440,5 +450,14 @@ public final class Main {
         }
         if (any) tokens.add(current.toString());
         return tokens;
+    }
+
+    /** Where the single quote opened at this index ends its argument, or -1 when it never does. */
+    private static int closingQuote(String line, int open) {
+        for (int i = open + 1; i < line.length(); i++) {
+            boolean ends = i + 1 == line.length() || Character.isWhitespace(line.charAt(i + 1));
+            if (line.charAt(i) == '\'' && ends) return i;
+        }
+        return -1;
     }
 }
