@@ -61,11 +61,33 @@ public final class CommandSpec {
         return name.replace('-', '_');
     }
 
+    /**
+     * What to say about an argument that doesn't exist: the ones there are, the nearest first. Guessing the name of an
+     * argument was the commonest mistake in a whole test job, and the answer was a trip to the docs each time.
+     */
+    public String unknownArgument(String key) {
+        if (args.isEmpty()) return "unknown argument --" + key + " for " + name + ", which takes none";
+        String typed = key.toLowerCase(java.util.Locale.ROOT);
+        List<String> names = new ArrayList<>();
+        for (ArgSpec a : args) names.add(a.name);
+        names.sort(java.util.Comparator.comparingInt(option -> Names.score(typed, option)));
+        StringBuilder out = new StringBuilder("unknown argument --").append(key)
+            .append(" for ")
+            .append(name);
+        if (Names.score(typed, names.get(0)) <= 2) out.append(", did you mean --")
+            .append(names.get(0))
+            .append('?');
+        else out.append('.');
+        return out.append(" It takes --")
+            .append(String.join(", --", names))
+            .toString();
+    }
+
     /** Checks raw arguments against this spec and returns them coerced, with defaults filled in. */
     public Map<String, Object> validate(Map<String, Object> raw) {
         for (String key : raw.keySet()) {
             if (arg(key) == null) {
-                throw new ArgException("unknown argument '" + key + "' for " + name);
+                throw new ArgException(unknownArgument(key));
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();

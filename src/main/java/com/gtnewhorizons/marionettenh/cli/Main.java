@@ -16,6 +16,7 @@ import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.Docs;
 import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.command.Names;
 
 /** The marionette command line. Prints one JSON object per command and exits non-zero when it says ok:false. */
 public final class Main {
@@ -112,37 +113,14 @@ public final class Main {
         String lower = name.toLowerCase(java.util.Locale.ROOT);
         List<CommandSpec> near = new java.util.ArrayList<>();
         for (CommandSpec spec : CommandTable.ALL) {
-            if (score(lower, spec.name) <= 2) near.add(spec);
+            if (Names.score(lower, spec.name) <= 2) near.add(spec);
         }
-        near.sort(java.util.Comparator.comparingInt(spec -> score(lower, spec.name)));
+        near.sort(java.util.Comparator.comparingInt(spec -> Names.score(lower, spec.name)));
         List<String> names = new java.util.ArrayList<>();
         for (CommandSpec spec : near.subList(0, Math.min(near.size(), 5))) names.add(spec.name);
         return "unknown command " + name
             + (names.isEmpty() ? "." : ", did you mean " + String.join(", ", names) + "?")
             + " marionette help lists them all";
-    }
-
-    /** How far a typed name is from a command's, 0 when one holds the other. */
-    private static int score(String typed, String command) {
-        if (command.contains(typed) || command.length() > 2 && typed.contains(command)) return 0;
-        return distance(typed, command);
-    }
-
-    /** Edit distance, for the suggestions only. */
-    private static int distance(String a, String b) {
-        int[] row = new int[b.length() + 1];
-        for (int j = 0; j <= b.length(); j++) row[j] = j;
-        for (int i = 1; i <= a.length(); i++) {
-            int diagonal = row[0];
-            row[0] = i;
-            for (int j = 1; j <= b.length(); j++) {
-                int above = row[j];
-                row[j] = Math
-                    .min(Math.min(row[j] + 1, row[j - 1] + 1), diagonal + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
-                diagonal = above;
-            }
-        }
-        return row[b.length()];
     }
 
     private int usage(String problem) {
@@ -176,7 +154,7 @@ public final class Main {
                 name = name.substring(0, equals);
             }
             ArgSpec arg = spec.arg(name);
-            if (arg == null) throw new ArgException("unknown argument --" + name + " for " + spec.name);
+            if (arg == null) throw new ArgException(spec.unknownArgument(name));
             if (value == null) {
                 boolean nextIsValue = i + 1 < tokens.size() && !tokens.get(i + 1)
                     .startsWith("--");
