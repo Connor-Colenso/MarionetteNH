@@ -21,6 +21,10 @@ import java.util.zip.ZipFile;
  * Sets mod jars aside for one launch and puts them back afterwards, for "a client without the mod joins the modded
  * server" tests. The jars wait in marionette/without-mods, so a crash or a quit from the game can't lose them, and the
  * next launch or stop puts them back.
+ * <p>
+ * launch --with-mod does the same to try a build of a mod in place of the pack's own: the pack's jar waits there while
+ * a
+ * copy of the build sits in mods/ under a name of ours, listed in marionette/with-mods.txt so the right one goes again.
  */
 final class ModJars {
 
@@ -30,6 +34,77 @@ final class ModJars {
 
     static File asideDir(File gameDir) {
         return new File(new File(gameDir, "marionette"), "without-mods");
+    }
+
+    private static File swapList(File gameDir) {
+        return new File(new File(gameDir, "marionette"), "with-mods.txt");
+    }
+
+    /** One build standing in for the pack's jars of the same mod. */
+    static final class Swap {
+
+        final File jar;
+        final String name;
+        final Set<String> ids;
+        final List<String> replaced;
+
+        Swap(File jar, String name, Set<String> ids, List<String> replaced) {
+            this.jar = jar;
+            this.name = name;
+            this.ids = ids;
+            this.replaced = replaced;
+        }
+    }
+
+    /**
+     * Puts copies of these jars in mods/ and sets aside any jar there with one of the same modids. Fails before
+     * touching anything when a jar isn't a mod.
+     */
+    static List<Swap> swapIn(File gameDir, Collection<File> jars) throws IOException {
+        File mods = new File(gameDir, "mods");
+        List<Set<String>> ids = new ArrayList<>();
+        Set<String> names = new LinkedHashSet<>();
+        for (File jar : jars) {
+            if (!jar.isFile()) throw new IOException("no jar at " + jar);
+            Set<String> found = modIds(jar);
+            if (found.isEmpty()) throw new IOException(jar + " has no modid in an mcmod.info, so it isn't a mod's jar");
+            if (!names.add(SWAPPED + jar.getName())) throw new IOException("two jars are called " + jar.getName());
+            ids.add(found);
+        }
+        // Written down first: a copy with nothing saying whose it is would stay in the pack for good
+        File list = swapList(gameDir);
+        list.getParentFile()
+            .mkdirs();
+        Files.write(list.toPath(), names, StandardCharsets.UTF_8);
+        List<Swap> swaps = new ArrayList<>();
+        int i = 0;
+        for (File jar : jars) {
+            Set<String> wanted = ids.get(i++);
+            List<File> theirs = new ArrayList<>();
+            for (String id : wanted) {
+                for (File found : find(mods, id)) {
+                    if (!theirs.contains(found) && !names.contains(found.getName())) theirs.add(found);
+                }
+            }
+            List<String> replaced = move(theirs, mods, asideDir(gameDir));
+            String name = SWAPPED + jar.getName();
+            Files.copy(jar.toPath(), new File(mods, name).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            swaps.add(new Swap(jar, name, wanted, replaced));
+        }
+        return swaps;
+    }
+
+    private static final String SWAPPED = "marionette-with-";
+
+    /** Takes the copies swapIn made out again. The list goes last, so one that couldn't be deleted is tried again. */
+    private static void swapOut(File gameDir) throws IOException {
+        File list = swapList(gameDir);
+        if (!list.isFile()) return;
+        for (String name : Files.readAllLines(list.toPath(), StandardCharsets.UTF_8)) {
+            if (!name.startsWith(SWAPPED) || name.contains("/") || name.contains("\\")) continue;
+            Files.deleteIfExists(new File(new File(gameDir, "mods"), name).toPath());
+        }
+        Files.delete(list.toPath());
     }
 
     /** Moves the jars of these modids out of mods/. Fails without moving anything when one isn't there. */
@@ -67,6 +142,8 @@ final class ModJars {
 
     /** Puts back whatever is waiting. A jar already back in mods/ (the pack task copied it) wins. */
     static List<String> restore(File gameDir) throws IOException {
+        // The stand-ins first, so the pack never has both of a mod's jars
+        swapOut(gameDir);
         File aside = asideDir(gameDir);
         List<String> restored = new ArrayList<>();
         if (!aside.isDirectory()) return restored;

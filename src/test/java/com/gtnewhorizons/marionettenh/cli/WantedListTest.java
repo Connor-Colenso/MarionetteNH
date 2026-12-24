@@ -71,12 +71,51 @@ class WantedListTest {
     }
 
     @Test
+    void withModStandsInForThePacksJarUntilRestore(@TempDir File game) throws IOException {
+        File mods = new File(game, "mods");
+        mods.mkdirs();
+        File shipped = jar(new File(mods, "Tempora-1.2.jar"), "tempora");
+        File other = jar(new File(mods, "other-1.0.jar"), "othermod");
+        // The same file name as the pack's, which a build of the same version has
+        File build = jar(new File(new File(game, "built"), "Tempora-1.2.jar"), "tempora");
+
+        List<ModJars.Swap> swaps = ModJars.swapIn(game, Collections.singletonList(build));
+        assertEquals(Collections.singletonList("Tempora-1.2.jar"), swaps.get(0).replaced);
+        assertFalse(shipped.exists());
+        assertTrue(other.exists());
+        File standIn = new File(mods, swaps.get(0).name);
+        assertTrue(standIn.exists());
+
+        assertEquals(Collections.singletonList("Tempora-1.2.jar"), ModJars.restore(game));
+        assertTrue(shipped.exists());
+        assertFalse(standIn.exists());
+        assertTrue(build.exists());
+        assertEquals(2, mods.list().length);
+        assertEquals(Collections.emptyList(), ModJars.restore(game));
+    }
+
+    @Test
+    void withModTouchesNothingWhenAJarIsWrong(@TempDir File game) throws IOException {
+        File mods = new File(game, "mods");
+        mods.mkdirs();
+        File shipped = jar(new File(mods, "Tempora-1.2.jar"), "tempora");
+        File build = jar(new File(new File(game, "built"), "Tempora-1.3.jar"), "tempora");
+        assertThrows(
+            IOException.class,
+            () -> ModJars.swapIn(game, Arrays.asList(build, new File(game, "missing.jar"))));
+        assertTrue(shipped.exists());
+        assertEquals(1, mods.list().length);
+    }
+
+    @Test
     void modIdListsSplitOnCommas() {
         assertEquals(Arrays.asList("a", "b"), Launcher.splitIds(" a, ,b "));
         assertEquals(Collections.emptyList(), Launcher.splitIds(null));
     }
 
     private static File jar(File file, String modid) throws IOException {
+        file.getParentFile()
+            .mkdirs();
         try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
             zip.putNextEntry(new ZipEntry("mcmod.info"));
             zip.write(("[{\"modid\": \"" + modid + "\", \"name\": \"x\"}]").getBytes(StandardCharsets.UTF_8));

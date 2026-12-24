@@ -126,6 +126,15 @@ final class Launcher {
             command,
             install && Install.wouldChange(gameDir, task, project, replay),
             splitIds((String) args.get("without-mod")));
+        List<File> withJars = new ArrayList<>();
+        for (String path : splitIds((String) args.get("with-mod"))) {
+            withJars.add(new File(MsysPaths.toNative(path)).getAbsoluteFile());
+        }
+        if (!withJars.isEmpty()) {
+            Map<String, Object> wrong = checkWithMods(withJars, gameDir, task, replay);
+            if (wrong != null) return wrong;
+            if (change == null) change = "--with-mod would swap a jar";
+        }
         if (change != null) {
             List<Map<String, Object>> users = SharedMods.liveUsers(gameDir, false);
             if (!users.isEmpty()) return SharedMods.refusal(gameDir, change, users);
@@ -169,6 +178,16 @@ final class Launcher {
                 setAside.addAll(ModJars.setAside(gameDir, withoutIds));
             } catch (IOException e) {
                 return failure("mod_not_found", e.getMessage());
+            }
+        }
+
+        List<ModJars.Swap> swaps = new ArrayList<>();
+        if (!withJars.isEmpty()) {
+            try {
+                swaps.addAll(ModJars.swapIn(gameDir, withJars));
+            } catch (IOException e) {
+                restoreQuietly(gameDir);
+                return failure("with_mod_failed", e.getMessage());
             }
         }
 
@@ -312,6 +331,16 @@ final class Launcher {
                     "still_loaded",
                     "set the jars aside but the game still loaded " + String.join(", ", loaded)
                         + ", it may come from the classpath (a dev run) rather than mods/");
+            }
+        }
+        if (!swaps.isEmpty()) {
+            List<String> notLoaded = new ArrayList<>();
+            result.put("withMods", swapRows(gameDir, swaps, notLoaded));
+            if (!notLoaded.isEmpty()) {
+                return failure(
+                    "not_loaded",
+                    "the game is up but didn't load " + String.join(", ", notLoaded)
+                        + " from mods/. A later copy of the mod may have won, look at marionette mods");
             }
         }
         result.put("seconds", readyMs / 1000.0);
@@ -535,6 +564,63 @@ final class Launcher {
             if (new File(path).isFile()) return new File(path);
         }
         return null;
+    }
+
+    /** What's wrong with --with-mod here, or null. Before anything is stopped or moved. */
+    private static Map<String, Object> checkWithMods(List<File> jars, File gameDir, String task, boolean replay) {
+        if (!replay) {
+            return failure(
+                "bad_args",
+                "--with-mod needs --replay. A Gradle full pack task puts the pack's own jars back as it starts, so there"
+                    + " use --gradle-args -PfullPack.extraMods=<jar>");
+        }
+        boolean dev = Install.wantsDevJar(gameDir, task);
+        for (File jar : jars) {
+            String name = jar.getName();
+            if (!jar.isFile()) return failure("mod_not_found", "no jar at " + jar);
+            if (name.endsWith("-sources.jar") || name.endsWith("-api.jar") || !dev && name.endsWith("-dev.jar")) {
+                return failure(
+                    "wrong_jar",
+                    name + " isn't the one a full pack loads, that's the jar without -dev, -api or -sources");
+            }
+            if (ModJars.modIds(jar)
+                .contains("marionettenh")) {
+                return failure("wrong_jar", "--with-mod is for other mods, --install changes Marionette's own jar");
+            }
+        }
+        return null;
+    }
+
+    /** For each build swapped in: what it replaced, and the version the game says it loaded from it. */
+    private static List<Object> swapRows(File gameDir, List<ModJars.Swap> swaps, List<String> notLoaded) {
+        List<?> mods = new ArrayList<>();
+        try (Connection connection = open(gameDir)) {
+            Object reply = connection.call(
+                "mods",
+                CommandTable.get("mods")
+                    .validate(new LinkedHashMap<String, Object>()),
+                30_000)
+                .get("result");
+            if (reply instanceof Map) mods = (List<?>) ((Map<?, ?>) reply).get("mods");
+        } catch (IOException | RuntimeException e) {
+            // Every one of them reads as not loaded below, which is the safe way to be wrong
+        }
+        List<Object> rows = new ArrayList<>();
+        for (ModJars.Swap swap : swaps) {
+            Map<String, Object> versions = new LinkedHashMap<>();
+            for (Object mod : mods) {
+                Map<?, ?> row = (Map<?, ?>) mod;
+                if (swap.name.equals(row.get("jar")))
+                    versions.put(String.valueOf(row.get("modid")), row.get("version"));
+            }
+            if (versions.isEmpty()) notLoaded.add(swap.jar.getName());
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("jar", swap.jar.getPath());
+            out.put("replaced", swap.replaced);
+            out.put("loaded", versions);
+            rows.add(out);
+        }
+        return rows;
     }
 
     private static void restoreQuietly(File gameDir) {

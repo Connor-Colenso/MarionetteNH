@@ -166,6 +166,13 @@ public final class CommandTable {
                             + " Refused while another game loads from the same mods/, see mods-in-use."))
                 .arg(
                     string(
+                        "with-mod",
+                        "With replay: jars, comma separated, to load this run in place of the pack's own jars of the same"
+                            + " mods, to compare a fix with what the pack ships. The pack's go back on stop or the next"
+                            + " launch. Refused while another game loads from the same mods/. A change to method bodies"
+                            + " alone is quicker with hotswap --from. For a server and a client, launch each with it."))
+                .arg(
+                    string(
                         "renderdoc",
                         "Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or"
                             + " librenderdoc.so, or true for the usual install folder."))
@@ -227,6 +234,7 @@ public final class CommandTable {
                     "ready, seconds and usualSeconds (how long it has taken here before), gameDir, log, logCursor (pass to"
                         + " logs --problems --cursor to see only what goes wrong from now on) and the hello reply, whose"
                         + " label is what the game put in its title bar."
+                        + " withMods with with-mod (jar, what it replaced, and the modids and versions loaded from it),"
                         + " withoutMods when jars were set aside, installed with install, selfJar when this repo's full"
                         + " pack got the release's own mod jar (-PfullPack.selfJar) rather than building the working"
                         + " tree, redefinition with structural,"
@@ -243,7 +251,7 @@ public final class CommandTable {
                         + " up on a crash screen, and with code trouble when it comes up on a death, crash or error"
                         + " screen, or its --world join is stuck for a minute. alerts carries any trouble seen on the"
                         + " way. Fails with code mods_in_use, before"
-                        + " touching anything, when --install, --without-mod or a Gradle full pack task would change the"
+                        + " touching anything, when --install, --without-mod, --with-mod or a Gradle full pack task would change the"
                         + " jars in a mods/ folder another live game loads from, which --instance folders share with"
                         + " their base. A Gradle dev run with no Marionette jar in mods/, and nothing in the project's"
                         + " build or --gradle-args naming it, is refused with code no_marionette before Gradle starts:"
