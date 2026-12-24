@@ -59,6 +59,9 @@ final class Trouble implements Dispatcher.Watchdog {
     /** The trouble on screen right now, or null. Read by hello on a socket thread. */
     volatile Map<String, Object> open;
 
+    /** Whether a connect that retries a server still starting is running. Client thread only. */
+    boolean connecting;
+
     Trouble(Minecraft mc, EventLog events) {
         this.mc = mc;
         this.events = events;
@@ -90,6 +93,8 @@ final class Trouble implements Dispatcher.Watchdog {
         if (screen == lastScreen) return;
         lastScreen = screen;
         String kind = kind(screen);
+        // connect tries again after this one, so it isn't trouble, and stopping connect over it would end the retry
+        if (connecting && GameCommands.stillStarting(screen)) kind = null;
         if (kind == null) {
             // A stalled join isn't a screen, so another screen opening doesn't end it.
             if (!isJoinStall(open)) open = null;

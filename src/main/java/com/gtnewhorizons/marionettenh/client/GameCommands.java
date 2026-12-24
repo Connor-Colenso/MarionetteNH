@@ -1816,23 +1816,56 @@ public final class GameCommands {
         long started = System.currentTimeMillis();
         long deadline = started + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         GuiScreen menu = mc.currentScreen != null ? mc.currentScreen : new GuiMainMenu();
-        // What GuiMultiplayer's Direct Connect ends up calling. FML's version also sets up its handshake latch
-        FMLClientHandler.instance()
-            .connectToServer(new GuiMultiplayer(menu), new ServerData("Marionette", address));
+        runtime.trouble.connecting = true;
+        joinServer(menu, address);
         runtime.event("connect", map("address", address));
         return new Deferred() {
 
+            private long tries = 1;
+            private long retryAt;
+
             @Override
             public void cancel() {
-                // Cancelled from outside (its caller gone, say), the attempt goes too
+                // Cancelled from outside (its caller gone, say), the attempt goes too. A failed one ends up here as
+                // well
+                runtime.trouble.connecting = false;
                 cancelConnecting();
             }
 
             @Override
             public Object poll(Phase phase) {
-                return pollConnect(phase, address, started, deadline);
+                if (retryAt > 0) {
+                    if (phase != Phase.CLIENT_END || System.currentTimeMillis() < retryAt) return null;
+                    retryAt = 0;
+                    tries++;
+                    joinServer(menu, address);
+                    return null;
+                }
+                if (phase == Phase.CLIENT_END && stillStarting(mc.currentScreen)
+                    && System.currentTimeMillis() + CONNECT_RETRY_MS < deadline) {
+                    retryAt = System.currentTimeMillis() + CONNECT_RETRY_MS;
+                    return null;
+                }
+                Object joined = pollConnect(phase, address, started, deadline);
+                if (joined != null) runtime.trouble.connecting = false;
+                if (joined instanceof Map && tries > 1) ((Map<String, Object>) joined).put("tries", tries);
+                return joined;
             }
         };
+    }
+
+    /** What FML's server turns a player away with until it has finished starting. It's only a matter of time. */
+    private static final String STILL_STARTING = "Server is still starting";
+    private static final long CONNECT_RETRY_MS = 1000;
+
+    static boolean stillStarting(GuiScreen screen) {
+        return screen instanceof GuiDisconnected && screenText(screen).contains(STILL_STARTING);
+    }
+
+    /** What GuiMultiplayer's Direct Connect ends up calling. FML's version also sets up its handshake latch. */
+    private static void joinServer(GuiScreen menu, String address) {
+        FMLClientHandler.instance()
+            .connectToServer(new GuiMultiplayer(menu), new ServerData("Marionette", address));
     }
 
     private Object pollConnect(Phase phase, String address, long started, long deadline) {

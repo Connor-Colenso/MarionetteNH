@@ -1004,9 +1004,13 @@ public final class CommandTable {
                 ACT,
                 "Join a multiplayer server from the menus, the same way Direct Connect does, and wait until in the world.")
                 .arg(string("address", "host or host:port.").required())
-                .arg(number("timeout", "Give up after this many seconds.").def(120L))
+                .arg(
+                    number(
+                        "timeout",
+                        "Give up after this many seconds. A server that says it is still starting is tried again until then.")
+                            .def(120L))
                 .returns(
-                    "connected, address, seconds and the screen. Fails with code disconnected and the server's reason when it won't let you in.")
+                    "connected, address, seconds, the screen, and tries when it took more than one. Fails with code disconnected and the server's reason when it won't let you in.")
                 .example("marionette connect --address localhost:25565")
                 .build(),
             CommandSpec

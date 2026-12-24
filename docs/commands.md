@@ -832,9 +832,9 @@ MCP tool: `connect`
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--address` | string | yes |  | host or host:port. |
-| `--timeout` | number | no | `120` | Give up after this many seconds. |
+| `--timeout` | number | no | `120` | Give up after this many seconds. A server that says it is still starting is tried again until then. |
 
-Returns: connected, address, seconds and the screen. Fails with code disconnected and the server's reason when it won't let you in.
+Returns: connected, address, seconds, the screen, and tries when it took more than one. Fails with code disconnected and the server's reason when it won't let you in.
 
 ```bash
 marionette connect --address localhost:25565
