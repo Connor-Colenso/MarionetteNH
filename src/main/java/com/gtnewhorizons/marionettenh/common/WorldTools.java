@@ -20,7 +20,9 @@ import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTException;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.client.C0FPacketConfirmTransaction;
 import net.minecraft.network.play.server.S09PacketHeldItemChange;
+import net.minecraft.network.play.server.S32PacketConfirmTransaction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.world.Teleporter;
@@ -28,6 +30,8 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.DimensionManager;
 
 import com.gtnewhorizons.marionettenh.server.CommandException;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
+import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
 
 import cpw.mods.fml.common.registry.GameData;
 
@@ -394,9 +398,16 @@ final class WorldTools {
             player.inventory.setInventorySlotContents(slot, stack);
             out.put("slot", (long) slot);
             if (args.containsKey("hotbar")) {
+                if (player.openContainer != player.inventoryContainer) {
+                    out.put(
+                        "warning",
+                        "the server has " + player.openContainer.getClass()
+                            .getName()
+                            + " open for them, and some mods kick a player whose held slot changes under their screen."
+                            + " close it first, or use --slot, which leaves the held slot alone");
+                }
                 player.inventory.currentItem = slot;
                 player.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(slot));
-                out.put("held", Boolean.TRUE);
             }
         } else {
             int wanted = stack.stackSize;
@@ -408,6 +419,56 @@ final class WorldTools {
         out.put(
             "item",
             Peek.view(stack((String) args.get("item"), integer(args, "count"), (String) args.get("nbt")), 1));
-        return out;
+        return args.containsKey("hotbar") ? held(player, integer(args, "hotbar"), out) : out;
+    }
+
+    /** How long give waits for the client to say it has the new slot before it answers anyway. */
+    private static final long HELD_WAIT_MS = 2000;
+    /** A transaction number neither side uses for a click, which count up from 1. */
+    private static final short HELD_ASK = -31_415;
+
+    /**
+     * Answers once the client has the slot and said so, twice over so it has had a tick of its own in between. A number
+     * key pressed before then can put the client back on the old slot without it ever telling the server, since as far
+     * as it knew nothing changed, and from there on each side has something else in the hand.
+     */
+    private static Object held(EntityPlayerMP player, int slot, Map<String, Object> out) {
+        RoundTrip trip = new RoundTrip(
+            player.playerNetServerHandler.netManager,
+            packet -> packet instanceof C0FPacketConfirmTransaction
+                && ((C0FPacketConfirmTransaction) packet).func_149533_d() == HELD_ASK);
+        long deadline = System.currentTimeMillis() + HELD_WAIT_MS;
+        return new Deferred() {
+
+            private int asked;
+            private int lastTick = -1;
+            private int still;
+
+            @Override
+            public Object poll(Phase phase) {
+                if (phase != Phase.CLIENT_END) return null;
+                // A frozen or paused server runs commands but never handles the client's answer
+                int tick = MinecraftServer.getServer()
+                    .getTickCounter();
+                still = tick == lastTick ? still + 1 : 0;
+                lastTick = tick;
+                boolean late = still > 5 || System.currentTimeMillis() > deadline;
+                if (trip.answers() < asked && !late) return null;
+                if (asked < 2 && !late) {
+                    asked++;
+                    player.playerNetServerHandler.sendPacket(new S32PacketConfirmTransaction(0, HELD_ASK, false));
+                    return null;
+                }
+                trip.stop();
+                out.put("held", player.inventory.currentItem == slot);
+                out.put("clientKnows", trip.answers() >= 2);
+                return out;
+            }
+
+            @Override
+            public void cancel() {
+                trip.stop();
+            }
+        };
     }
 }

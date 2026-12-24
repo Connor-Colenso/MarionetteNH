@@ -1370,7 +1370,9 @@ public final class CommandTable {
                 .arg(string("player", "Player name. Default is you, or the only player on a server."))
                 .atMostOneOf("hotbar", "slot")
                 .returns(
-                    "player, item, and slot, held and replaced when a slot was named, otherwise added and noRoomFor.")
+                    "player, item, and slot and replaced when a slot was named, otherwise added and noRoomFor. With hotbar also"
+                        + " held, whether the server has that slot selected, and clientKnows, whether the client has caught"
+                        + " up with it (it waits up to 2s for that). A warning when they have a screen open.")
                 .onDedicated()
                 .example("marionette give --item gregtech:gt.metaitem.01@32600 --hotbar 0")
                 .build(),
