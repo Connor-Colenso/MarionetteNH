@@ -1156,8 +1156,10 @@ Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--path` | string | yes |  | Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2]. |
-| `--value` | string | yes |  | New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), an item as modid:name@meta{nbt}*count, or null. |
+| `--path` | string | no |  | Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2]. |
+| `--value` | string | no |  | New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), an item as modid:name@meta{nbt}*count, or null. |
+| `--undo` | boolean | no |  | Put everything poked on this side back to what it was before its first poke, newest first. |
+| `--list` | boolean | no |  | List what --undo would put back. |
 | `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
 | `--class` | string | no |  | For root class, the class whose static members to set. |
 | `--side` | server \| client | no | `server` | Which thread and world to write on. |
@@ -1170,7 +1172,7 @@ Also works on a dedicated server.
 
 Give exactly one of `path`, `undo`, `list`.
 
-Returns: owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in.
+Returns: owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in. --list: pokes, each path and its value before. --undo: undone, and gone for owners that no longer exist.
 
 ```bash
 marionette poke --root class --class com.example.Config --path debugRender --value true

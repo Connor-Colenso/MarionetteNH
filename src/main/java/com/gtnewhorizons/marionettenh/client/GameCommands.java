@@ -394,8 +394,14 @@ public final class GameCommands {
 
     private Object poke(Map<String, Object> args) throws ReflectiveOperationException, ClassNotFoundException {
         if (!"client".equals(args.get("side"))) return server("poke", withTarget("poke", args));
-        return Peek
-            .write(clientRoot(args), (String) args.get("path"), (String) args.get("value"), intArg(args, "depth"));
+        Map<String, Object> history = ServerCommands.pokeHistory(args, "client");
+        if (history != null) return history;
+        return Peek.write(
+            clientRoot(args),
+            (String) args.get("path"),
+            (String) args.get("value"),
+            intArg(args, "depth"),
+            "client");
     }
 
     /** The server moves the player at once, the client takes a few ticks to load the other world. */

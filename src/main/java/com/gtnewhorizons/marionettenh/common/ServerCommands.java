@@ -436,12 +436,24 @@ public final class ServerCommands {
         return Peek.read(root(args), (String) args.get("path"), ((Long) args.get("depth")).intValue());
     }
 
+    /** poke --list and --undo for one side, or null when it's a poke. */
+    public static Map<String, Object> pokeHistory(Map<String, Object> args, String side) {
+        if (Boolean.TRUE.equals(args.get("undo"))) return Pokes.undo(side);
+        if (Boolean.TRUE.equals(args.get("list"))) return Pokes.list(side);
+        if (args.get("path") == null) throw new CommandException("bad_args", "poke needs path and value");
+        if (args.get("value") == null) throw new CommandException("bad_args", "poke needs a value for the path");
+        return null;
+    }
+
     private Object poke(Map<String, Object> args) throws ReflectiveOperationException {
+        Map<String, Object> history = pokeHistory(args, "server");
+        if (history != null) return history;
         return Peek.write(
             root(args),
             (String) args.get("path"),
             (String) args.get("value"),
-            ((Long) args.get("depth")).intValue());
+            ((Long) args.get("depth")).intValue(),
+            "server");
     }
 
     static Object root(Map<String, Object> args) throws ClassNotFoundException {

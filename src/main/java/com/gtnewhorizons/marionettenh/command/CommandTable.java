@@ -1268,13 +1268,17 @@ public final class CommandTable {
                 .arg(
                     string(
                         "path",
-                        "Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2].")
-                            .required())
+                        "Dotted path to a field, array slot, list element or map value, such as mMetaTileEntity.mEfficiency or stacks[2]."))
                 .arg(
                     string(
                         "value",
-                        "New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), an item as modid:name@meta{nbt}*count, or null.")
-                            .required())
+                        "New value as text: a number, true or false, a string, an enum constant's name, a fluid as name:amount (water:1000), an item as modid:name@meta{nbt}*count, or null."))
+                .arg(
+                    bool(
+                        "undo",
+                        "Put everything poked on this side back to what it was before its first poke, newest first."))
+                .arg(bool("list", "List what --undo would put back."))
+                .exactlyOneOf("path", "undo", "list")
                 .arg(
                     choice(
                         "root",
@@ -1297,7 +1301,9 @@ public final class CommandTable {
                 .arg(integer("dim", "Dimension. Default is the player's."))
                 .arg(ROOT_PLAYER)
                 .returns(
-                    "owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in.")
+                    "owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in."
+                        + " --list: pokes, each path and its value before. --undo: undone, and gone for owners that no longer"
+                        + " exist.")
                 .onDedicated()
                 .example("marionette poke --root class --class com.example.Config --path debugRender --value true")
                 .build(),

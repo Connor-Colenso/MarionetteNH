@@ -377,12 +377,16 @@ public final class Peek {
     @SuppressWarnings({ "unchecked", "rawtypes" })
     public static Map<String, Object> write(Object root, String path, String text, int depth)
         throws ReflectiveOperationException {
+        return write(root, path, text, depth, null);
+    }
+
+    /** With a side, what was there before is kept for poke --undo. */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    public static Map<String, Object> write(Object root, String path, String text, int depth, String side)
+        throws ReflectiveOperationException {
         if (path == null || path.isEmpty()) throw new CommandException("bad_args", "poke needs a path to a field");
         List<String> tokens = split(path);
-        Object owner = root;
-        for (String token : tokens.subList(0, tokens.size() - 1)) {
-            owner = step(owner, token);
-        }
+        Object owner = walk(root, tokens.subList(0, tokens.size() - 1));
         String last = tokens.get(tokens.size() - 1);
         if (last.endsWith(")")) {
             throw new CommandException("bad_args", "that path ends in a call, use peek to call a method");
@@ -404,11 +408,14 @@ public final class Peek {
                 throw new CommandException("bad_args", "the element there is null, so its type is anyone's guess");
             }
             Object value = parse(type, text);
+            Pokes.Setter setter;
             if (container.getClass()
                 .isArray()) {
-                Array.set(container, Integer.parseInt(index), value);
+                int at = Integer.parseInt(index);
+                setter = (held, to) -> Array.set(held, at, to);
             } else if (container instanceof List) {
-                ((List) container).set(Integer.parseInt(index), value);
+                int at = Integer.parseInt(index);
+                setter = (held, to) -> ((List) held).set(at, to);
             } else if (container instanceof Map) {
                 Object found = null;
                 for (Object key : ((Map) container).keySet()) {
@@ -418,9 +425,13 @@ public final class Peek {
                         break;
                     }
                 }
+                Object key = found;
+                setter = (held, to) -> ((Map) held).put(key, to);
             } else {
                 throw new CommandException("bad_args", last + " is not an array, list or map");
             }
+            setter.set(container, value);
+            if (side != null) Pokes.remember(side, path, container, "[" + index + "]", before, setter);
             out.put("type", type.getName());
             out.put("before", view(before, depth));
             out.put("after", view(index(container, index, last), depth));
@@ -444,6 +455,20 @@ public final class Peek {
                 "final_field",
                 last + " is static final and the JVM won't let it change. If it's a constant the compiler has copied it"
                     + " into its users anyway");
+        }
+        if (side != null) {
+            // A static field is one field whichever object it was reached through, so its class stands for its owner
+            Object held = target == null ? field.getDeclaringClass() : target;
+            boolean onInstance = target != null;
+            Pokes.remember(
+                side,
+                path,
+                held,
+                field.getDeclaringClass()
+                    .getName() + "."
+                    + last,
+                before,
+                (object, to) -> field.set(onInstance ? object : null, to));
         }
         out.put(
             "owner",
