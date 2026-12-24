@@ -74,4 +74,16 @@ class PeekCallTest {
         assertThrows(CommandException.class, () -> call("sum(1, \"x\")"));
         assertThrows(CommandException.class, () -> call("describe(nope)"));
     }
+
+    @Test
+    void argumentsThatDontFitSayWhatTheMethodTakes() {
+        CommandException e = assertThrows(CommandException.class, () -> call("sum(1, \"x\")"));
+        assertEquals("bad_args", e.code);
+        assertEquals(
+            true,
+            e.getMessage()
+                .contains("It takes (int[])"),
+            e.getMessage());
+        assertEquals("not_found", assertThrows(CommandException.class, () -> call("summ(1)")).code);
+    }
 }

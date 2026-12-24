@@ -244,9 +244,33 @@ public final class Peek {
             if (converted == null || !accessible(method)) continue;
             return method.invoke(owner, converted);
         }
+        String taken = signatures(type, owner, name);
+        if (taken != null) {
+            throw new CommandException(
+                "bad_args",
+                name + " on " + type.getName() + " doesn't take (" + String.join(", ", args) + "). It takes " + taken);
+        }
         throw new CommandException(
             "not_found",
             "no method " + name + "/" + args.size() + " on " + type.getName() + nearby(type, name));
+    }
+
+    /**
+     * What a method that is there takes, or null when there's none by that name. Saying "no method fill" and then
+     * offering fill() as the nearest hid that only the arguments were wrong.
+     */
+    private static String signatures(Class<?> type, Object owner, String name) {
+        TreeSet<String> out = new TreeSet<>();
+        for (Method method : Reflect.methods(type)) {
+            if (!method.getName()
+                .equals(name)) continue;
+            List<String> types = new ArrayList<>();
+            for (Class<?> parameter : method.getParameterTypes()) types.add(parameter.getSimpleName());
+            String line = "(" + String.join(", ", types) + ")";
+            if (owner == null && !Modifier.isStatic(method.getModifiers())) line += " on an instance, it isn't static";
+            out.add(line);
+        }
+        return out.isEmpty() ? null : String.join(" or ", out);
     }
 
     private static Object[] convert(Class<?>[] types, List<String> args) {
