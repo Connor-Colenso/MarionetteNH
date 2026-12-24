@@ -603,6 +603,8 @@ public final class GameCommands {
             player.put("x", mc.thePlayer.posX);
             player.put("y", mc.thePlayer.posY);
             player.put("z", mc.thePlayer.posZ);
+            // A client's own posY is at the eyes, a server's is at the feet
+            player.put("feetY", mc.thePlayer.boundingBox.minY);
             player.put("yaw", (double) mc.thePlayer.rotationYaw);
             player.put("pitch", (double) mc.thePlayer.rotationPitch);
             player.put("health", (double) mc.thePlayer.getHealth());

@@ -210,7 +210,7 @@ MCP tool: `state`
 
 Also works on a dedicated server.
 
-Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. On a dedicated server: players and worlds.
+Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. The player's y is at the eyes, feetY is the feet. On a dedicated server: worlds, and players as the player command gives them.
 
 ```bash
 marionette state
@@ -256,6 +256,24 @@ Returns: side, seconds, connections, received and sent (packet, count, bytes) bu
 
 ```bash
 marionette packets --seconds 5 --class gregtech
+```
+
+### `player`
+
+What the server has down for a player, which isn't always what their client shows: a screen can be open on the client after the server refused it, or the held slots can differ.
+
+MCP tool: `player`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--player` | string | no |  | Player name. Default is you, or the only player on a server. |
+
+Returns: name, dimension, x, y (the feet), z, yaw, pitch, gameMode, health, food, dead, onGround, flying, sneaking, hotbarSlot, held, cursor (the stack on the mouse), container (class, window and slots of what the server has open for them, null for only their inventory) and riding.
+
+```bash
+marionette @server player --player Developer
 ```
 
 ### `inventory`
@@ -397,6 +415,7 @@ Also works on a dedicated server.
 | `--ignore-log` | string | no |  | Leave log problems whose message matches this regex out of fail-on-problems. |
 | `--since` | number | no |  | With file: a copy written since this time, in epoch milliseconds, counts as if the wait had started then. still_waiting's next command sets it, to pick a file wait back up. |
 | `--from-byte` | integer | no |  | With file and matches: read on from this byte. still_waiting sets it too. |
+| `--player` | string | no |  | With root player on the server, which one. Default is you, or the only player on a server. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
 
 Give exactly one of `ready`, `screen`, `world`, `ticks`, `event`, `item`, `log`, `peek`, `file`.
@@ -1119,6 +1138,7 @@ Also works on a dedicated server.
 | `--y` | integer | no |  | Block y. |
 | `--z` | integer | no |  | Block z. |
 | `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--player` | string | no |  | With root player on the server, which one. Default is you, or the only player on a server. |
 
 Returns: value and its class. In the pack vanilla members have SRG names like field_71439_g, mod members keep theirs.
 
@@ -1146,6 +1166,9 @@ Also works on a dedicated server.
 | `--y` | integer | no |  | Block y. |
 | `--z` | integer | no |  | Block z. |
 | `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--player` | string | no |  | With root player on the server, which one. Default is you, or the only player on a server. |
+
+Give exactly one of `path`, `undo`, `list`.
 
 Returns: owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in.
 
@@ -1382,6 +1405,7 @@ Also works on a dedicated server.
 | `--file` | string | no | `marionette/watch.log` | Log file, relative to the game folder. |
 | `--max-lines` | integer | no | `200000` | Stop writing after this many lines. |
 | `--stop` | boolean | no | `false` | Stop the watch called --name, or every watch. |
+| `--player` | string | no |  | With root player on the server, which one. Default is you, or the only player on a server. |
 
 Returns: Adding: name, file and the first value. --stop: what stopped with its line counts. Neither path nor power: every running watch.
 

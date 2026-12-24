@@ -18,7 +18,7 @@ import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
  */
 public final class PeekWait implements Deferred {
 
-    private static final String[] PEEK_ARGS = { "root", "class", "side", "x", "y", "z", "dim" };
+    private static final String[] PEEK_ARGS = { "root", "class", "side", "x", "y", "z", "dim", "player" };
     private static final String[] CHECKS = { "equals", "not-equals", "matches", "min", "max" };
     private static final Object UNSET = new Object();
 

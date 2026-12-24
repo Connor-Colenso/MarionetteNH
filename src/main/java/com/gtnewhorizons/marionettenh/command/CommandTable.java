@@ -367,7 +367,7 @@ public final class CommandTable {
 
             CommandSpec.of("state", OBSERVE, "Snapshot of the client: screen, world, player, ticks, fps, event cursor.")
                 .returns(
-                    "Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. On a dedicated server: players and worlds.")
+                    "Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. The player's y is at the eyes, feetY is the feet. On a dedicated server: worlds, and players as the player command gives them.")
                 .onDedicated()
                 .example("marionette state")
                 .build(),
@@ -406,6 +406,19 @@ public final class CommandTable {
                         + " connection. Singleplayer never encodes packets, so there only custom payloads have bytes.")
                 .onDedicated()
                 .example("marionette packets --seconds 5 --class gregtech")
+                .build(),
+            CommandSpec.of(
+                "player",
+                OBSERVE,
+                "What the server has down for a player, which isn't always what their client shows: a screen can be open"
+                    + " on the client after the server refused it, or the held slots can differ.")
+                .arg(string("player", "Player name. Default is you, or the only player on a server."))
+                .returns(
+                    "name, dimension, x, y (the feet), z, yaw, pitch, gameMode, health, food, dead, onGround, flying,"
+                        + " sneaking, hotbarSlot, held, cursor (the stack on the mouse), container (class, window and slots"
+                        + " of what the server has open for them, null for only their inventory) and riding.")
+                .onDedicated()
+                .example("marionette @server player --player Developer")
                 .build(),
             CommandSpec.of("inventory", OBSERVE, "The player's inventory, without needing a screen open.")
                 .returns("hotbar slot, armor, and every occupied inventory slot.")
@@ -590,6 +603,7 @@ public final class CommandTable {
                 .arg(
                     integer("from-byte", "With file and matches: read on from this byte. still_waiting sets it too.")
                         .range(0, Long.MAX_VALUE))
+                .arg(ROOT_PLAYER)
                 .arg(TIMEOUT_30)
                 .exactlyOneOf("ready", "screen", "world", "ticks", "event", "item", "log", "peek", "file")
                 .returns(
@@ -1235,6 +1249,7 @@ public final class CommandTable {
                 .arg(integer("y", "Block y."))
                 .arg(integer("z", "Block z."))
                 .arg(integer("dim", "Dimension. Default is the player's."))
+                .arg(ROOT_PLAYER)
                 .returns(
                     "value and its class. In the pack vanilla members have SRG names like field_71439_g, mod members keep theirs.")
                 .onDedicated()
@@ -1276,6 +1291,7 @@ public final class CommandTable {
                 .arg(integer("y", "Block y."))
                 .arg(integer("z", "Block z."))
                 .arg(integer("dim", "Dimension. Default is the player's."))
+                .arg(ROOT_PLAYER)
                 .returns(
                     "owner, type, before and after. A warning for a static final field, whose users may have the old value compiled in.")
                 .onDedicated()
@@ -1482,6 +1498,7 @@ public final class CommandTable {
                     integer("max-lines", "Stop writing after this many lines.").def(200000L)
                         .range(1, 100000000))
                 .arg(bool("stop", "Stop the watch called --name, or every watch.").def(Boolean.FALSE))
+                .arg(ROOT_PLAYER)
                 .returns(
                     "Adding: name, file and the first value. --stop: what stopped with its line counts. Neither path nor power: every running watch.")
                 .onDedicated()

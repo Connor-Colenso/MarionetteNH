@@ -159,15 +159,8 @@ public final class ServerRuntime {
         out.put("ticks", ticks);
         Clock.stamp(out);
         List<Object> players = new ArrayList<>();
-        for (Object raw : server.getConfigurationManager().playerEntityList) {
-            EntityPlayerMP player = (EntityPlayerMP) raw;
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("name", player.getCommandSenderName());
-            row.put("dimension", (long) player.dimension);
-            row.put("x", player.posX);
-            row.put("y", player.posY);
-            row.put("z", player.posZ);
-            players.add(row);
+        for (Object player : server.getConfigurationManager().playerEntityList) {
+            players.add(PlayerInfo.describe((EntityPlayerMP) player));
         }
         out.put("players", players);
         List<Object> worlds = new ArrayList<>();

@@ -52,6 +52,7 @@ public final class ServerCommands {
         h.put("weather", Weather::run);
         h.put("chunk-load", ChunkLoading::run);
         h.put("safe", Safety::run);
+        h.put("player", PlayerInfo::run);
         h.put("drop-connection", DropConnection::run);
         h.put("tick-warp", TickWarp::run);
         h.put("use-item", UseItem::run);
@@ -456,11 +457,8 @@ public final class ServerCommands {
                 return world(args);
             case "server":
                 return server();
-            case "player": {
-                List<?> players = server().getConfigurationManager().playerEntityList;
-                if (players.isEmpty()) throw new CommandException("no_player", "nobody is connected");
-                return players.get(0);
-            }
+            case "player":
+                return WorldTools.player(args);
             case "class":
                 return staticsRoot(args);
             default:
