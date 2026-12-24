@@ -60,7 +60,7 @@ final class Instances {
         Owners.Owner owner = Owners.read(folder);
         if (owner != null) {
             row.put("session", owner.session);
-            row.put("mine", owner.session.equals(Owners.caller()));
+            row.put("mine", owner.is(Owners.caller()));
         }
         Map<String, Object> live = live(folder);
         row.put("live", live != null);
@@ -117,7 +117,7 @@ final class Instances {
         }
         if (live(folder) != null) return "a game is running in " + folder + ", stop it first";
         Owners.Owner owner = Owners.read(folder);
-        if (owner != null && !owner.session.equals(Owners.caller()) && !force) {
+        if (owner != null && !owner.is(Owners.caller()) && !force) {
             return folder + " was last launched by session "
                 + owner.session
                 + ", whose saves it holds. --force removes it anyway";

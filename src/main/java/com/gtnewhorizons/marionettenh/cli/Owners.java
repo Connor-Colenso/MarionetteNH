@@ -12,7 +12,6 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -23,6 +22,7 @@ import java.util.Set;
 
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.command.OwnerFile;
 
 /**
  * Which agent session launched the game in a folder, so several sessions on one machine can each drive a game of their
@@ -35,9 +35,8 @@ import com.gtnewhorizons.marionettenh.command.Json;
  */
 final class Owners {
 
-    static final String SESSION_ENV = "MARIONETTE_SESSION";
-    static final String CLAUDE_SESSION_ENV = "CLAUDE_CODE_SESSION_ID";
-    static final String RELATIVE_PATH = "marionette/owner.json";
+    static final String SESSION_ENV = OwnerFile.SESSION_ENV;
+    static final String CLAUDE_SESSION_ENV = OwnerFile.CLAUDE_SESSION_ENV;
 
     /** Commands that only read, so any session may send them to any game. */
     private static final Set<String> READ_ONLY = new HashSet<>(
@@ -54,13 +53,38 @@ final class Owners {
         /** The game it launched. A different game in the folder later on isn't theirs. */
         final long gamePid;
         final long since;
+        /** Started without launch, so the game wrote this itself. */
+        final boolean byHand;
+        /** The Claude Code session that started it by hand, whatever it calls itself to the CLI. */
+        final String claudeSession;
 
         Owner(String session, long launcherPid, boolean launching, long gamePid, long since) {
+            this(session, launcherPid, launching, gamePid, since, false, null);
+        }
+
+        Owner(String session, long launcherPid, boolean launching, long gamePid, long since, boolean byHand,
+            String claudeSession) {
             this.session = session;
             this.launcherPid = launcherPid;
             this.launching = launching;
             this.gamePid = gamePid;
             this.since = since;
+            this.byHand = byHand;
+            this.claudeSession = claudeSession;
+        }
+
+        /**
+         * Whether the game is the caller's. A script that names its session for the CLI often doesn't for a plain
+         * java command, so one started by hand is also theirs when it came from the same Claude Code session.
+         */
+        boolean is(String caller, String callersClaudeSession) {
+            if (caller == null) return false;
+            return caller.equals(session)
+                || byHand && claudeSession != null && claudeSession.equals(callersClaudeSession);
+        }
+
+        boolean is(String caller) {
+            return is(caller, System.getenv(CLAUDE_SESSION_ENV));
         }
     }
 
@@ -70,16 +94,11 @@ final class Owners {
     }
 
     static String caller(Map<String, String> env) {
-        for (String name : new String[] { SESSION_ENV, CLAUDE_SESSION_ENV }) {
-            String value = env.get(name);
-            if (value != null && !value.trim()
-                .isEmpty()) return value.trim();
-        }
-        return null;
+        return OwnerFile.session(env);
     }
 
     static File location(File gameDir) {
-        return new File(gameDir, RELATIVE_PATH);
+        return OwnerFile.location(gameDir);
     }
 
     static Owner read(File gameDir) {
@@ -96,7 +115,9 @@ final class Owners {
                 number(json.get("launcherPid")),
                 Boolean.TRUE.equals(json.get("launching")),
                 number(json.get("gamePid")),
-                number(json.get("since")));
+                number(json.get("since")),
+                Boolean.TRUE.equals(json.get("byHand")),
+                json.get("claudeSession") instanceof String claude ? claude : null);
         } catch (IOException | RuntimeException e) {
             return null;
         }
@@ -107,21 +128,13 @@ final class Owners {
     }
 
     static void write(File gameDir, String session, boolean launching, long gamePid) throws IOException {
-        File file = location(gameDir);
-        File parent = file.getParentFile();
-        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("could not create " + parent);
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("session", session);
         json.put("launcherPid", currentPid());
         json.put("launching", launching);
         json.put("gamePid", gamePid);
         json.put("since", System.currentTimeMillis());
-        File temp = new File(parent, "owner.json.tmp");
-        Files.write(
-            temp.toPath(),
-            Json.write(json)
-                .getBytes(StandardCharsets.UTF_8));
-        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        OwnerFile.write(gameDir, json);
     }
 
     /**
@@ -163,7 +176,7 @@ final class Owners {
     static boolean heldByOther(File gameDir, String caller) {
         if (caller == null) return false;
         Owner owner = read(gameDir);
-        return owner != null && !caller.equals(owner.session) && active(gameDir, owner);
+        return owner != null && !owner.is(caller) && active(gameDir, owner);
     }
 
     /**
@@ -173,7 +186,7 @@ final class Owners {
     static Map<String, Object> check(File gameDir, String caller, boolean takeOver, String command) throws IOException {
         if (caller == null) return null;
         Owner owner = read(gameDir);
-        if (owner == null || caller.equals(owner.session)) return null;
+        if (owner == null || owner.is(caller)) return null;
         if (takeOver) {
             ControlFile control = Targets.readControl(gameDir);
             write(gameDir, caller, false, control == null ? -1 : control.pid);
@@ -194,7 +207,7 @@ final class Owners {
         for (String base : bases) {
             for (File folder : withSiblings(base)) {
                 Owner owner = read(folder);
-                if (owner == null || !caller.equals(owner.session) || owner.since <= bestSince) continue;
+                if (owner == null || !owner.is(caller) || owner.since <= bestSince) continue;
                 if (!active(folder, owner)) continue;
                 best = folder;
                 bestSince = owner.since;
@@ -304,11 +317,11 @@ final class Owners {
                 FileChannel channel = raw.getChannel();
                 FileLock ignored = channel.lock()) {
                 Owner owner = read(gameDir);
-                if (owner != null && !caller.equals(owner.session) && !takeOver && active(gameDir, owner)) {
+                if (owner != null && !owner.is(caller) && !takeOver && active(gameDir, owner)) {
                     return refusal(gameDir, owner);
                 }
                 previous = file.isFile() ? Files.readAllBytes(file.toPath()) : null;
-                write(gameDir, caller, true, owner != null && caller.equals(owner.session) ? owner.gamePid : -1);
+                write(gameDir, caller, true, owner != null && owner.is(caller) ? owner.gamePid : -1);
                 this.gameDir = gameDir;
                 return null;
             }

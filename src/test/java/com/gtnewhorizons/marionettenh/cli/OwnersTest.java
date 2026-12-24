@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.OwnerFile;
 
 class OwnersTest {
 
@@ -228,5 +229,38 @@ class OwnersTest {
     void initScriptStringsAreQuoted() {
         assertEquals("'C:/game/run/client-b'", Launcher.groovyString("C:\\game\\run\\client-b"));
         assertEquals("'it\\'s'", Launcher.groovyString("it's"));
+    }
+
+    @Test
+    void aGameStartedByHandBelongsToItsSession() throws Exception {
+        Map<String, String> env = new HashMap<>();
+        assertNull(OwnerFile.claimForGame(temp, env, 7));
+        assertNull(Owners.read(temp), "nobody's, so no owner");
+
+        env.put(OwnerFile.CLAUDE_SESSION_ENV, "claude-1");
+        assertEquals("claude-1", OwnerFile.claimForGame(temp, env, 7));
+        Owners.Owner owner = Owners.read(temp);
+        assertEquals(7, owner.gamePid);
+        assertFalse(owner.launching);
+        assertTrue(owner.byHand);
+        assertTrue(owner.is("claude-1", "claude-1"));
+        // The same Claude session naming itself for its marionette commands, but not for the java it ran
+        assertTrue(owner.is("backlog", "claude-1"));
+        assertFalse(owner.is("backlog", "claude-2"));
+        assertFalse(owner.is(null, null));
+    }
+
+    @Test
+    void aLaunchedGameBelongsToExactlyTheSessionThatLaunchedIt() {
+        Map<String, String> env = new HashMap<>();
+        env.put(OwnerFile.CLAUDE_SESSION_ENV, "claude-1");
+        env.put(OwnerFile.SESSION_ENV, "agent-2");
+        env.put(OwnerFile.LAUNCHED_ENV, "true");
+        assertEquals("agent-2", OwnerFile.claimForGame(temp, env, 7));
+        Owners.Owner owner = Owners.read(temp);
+        assertFalse(owner.byHand);
+        assertTrue(owner.is("agent-2", "claude-1"));
+        // Several agents share one Claude session, and mustn't drive each other's games
+        assertFalse(owner.is("agent-3", "claude-1"));
     }
 }

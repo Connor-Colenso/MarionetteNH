@@ -21,6 +21,7 @@ import com.gtnewhorizons.marionettenh.command.FileWait;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
+import com.gtnewhorizons.marionettenh.command.OwnerFile;
 import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.server.CommandException;
@@ -81,6 +82,12 @@ public final class ServerRuntime {
         } catch (IOException e) {
             LOG.error("Could not open the Marionette control socket", e);
         }
+        announce(gameDir);
+    }
+
+    /** Both sides, once the socket is open: whose game this is. */
+    public static void announce(File gameDir) {
+        OwnerFile.claimForGame(gameDir, System.getenv(), pid());
     }
 
     public static long pid() {

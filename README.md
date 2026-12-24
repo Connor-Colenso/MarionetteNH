@@ -158,6 +158,9 @@ the session into `marionette/owner.json` in the game folder, and from then on:
 - `--take-over` before the command drives it anyway and makes it theirs
 - once the game is gone the folder is free again
 
+A game started without `launch`, with a plain java command from a session's shell, writes that session as its owner
+itself (`byHand` in the file), so a server started that way isn't nobody's.
+
 So a second session starts its own game next to the first rather than over it:
 
 ```bash

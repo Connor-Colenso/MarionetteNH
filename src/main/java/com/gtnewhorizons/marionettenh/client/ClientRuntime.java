@@ -84,6 +84,7 @@ public final class ClientRuntime {
         } catch (IOException e) {
             LOG.error("Could not open the Marionette control socket", e);
         }
+        ServerRuntime.announce(mc.mcDataDir);
     }
 
     long clientTicks() {

@@ -51,7 +51,8 @@ final class SharedMods {
             if (!mods.equals(realMods(folder))) continue;
             Map<String, Object> game = liveGame(folder);
             if (game == null) continue;
-            game.put("mine", caller != null && caller.equals(game.get("session")));
+            Owners.Owner owner = Owners.read(folder);
+            game.put("mine", owner != null && owner.is(caller));
             out.add(game);
         }
         return out;

@@ -17,6 +17,7 @@ import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
+import com.gtnewhorizons.marionettenh.command.OwnerFile;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 
 /** Commands the CLI answers itself, because the game isn't there yet or is about to go away. */
@@ -254,6 +255,7 @@ final class Launcher {
         // Read by InputLock in the game.
         env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
         env.put(MUTE_ENV, String.valueOf(!Boolean.TRUE.equals(args.get("sound"))));
+        env.put(OwnerFile.LAUNCHED_ENV, "true");
         // Read by WindowTitle in the game. With no label a title from the caller's own environment still goes through.
         String label = label((String) args.get("label"), Owners.caller(), username != null ? username : instance);
         if (label != null) env.put(TITLE_ENV, label);
