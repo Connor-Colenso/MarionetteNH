@@ -1256,7 +1256,7 @@ final class Launcher {
             .contains("java");
     }
 
-    private static boolean processAlive(long pid) throws IOException, InterruptedException {
+    static boolean processAlive(long pid) throws IOException, InterruptedException {
         if (!WINDOWS) {
             return new ProcessBuilder("kill", "-0", Long.toString(pid)).redirectErrorStream(true)
                 .start()

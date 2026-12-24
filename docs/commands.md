@@ -115,6 +115,26 @@ Returns: idleSeconds, limitSeconds, keptSeconds and closesInSeconds, which is nu
 marionette keep --for 3h
 ```
 
+### `games`
+
+List every game with Marionette in it running on this machine, whichever session, project or folder it belongs to, dedicated servers included, and close the ones nobody uses.
+
+MCP tool: `games`
+
+Answered by the CLI itself, no running game needed.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--stop-idle` | boolean | no | `false` | Save and close every game that nothing has used for --idle-for, whichever session it belongs to. It asks and never kills. Leaves alone one with players on, one being kept, one no session started and an unlocked client someone may be looking at. |
+| `--idle-for` | string | no | `10m` | How long unused counts as idle for --stop-idle. |
+
+Returns: games, the largest first, each with dir, side, pid, label, session and mine, byHand when it wasn't started with launch, ramMb, upSeconds, idleSeconds, keptSeconds and closesInSeconds, players on a server, and loading, trouble, inputLocked false or answering false when that's so. idleTimer says when its Marionette is too old to have one. ramMb is all of them together. With stop-idle, stopped, and leftOpen with a reason each.
+
+```bash
+marionette games
+marionette games --stop-idle --idle-for 20m
+```
+
 ### `mods-in-use`
 
 List the live games loading their mods from this game folder's mods/, which --instance and --username folders share with their base, whichever session they belong to. Run it before copying a jar into a mods/ folder by hand: a jar changed under a running game breaks it.

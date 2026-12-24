@@ -307,6 +307,28 @@ public final class CommandTable {
                 .example("marionette keep --for 3h")
                 .build(),
             CommandSpec.of(
+                "games",
+                SESSION,
+                "List every game with Marionette in it running on this machine, whichever session, project or folder it"
+                    + " belongs to, dedicated servers included, and close the ones nobody uses.")
+                .arg(
+                    bool(
+                        "stop-idle",
+                        "Save and close every game that nothing has used for --idle-for, whichever session it belongs"
+                            + " to. It asks and never kills. Leaves alone one with players on, one being kept, one no session started and an"
+                            + " unlocked client someone may be looking at.").def(Boolean.FALSE))
+                .arg(string("idle-for", "How long unused counts as idle for --stop-idle.").def("10m"))
+                .returns(
+                    "games, the largest first, each with dir, side, pid, label, session and mine, byHand when it wasn't"
+                        + " started with launch, ramMb, upSeconds, idleSeconds, keptSeconds and closesInSeconds, players on"
+                        + " a server, and loading, trouble, inputLocked false or answering false when that's so."
+                        + " idleTimer says when its Marionette is too old to have one. ramMb is all of them together."
+                        + " With stop-idle, stopped, and leftOpen with a reason each.")
+                .cliOnly()
+                .example("marionette games")
+                .example("marionette games --stop-idle --idle-for 20m")
+                .build(),
+            CommandSpec.of(
                 "mods-in-use",
                 SESSION,
                 "List the live games loading their mods from this game folder's mods/, which --instance and --username"

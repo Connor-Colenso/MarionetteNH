@@ -170,6 +170,14 @@ final class Targets implements Closeable {
         }
         // About this CLI, no game needed
         if ("version".equals(spec.name)) return Release.version();
+        // About every game on the machine, not the one in some folder
+        if ("games".equals(spec.name)) {
+            try {
+                return Games.run(args);
+            } catch (IOException e) {
+                return Launcher.failure("internal", String.valueOf(e));
+            }
+        }
         // Reads a mod's bytecode, no game needed
         if ("side-check".equals(spec.name)) {
             try {

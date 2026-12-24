@@ -19,6 +19,7 @@ import com.gtnewhorizons.marionettenh.Tags;
 import com.gtnewhorizons.marionettenh.command.Clock;
 import com.gtnewhorizons.marionettenh.command.Durations;
 import com.gtnewhorizons.marionettenh.command.FileWait;
+import com.gtnewhorizons.marionettenh.command.GameRegistry;
 import com.gtnewhorizons.marionettenh.command.IdleClosed;
 import com.gtnewhorizons.marionettenh.command.IdleTimer;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
@@ -95,11 +96,12 @@ public final class ServerRuntime {
         announce(gameDir, idle);
     }
 
-    /** Both sides, once the socket is open: whose game this is. */
+    /** Both sides, once the socket is open: whose game this is, and that it's running at all. */
     public static void announce(File gameDir, IdleTimer idle) {
         IdleClosed.clear(gameDir);
         // Only a game some session started may close itself, or one a command drives later on
         if (OwnerFile.claimForGame(gameDir, System.getenv(), pid()) != null) idle.arm();
+        GameRegistry.register(gameDir, pid());
     }
 
     /** The keep command, the same on both sides. */

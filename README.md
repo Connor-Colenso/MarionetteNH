@@ -190,6 +190,18 @@ itself. One you start and play yourself never does. `-Dmarionette.idle=1h`, or `
 for a game as it starts, and 0 turns it off. A server started through a script that restarts it, such as the pack's own
 `startserver`, only comes back up, so run the java line itself.
 
+`games` lists every game with Marionette in it on the machine, with its session, RAM and how long it has been idle,
+dedicated servers included, which have no window to spot them by.
+
+```bash
+bin/marionette games
+bin/marionette games --stop-idle              # close those unused for 10 minutes, whoever's they are
+bin/marionette games --stop-idle --idle-for 25m
+```
+
+`--stop-idle` asks a game to save and close and never kills it. It leaves alone a game with players on, one being kept, an unlocked client within its 2 hours and any it
+can't tell about, and says why for each.
+
 ### Several games from one folder
 
 `--instance b` makes `run/client-b` on first use, sharing `mods/` and `config/` with `run/client` but with its own
@@ -376,6 +388,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
 | copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
+| looking through java processes for a server someone forgot | `games`, and `games --stop-idle` to close the unused ones |
 | a game that closed itself in the middle of a long quiet test | `keep --for 3h`, or `launch --keep 3h` |
 | deleting an `--instance` folder by hand | `instances --remove`, which never follows a link into the base |
 | sitting out a command's timeout on a hung game | nothing, a call stops with `stalled` and the stuck threads' stacks after 60 seconds without a frame |
