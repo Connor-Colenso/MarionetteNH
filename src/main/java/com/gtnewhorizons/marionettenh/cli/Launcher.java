@@ -12,9 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.Durations;
+import com.gtnewhorizons.marionettenh.command.IdleClosed;
+import com.gtnewhorizons.marionettenh.command.IdleTimer;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.OwnerFile;
@@ -58,6 +62,14 @@ final class Launcher {
         String instance = (String) args.get("instance");
         boolean replay = Boolean.TRUE.equals(args.get("replay")) || username != null || args.get("java") != null;
         boolean structural = Boolean.TRUE.equals(args.get("structural"));
+        if (args.containsKey("keep")) {
+            // Before anything is stopped or started, since the game would only ignore one it can't read
+            try {
+                Durations.parse((String) args.get("keep"));
+            } catch (ArgException e) {
+                return failure("bad_args", "--keep: " + e.getMessage());
+            }
+        }
         if (command != null && explicitDir == null) {
             return failure("bad_args", "--command needs --dir so I know which game folder to watch");
         }
@@ -256,6 +268,9 @@ final class Launcher {
         env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
         env.put(MUTE_ENV, String.valueOf(!Boolean.TRUE.equals(args.get("sound"))));
         env.put(OwnerFile.LAUNCHED_ENV, "true");
+        // Read by IdleTimer in the game. Never one left over in the caller's own environment.
+        env.remove(IdleTimer.KEEP_ENV);
+        if (args.containsKey("keep")) env.put(IdleTimer.KEEP_ENV, (String) args.get("keep"));
         // Read by WindowTitle in the game. With no label a title from the caller's own environment still goes through.
         String label = label((String) args.get("label"), Owners.caller(), username != null ? username : instance);
         if (label != null) env.put(TITLE_ENV, label);
@@ -1140,7 +1155,8 @@ final class Launcher {
             long hungPid = recordedPid(gameDir);
             if (!isJavaProcess(hungPid)) {
                 result.put("stopped", Boolean.FALSE);
-                result.put("reason", "nothing is listening in that folder");
+                String idle = IdleClosed.describe(gameDir);
+                result.put("reason", "nothing is listening in that folder" + (idle == null ? "" : ", " + idle));
                 return success(result);
             }
             while (!isUp(gameDir)) {

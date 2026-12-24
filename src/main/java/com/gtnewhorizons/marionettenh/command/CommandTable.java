@@ -132,7 +132,8 @@ public final class CommandTable {
                     "Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is"
                         + " pumping, how long since its last frame, and its stack when it looks stuck. label is what"
                         + " Marionette put in the title bar, trouble the death, crash or error screen open now (see"
-                        + " monitor).")
+                        + " monitor). idle says how long nothing has used the game and when it closes because of that,"
+                        + " see keep, and a server adds players.")
                 .socketThread()
                 .onDedicated()
                 .example("marionette hello")
@@ -166,6 +167,11 @@ public final class CommandTable {
                             + " says muted.").def(Boolean.FALSE))
                 .arg(string("server", "Also join this server, host or host:port, and wait until you are in."))
                 .arg(bool("restart", "Stop a game already running in that folder first.").def(Boolean.FALSE))
+                .arg(
+                    string(
+                        "keep",
+                        "Hold the game open for this long whether anything uses it or not, such as 3h, see keep. For a"
+                            + " long test nobody sends commands to. Without it an idle game closes itself."))
                 .arg(string("jvm", "Extra JVM arguments, such as -Duser.language=de."))
                 .arg(
                     string(
@@ -282,6 +288,25 @@ public final class CommandTable {
                 .example("marionette stop")
                 .build(),
             CommandSpec.of(
+                "keep",
+                SESSION,
+                "Hold this game open, or see when it would close. A game a session started, or a command has driven,"
+                    + " saves and closes itself once nothing has used it for 30 minutes: no commands, no players on a"
+                    + " server. A client whose mouse and keyboard are unlocked gets 2 hours without a key, click or mouse"
+                    + " move. The title bar and the log count down the last 5 minutes. monitor and hello don't count as"
+                    + " use, a command that is still running does, and a client driven only through its server needs"
+                    + " this. A game you start yourself and never drive stays open. -Dmarionette.idle=1h (or"
+                    + " MARIONETTE_IDLE) changes both limits, 0 turns them off.")
+                .arg(string("for", "How long from now, such as 45m, 3h or 1h30m, at most a week."))
+                .arg(bool("off", "Take back an earlier keep. The usual limit starts over.").def(Boolean.FALSE))
+                .atMostOneOf("for", "off")
+                .returns(
+                    "idleSeconds, limitSeconds, keptSeconds and closesInSeconds, which is null when it won't close by"
+                        + " itself. closingSoon in the last 5 minutes.")
+                .onDedicated()
+                .example("marionette keep --for 3h")
+                .build(),
+            CommandSpec.of(
                 "mods-in-use",
                 SESSION,
                 "List the live games loading their mods from this game folder's mods/, which --instance and --username"
@@ -315,7 +340,8 @@ public final class CommandTable {
                     + " death, disconnect, crash or error screen, or a singleplayer join stuck for a minute), ready when"
                     + " a load finishes, world_load, world_unload,"
                     + " connected, disconnected, crash_report for a new report, stalled when the client thread stops"
-                    + " drawing for 10 seconds, log for --log matches, and exited. Made for Claude Code's Monitor tool,"
+                    + " drawing for 10 seconds, closing_soon when an idle game is about to close itself (see keep), log"
+                    + " for --log matches, and exited. Made for Claude Code's Monitor tool,"
                     + " which turns each line into a notification, or a background run with --until that ends on the"
                     + " first one. Only reads, so it also works on another session's game, and it never takes the"
                     + " alerts meant for whoever drives it. Over MCP the lines come back together at the end.")

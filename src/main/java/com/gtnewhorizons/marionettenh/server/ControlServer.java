@@ -31,6 +31,7 @@ import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.IdleTimer;
 import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.command.ThreadDump;
 
@@ -63,6 +64,14 @@ public final class ControlServer {
     /** Before start. */
     public void setAlerts(Supplier<List<Object>> alerts) {
         this.alerts = alerts;
+    }
+
+    /** Told about every command that drives the game, so it knows someone still uses it. Null in tests. */
+    private volatile IdleTimer idle;
+
+    /** Before start. */
+    public void setIdleTimer(IdleTimer idle) {
+        this.idle = idle;
     }
 
     /** Before start. */
@@ -257,9 +266,17 @@ public final class ControlServer {
             if ("threads".equals(spec.name)) return new Reply(threads(id, args), false);
             return new Reply(ok(id, hello.get()), false);
         }
-        Map<String, Object> reply = runOnClientThread(id, spec, args, request.get("timeoutMs"), hungUp);
         // "alerts":false leaves them for whoever drives the game, for a watcher such as monitor
-        return new Reply(Boolean.FALSE.equals(request.get("alerts")) ? reply : withAlerts(spec, reply), false);
+        boolean watcher = Boolean.FALSE.equals(request.get("alerts"));
+        // A monitor left running for a session that has moved on would otherwise hold its game open for good
+        IdleTimer timer = watcher ? null : idle;
+        if (timer != null) timer.commandStarted();
+        try {
+            Map<String, Object> reply = runOnClientThread(id, spec, args, request.get("timeoutMs"), hungUp);
+            return new Reply(watcher ? reply : withAlerts(spec, reply), false);
+        } finally {
+            if (timer != null) timer.commandEnded();
+        }
     }
 
     /**

@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.IdleClosed;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 
 /**
@@ -40,6 +41,7 @@ final class Monitor {
             "disconnected",
             "crash_report",
             "stalled",
+            "closing_soon",
             "log",
             "exited"));
 
@@ -64,6 +66,7 @@ final class Monitor {
     private boolean saidWaiting;
     private boolean running;
     private boolean stalled;
+    private boolean saidClosing;
     private long cursor = -1;
     private long crashSeen;
     private long logOffset = -1;
@@ -186,12 +189,25 @@ final class Monitor {
                 stalled = false;
                 emit(line("recovered"));
             }
+            sayClosingSoon(state.get("idle"));
             // events runs on the client thread, so not while it is stuck
             if (!stalled && stoppedBy == null) pollEvents();
         } catch (IOException | RuntimeException e) {
             disconnect();
             unreachable(e);
         }
+    }
+
+    /** Once each time an idle game starts counting down, so a long test nobody sends commands to can keep it. */
+    private void sayClosingSoon(Object idle) {
+        boolean soon = idle instanceof Map<?, ?>timer && Boolean.TRUE.equals(timer.get("closingSoon"));
+        if (soon && !saidClosing) {
+            Map<String, Object> closing = line("closing_soon");
+            closing.put("closesInSeconds", ((Map<?, ?>) idle).get("closesInSeconds"));
+            closing.put("hint", "nothing is using this game. keep --for 1h holds it open, monitoring it doesn't");
+            emit(closing);
+        }
+        saidClosing = soon;
     }
 
     private long eventCursor() throws IOException {
@@ -243,7 +259,8 @@ final class Monitor {
         if (unreachableSince == 0) unreachableSince = now;
         if (now - unreachableSince < GONE_MS) return;
         Map<String, Object> exited = line("exited");
-        exited.put("why", String.valueOf(why.getMessage()));
+        String idle = IdleClosed.describe(gameDir);
+        exited.put("why", idle != null ? idle : String.valueOf(why.getMessage()));
         File newest = LogReader.newestCrashReport(gameDir);
         if (newest != null && newest.lastModified() >= started) exited.put("crashReport", newest.getPath());
         emit(exited);

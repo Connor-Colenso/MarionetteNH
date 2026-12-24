@@ -23,6 +23,9 @@ import org.lwjgl.input.Mouse;
 import com.gtnewhorizons.marionettenh.Tags;
 import com.gtnewhorizons.marionettenh.command.Clock;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.Durations;
+import com.gtnewhorizons.marionettenh.command.IdleClosed;
+import com.gtnewhorizons.marionettenh.command.IdleTimer;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.common.Hotswap;
 import com.gtnewhorizons.marionettenh.common.ServerCommands;
@@ -59,11 +62,17 @@ public final class ClientRuntime {
     private long fpsWindowStart;
     private int fpsFrames;
     private volatile long fps;
+    final IdleTimer idle = IdleTimer.fromEnvironment(System.getenv());
+    private final IdleCountdown countdown = new IdleCountdown();
+    private final RealInput realInput = new RealInput();
+    private boolean closing;
+    private boolean idleFailureLogged;
 
     public ClientRuntime() {
         dispatcher = new Dispatcher(new GameCommands(this).handlers());
         server = new ControlServer(dispatcher, this::hello, mc.mcDataDir);
         dispatcher.setWatchdog(trouble);
+        server.setIdleTimer(idle);
         server.setAlerts(trouble::drain);
         server.setOpenTrouble(() -> trouble.open);
     }
@@ -84,7 +93,7 @@ public final class ClientRuntime {
         } catch (IOException e) {
             LOG.error("Could not open the Marionette control socket", e);
         }
-        ServerRuntime.announce(mc.mcDataDir);
+        ServerRuntime.announce(mc.mcDataDir, idle);
     }
 
     long clientTicks() {
@@ -149,6 +158,7 @@ public final class ClientRuntime {
         out.put("inputLocked", InputLock.on);
         out.put("label", WindowTitle.label);
         out.put("muted", Mute.muted(mc));
+        out.put("idle", idle.describe());
         out.put("trouble", trouble.open);
         out.put("deobf", Hotswap.isDev());
         out.put("redefinition", Clock.redefinition());
@@ -231,6 +241,12 @@ public final class ClientRuntime {
             return;
         }
         pump(Phase.RENDER_END);
+        try {
+            closeWhenIdle();
+        } catch (Throwable t) {
+            if (!idleFailureLogged) LOG.error("Marionette could not check how long the game has been idle", t);
+            idleFailureLogged = true;
+        }
         fpsFrames++;
         long now = System.currentTimeMillis();
         if (now - fpsWindowStart >= 1000) {
@@ -238,6 +254,29 @@ public final class ClientRuntime {
             fpsFrames = 0;
             fpsWindowStart = now;
         }
+    }
+
+    /** Every frame rather than every tick, since the title screen and a frozen world count as well. */
+    private void closeWhenIdle() {
+        if (closing) return;
+        boolean handedOver = !InputLock.on;
+        boolean inUse = realInput.happened() && handedOver || othersOnLan();
+        if (idle.step(System.currentTimeMillis(), inUse, handedOver)) {
+            closing = true;
+            LOG.warn(
+                "Nothing has used this game for {}, so Marionette is saving and closing it. keep --for 3h holds one open",
+                Durations.format(idle.idleMs()));
+            IdleClosed.write(mc.mcDataDir, idle.idleMs());
+            mc.shutdown();
+            return;
+        }
+        countdown.show(idle.closingSoon() ? idle.closesInMs() : -1, handedOver);
+    }
+
+    /** Someone else is playing in this client's world. */
+    private boolean othersOnLan() {
+        net.minecraft.server.integrated.IntegratedServer world = mc.getIntegratedServer();
+        return world != null && world.getPublic() && world.getCurrentPlayerCount() > 1;
     }
 
     private static Map<String, Object> data(String key, Object value) {

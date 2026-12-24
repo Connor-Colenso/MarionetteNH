@@ -69,6 +69,7 @@ import com.gtnewhorizons.marionettenh.common.LiveArgs;
 import com.gtnewhorizons.marionettenh.common.Peek;
 import com.gtnewhorizons.marionettenh.common.PeekWait;
 import com.gtnewhorizons.marionettenh.common.ServerCommands;
+import com.gtnewhorizons.marionettenh.common.ServerRuntime;
 import com.gtnewhorizons.marionettenh.common.Weather;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
@@ -111,6 +112,7 @@ public final class GameCommands {
     public Map<String, Handler> handlers() {
         Map<String, Handler> h = new LinkedHashMap<>();
         h.put("quit", this::quit);
+        h.put("keep", args -> ServerRuntime.keep(runtime.idle, args));
         h.put("state", this::state);
         h.put("ui", this::ui);
         h.put("tooltip", this::tooltip);

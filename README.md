@@ -169,6 +169,29 @@ bin/marionette state
 bin/marionette @client:b state
 ```
 
+### Games nobody uses any more
+
+A game closes itself, saving first, once nothing has used it for 30 minutes. Use is a command, a player on a dedicated
+server, or someone at the keyboard of a client whose input is unlocked, which gets 2 hours since it was probably handed
+over for a look. `hello`, `threads` and `monitor` don't count, so a monitor left behind doesn't hold its game open, but
+a command that is still running does. For the last 5 minutes the title bar and the log count down, and `monitor` prints
+`closing_soon`. The next command into that folder says that it closed itself and when. Jars that
+`--with-mod` or `--without-mod` swapped go back at the next `stop` or `launch` there.
+
+```bash
+bin/marionette keep --for 3h     # hold this game open, --off takes it back
+bin/marionette keep              # when does it close?
+bin/marionette launch --replay --keep 3h
+```
+
+Use `keep` for a long test nothing sends commands to, and on a client that is only driven through its server, since
+commands to one don't count for the other. Only a game some session started, or one a command has driven, closes
+itself. One you start and play yourself never does. `-Dmarionette.idle=1h`, or `MARIONETTE_IDLE`, sets another limit
+for a game as it starts, and 0 turns it off. A server started through a script that restarts it, such as the pack's own
+`startserver`, only comes back up, so run the java line itself.
+
+### Several games from one folder
+
 `--instance b` makes `run/client-b` on first use, sharing `mods/` and `config/` with `run/client` but with its own
 saves, logs and options. It builds and starts through Gradle like a plain launch (an init script moves the task's
 working folder), or from the recorded command with `--replay`. Both games run off the same build, so rebuilding while
@@ -353,6 +376,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |
 | copying a jar into a `mods/` folder another session's game is running from | `mods-in-use` first, and `launch --install`, which won't change a jar under a running game |
+| a game that closed itself in the middle of a long quiet test | `keep --for 3h`, or `launch --keep 3h` |
 | deleting an `--instance` folder by hand | `instances --remove`, which never follows a link into the base |
 | sitting out a command's timeout on a hung game | nothing, a call stops with `stalled` and the stuck threads' stacks after 60 seconds without a frame |
 | `until [ -s report.log ]; do sleep 10; done` after a chat command | `wait-for --file report.log`, `--matches REGEX` for a line in a file written bit by bit |

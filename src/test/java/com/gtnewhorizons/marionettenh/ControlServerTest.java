@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.IdleTimer;
 import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.ControlServer;
@@ -44,6 +45,7 @@ class ControlServerTest {
     private final java.util.concurrent.CountDownLatch waitCancelled = new java.util.concurrent.CountDownLatch(1);
     private volatile Thread commandThread;
     private Thread pump;
+    private final IdleTimer idle = new IdleTimer(-1);
 
     @BeforeEach
     void start() throws Exception {
@@ -80,6 +82,7 @@ class ControlServerTest {
         Dispatcher dispatcher = new Dispatcher(handlers);
         File gameDir = temp.toFile();
         server = new ControlServer(dispatcher, () -> Collections.singletonMap("mod", "test"), gameDir);
+        server.setIdleTimer(idle);
         server.start(0);
         control = ControlFile.read(ControlFile.location(gameDir));
         pump = new Thread(() -> {
@@ -125,6 +128,22 @@ class ControlServerTest {
         assertFalse(
             ControlFile.location(gameDir)
                 .isFile());
+    }
+
+    /** Only commands that drive the game keep it open. A forgotten monitor polls for as long as nobody stops it. */
+    @Test
+    void aWatcherDoesNotCountAsUsingTheGame() throws Exception {
+        try (Client client = new Client()) {
+            client.call("hello", Collections.emptyMap(), control.token);
+            client
+                .send("{\"id\":1,\"cmd\":\"events\",\"args\":{},\"alerts\":false,\"token\":\"" + control.token + "\"}");
+            assertTrue(
+                client.in.readLine()
+                    .contains("true"));
+            assertEquals(-1, idle.closesInMs(), "nothing has driven this game yet, so the timer isn't running");
+            client.call("state", Collections.emptyMap(), control.token);
+            assertEquals(IdleTimer.LIMIT_MS, idle.closesInMs());
+        }
     }
 
     private final class Client implements AutoCloseable {

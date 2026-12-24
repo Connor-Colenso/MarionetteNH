@@ -17,7 +17,10 @@ import org.apache.logging.log4j.Logger;
 
 import com.gtnewhorizons.marionettenh.Tags;
 import com.gtnewhorizons.marionettenh.command.Clock;
+import com.gtnewhorizons.marionettenh.command.Durations;
 import com.gtnewhorizons.marionettenh.command.FileWait;
+import com.gtnewhorizons.marionettenh.command.IdleClosed;
+import com.gtnewhorizons.marionettenh.command.IdleTimer;
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
@@ -46,6 +49,11 @@ public final class ServerRuntime {
     private final ControlServer server;
     private volatile long ticks;
     private volatile Thread serverThread;
+    private final IdleTimer idle = IdleTimer.fromEnvironment(System.getenv());
+    private volatile int players;
+    private boolean closing;
+    private boolean saidClosing;
+    private boolean idleFailureLogged;
     private static final long STALL_MS = 2000;
     private static final int STACK_FRAMES = 64;
 
@@ -53,12 +61,14 @@ public final class ServerRuntime {
         this.gameDir = gameDir;
         dispatcher = new Dispatcher(handlers());
         server = new ControlServer(dispatcher, this::hello, gameDir);
+        server.setIdleTimer(idle);
     }
 
     /** Everything a dedicated server answers. The table's onDedicated flags are tested against this. */
     public Map<String, Handler> handlers() {
         Map<String, Handler> h = new LinkedHashMap<>();
         h.put("quit", this::quit);
+        h.put("keep", args -> keep(idle, args));
         h.put("state", this::state);
         h.put("logs", args -> LogReader.read(gameDir, args));
         h.put("wait-for", this::waitFor);
@@ -82,12 +92,26 @@ public final class ServerRuntime {
         } catch (IOException e) {
             LOG.error("Could not open the Marionette control socket", e);
         }
-        announce(gameDir);
+        announce(gameDir, idle);
     }
 
     /** Both sides, once the socket is open: whose game this is. */
-    public static void announce(File gameDir) {
-        OwnerFile.claimForGame(gameDir, System.getenv(), pid());
+    public static void announce(File gameDir, IdleTimer idle) {
+        IdleClosed.clear(gameDir);
+        // Only a game some session started may close itself, or one a command drives later on
+        if (OwnerFile.claimForGame(gameDir, System.getenv(), pid()) != null) idle.arm();
+    }
+
+    /** The keep command, the same on both sides. */
+    public static Object keep(IdleTimer idle, Map<String, Object> args) {
+        if (args.containsKey("for")) {
+            long ms = Durations.parse((String) args.get("for"));
+            if (ms <= 0) throw new CommandException("bad_args", "keep --for needs some time, --off lets it go");
+            idle.keep(ms);
+        } else if (Boolean.TRUE.equals(args.get("off"))) {
+            idle.keep(0);
+        }
+        return idle.describe();
     }
 
     public static long pid() {
@@ -114,6 +138,8 @@ public final class ServerRuntime {
         out.put("deobf", Hotswap.isDev());
         out.put("redefinition", Clock.redefinition());
         Clock.stamp(out);
+        out.put("idle", idle.describe());
+        out.put("players", (long) players);
         long lastPump = dispatcher.lastPumpMs();
         out.put("serverThreadRunning", lastPump != 0);
         long age = lastPump == 0 ? -1 : System.currentTimeMillis() - lastPump;
@@ -140,6 +166,37 @@ public final class ServerRuntime {
         }
         ticks++;
         pump(Phase.CLIENT_END);
+        try {
+            closeWhenIdle();
+        } catch (Throwable t) {
+            // Must never take the server down, or not this way
+            if (!idleFailureLogged) LOG.error("Marionette could not check how long the server has been idle", t);
+            idleFailureLogged = true;
+        }
+    }
+
+    private void closeWhenIdle() {
+        MinecraftServer minecraft = MinecraftServer.getServer();
+        if (minecraft == null || closing) return;
+        players = minecraft.getConfigurationManager().playerEntityList.size();
+        boolean due = idle.step(System.currentTimeMillis(), players > 0, false);
+        if (due) {
+            closing = true;
+            LOG.warn(
+                "Nothing has used this server for {}, so Marionette is saving and closing it. keep --for 3h holds one"
+                    + " open",
+                Durations.format(idle.idleMs()));
+            IdleClosed.write(gameDir, idle.idleMs());
+            minecraft.initiateShutdown();
+            return;
+        }
+        boolean soon = idle.closingSoon();
+        if (soon && !saidClosing) {
+            LOG.warn(
+                "Nothing is using this server, so Marionette closes it in {}",
+                Durations.format(idle.closesInMs()));
+        }
+        saidClosing = soon;
     }
 
     private void pump(Phase phase) {

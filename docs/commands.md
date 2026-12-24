@@ -28,7 +28,7 @@ Answered on the socket thread, it never touches game state.
 
 Also works on a dedicated server.
 
-Returns: Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is pumping, how long since its last frame, and its stack when it looks stuck. label is what Marionette put in the title bar, trouble the death, crash or error screen open now (see monitor).
+Returns: Mod, Minecraft and Java versions, game folder, input backend, whether the client thread is pumping, how long since its last frame, and its stack when it looks stuck. label is what Marionette put in the title bar, trouble the death, crash or error screen open now (see monitor). idle says how long nothing has used the game and when it closes because of that, see keep, and a server adds players.
 
 ```bash
 marionette hello
@@ -53,6 +53,7 @@ Answered by the CLI itself, no running game needed.
 | `--sound` | boolean | no | `false` | Keep the game's sound on. By default it starts muted, saved in options.txt as well, and hello says muted. |
 | `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
+| `--keep` | string | no |  | Hold the game open for this long whether anything uses it or not, such as 3h, see keep. For a long test nobody sends commands to. Without it an idle game closes itself. |
 | `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
 | `--without-mod` | string | no |  | Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch. Refused while another game loads from the same mods/, see mods-in-use. |
 | `--with-mod` | string | no |  | With replay: jars, comma separated, to load this run in place of the pack's own jars of the same mods, to compare a fix with what the pack ships. The pack's go back on stop or the next launch. Refused while another game loads from the same mods/. A change to method bodies alone is quicker with hotswap --from. For a server and a client, launch each with it. |
@@ -93,6 +94,27 @@ Returns: stopped, forced and seconds, and restoredMods when launch --without-mod
 marionette stop
 ```
 
+### `keep`
+
+Hold this game open, or see when it would close. A game a session started, or a command has driven, saves and closes itself once nothing has used it for 30 minutes: no commands, no players on a server. A client whose mouse and keyboard are unlocked gets 2 hours without a key, click or mouse move. The title bar and the log count down the last 5 minutes. monitor and hello don't count as use, a command that is still running does, and a client driven only through its server needs this. A game you start yourself and never drive stays open. -Dmarionette.idle=1h (or MARIONETTE_IDLE) changes both limits, 0 turns them off.
+
+MCP tool: `keep`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--for` | string | no |  | How long from now, such as 45m, 3h or 1h30m, at most a week. |
+| `--off` | boolean | no | `false` | Take back an earlier keep. The usual limit starts over. |
+
+Give at most one of `for`, `off`.
+
+Returns: idleSeconds, limitSeconds, keptSeconds and closesInSeconds, which is null when it won't close by itself. closingSoon in the last 5 minutes.
+
+```bash
+marionette keep --for 3h
+```
+
 ### `mods-in-use`
 
 List the live games loading their mods from this game folder's mods/, which --instance and --username folders share with their base, whichever session they belong to. Run it before copying a jar into a mods/ folder by hand: a jar changed under a running game breaks it.
@@ -128,7 +150,7 @@ marionette --dir run/fullpack/Client instances --remove titletest
 
 ### `monitor`
 
-Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a death, disconnect, crash or error screen, or a singleplayer join stuck for a minute), ready when a load finishes, world_load, world_unload, connected, disconnected, crash_report for a new report, stalled when the client thread stops drawing for 10 seconds, log for --log matches, and exited. Made for Claude Code's Monitor tool, which turns each line into a notification, or a background run with --until that ends on the first one. Only reads, so it also works on another session's game, and it never takes the alerts meant for whoever drives it. Over MCP the lines come back together at the end.
+Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a death, disconnect, crash or error screen, or a singleplayer join stuck for a minute), ready when a load finishes, world_load, world_unload, connected, disconnected, crash_report for a new report, stalled when the client thread stops drawing for 10 seconds, closing_soon when an idle game is about to close itself (see keep), log for --log matches, and exited. Made for Claude Code's Monitor tool, which turns each line into a notification, or a background run with --until that ends on the first one. Only reads, so it also works on another session's game, and it never takes the alerts meant for whoever drives it. Over MCP the lines come back together at the end.
 
 MCP tool: `monitor`
 

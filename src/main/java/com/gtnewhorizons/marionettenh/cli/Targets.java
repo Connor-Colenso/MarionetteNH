@@ -15,6 +15,7 @@ import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
+import com.gtnewhorizons.marionettenh.command.IdleClosed;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 
 /**
@@ -451,7 +452,7 @@ final class Targets implements Closeable {
             Connection connection = connections.get(key);
             if (connection == null) {
                 ControlFile control = readControl(gameDir);
-                if (control == null && lost && !spec.offline) {
+                if (control == null && lost && !spec.offline && IdleClosed.describe(gameDir) == null) {
                     // Not "not running": it was, and went away while this command ran
                     return Launcher.failure(
                         "game_exited",
@@ -502,7 +503,11 @@ final class Targets implements Closeable {
 
     private static Map<String, Object> offlineOrFail(CommandSpec spec, Map<String, Object> args, File gameDir,
         String why) {
-        if (!spec.offline) return Launcher.failure("not_running", why);
+        if (!spec.offline) {
+            String idle = IdleClosed.describe(gameDir);
+            return Launcher
+                .failure("not_running", idle == null ? why : "no game is running in " + gameDir + ", " + idle);
+        }
         try {
             Map<String, Object> result = LogReader.read(gameDir, args);
             result.put("offline", Boolean.TRUE);

@@ -19,6 +19,8 @@ README.md explains how it works and `docs/commands.md` is the full command refer
   commands (dumps, profiles, hotswap) don't count as a hang. `--stall SECONDS` changes the limit.
 - Trouble (death, crash, disconnect, error screens) stops waits at once and rides along on the next reply as `alerts`.
   Read them before carrying on.
+- Stop your games when you're done with them. One nothing has used for 30 minutes saves and closes itself (2 hours for a
+  client with its input unlocked). For a longer quiet spell use `keep --for 3h`, or `launch --keep 3h`.
 - Several sessions can share this checkout: a game belongs to the session that launched it. Use `launch --instance NAME`
   for a game of your own rather than `--take-over`.
 
