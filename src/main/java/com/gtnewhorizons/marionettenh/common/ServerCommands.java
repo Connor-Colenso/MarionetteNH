@@ -169,6 +169,7 @@ public final class ServerCommands {
     private Object command(Map<String, Object> args) {
         String text = (String) args.get("text");
         String warning = opWarning(text);
+        if (warning == null) warning = tpWarning(text);
         Capture capture = new Capture(server().worldServers[0]);
         int result = server().getCommandManager()
             .executeCommand(capture, text);
@@ -213,6 +214,36 @@ public final class ServerCommands {
             + m.group(2)
             + ("deop".equalsIgnoreCase(m.group(1)) ? " --remove" : "")
             + " instead";
+    }
+
+    private static final Pattern TP_COMMAND = Pattern
+        .compile("^/?tp\\s+(?:(\\S+)\\s+)?(\\S+)\\s+(-?\\d+)\\s+(\\S+)\\s*$", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Vanilla adds half a block to a whole number, y included, so the player starts in the air and a check straight
+     * after finds them out of place. It works on the second go, which makes it look like a flaky setup step.
+     */
+    public static String tpWarning(String text) {
+        Matcher m = TP_COMMAND.matcher(text.trim());
+        if (!m.matches()) return null;
+        String y = m.group(3);
+        return "vanilla tp adds half a block to a whole number, so this puts them at y " + y
+            + ".5 and they fall the rest. marionette tp"
+            + (m.group(1) == null ? "" : " --player " + m.group(1))
+            + " --x "
+            + centred(m.group(2))
+            + " --y "
+            + y
+            + " --z "
+            + centred(m.group(4))
+            + " puts their feet exactly there, or write "
+            + y
+            + ".0";
+    }
+
+    /** A whole number as vanilla's tp takes it, the middle of the block. */
+    private static String centred(String coordinate) {
+        return coordinate.matches("-?\\d+") ? String.valueOf(Integer.parseInt(coordinate) + 0.5) : coordinate;
     }
 
     // ---- op ----
