@@ -1129,7 +1129,7 @@ Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--path` | string | no |  | Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, "quoted text", enum names, fluid:amount or a quoted modid:name@meta{nbt}*count for an item, and a varargs method takes its extra arguments as they are, like openRecipeGui("id") or format("key", 5). Empty shows the root. |
+| `--path` | string | no |  | Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, "quoted text", enum names, fluid:amount or a quoted modid:name@meta{nbt}*count for an item, and a varargs method takes its extra arguments as they are, like openRecipeGui("id") or format("key", 5). For a method that wants a live object there are @player, @player:Name, @world, @world:dim, @tile:x:y:z, @tile:x:y:z:dim, @server, @class:full.Name and @root, each with a path after it if need be: canInteractWith(@player), get(@root.field) or @class:full.Name#FIELD. 5b, 5s and 5L are a byte, short and long for a map key. Empty shows the root. |
 | `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
 | `--class` | string | no |  | For root class, the class whose static members to read. |
 | `--side` | server \| client | no | `server` | Which thread and world to read. |

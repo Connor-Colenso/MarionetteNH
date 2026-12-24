@@ -55,13 +55,26 @@ public final class Peek {
         return out;
     }
 
+    /** Where the path being walked started, for @root in a call's arguments. */
+    private static final ThreadLocal<Object> ROOT = new ThreadLocal<>();
+
     static Object walk(Object root, String path) throws ReflectiveOperationException {
-        Object current = root;
-        if (path == null || path.isEmpty()) return current;
-        for (String token : split(path)) {
-            current = step(current, token);
+        if (path == null || path.isEmpty()) return root;
+        return walk(root, split(path));
+    }
+
+    private static Object walk(Object root, List<String> tokens) throws ReflectiveOperationException {
+        Object outer = ROOT.get();
+        ROOT.set(root);
+        try {
+            Object current = root;
+            for (String token : tokens) current = step(current, token);
+            return current;
+        } finally {
+            // An argument can have a path of its own, which walks from somewhere else half way through this one
+            if (outer == null) ROOT.remove();
+            else ROOT.set(outer);
         }
-        return current;
     }
 
     /** Splits on dots that aren't inside brackets or quotes. */
@@ -200,9 +213,12 @@ public final class Peek {
             .isEmpty()) return out;
         StringBuilder token = new StringBuilder();
         boolean quoted = false;
+        int depth = 0;
         for (char c : text.toCharArray()) {
             if (c == '"') quoted = !quoted;
-            if (c == ',' && !quoted) {
+            if (!quoted && (c == '(' || c == '[')) depth++;
+            if (!quoted && (c == ')' || c == ']')) depth--;
+            if (c == ',' && !quoted && depth == 0) {
                 out.add(
                     token.toString()
                         .trim());
@@ -273,12 +289,16 @@ public final class Peek {
         return out.isEmpty() ? null : String.join(" or ", out);
     }
 
-    private static Object[] convert(Class<?>[] types, List<String> args) {
+    private static Object[] convert(Class<?>[] types, List<String> args) throws ReflectiveOperationException {
         Object[] out = new Object[types.length];
         for (int i = 0; i < types.length; i++) {
             String text = args.get(i);
             try {
-                if (types[i] == int.class) out[i] = Integer.parseInt(text);
+                if (text.startsWith("@")) {
+                    Object live = LiveArgs.resolve(ROOT.get(), text);
+                    if (!fits(types[i], live)) return null;
+                    out[i] = live;
+                } else if (types[i] == int.class) out[i] = Integer.parseInt(text);
                 else if (types[i] == long.class) out[i] = Long.parseLong(text);
                 else if (types[i] == short.class) out[i] = Short.parseShort(text);
                 else if (types[i] == byte.class) out[i] = Byte.parseByte(text);
@@ -290,6 +310,7 @@ public final class Peek {
                 // Object parameters, such as format arguments, also take plain numbers and booleans.
                 else if (types[i] == Object.class && text.matches("-?\\d+")) out[i] = Integer.parseInt(text);
                 else if (types[i] == Object.class && text.matches("-?\\d*\\.\\d+")) out[i] = Double.parseDouble(text);
+                else if (types[i] == Object.class && text.matches("-?\\d+[bsL]")) out[i] = sized(text);
                 else if (types[i] == Object.class && (text.equals("true") || text.equals("false")))
                     out[i] = Boolean.parseBoolean(text);
                 else if (types[i].isEnum() && enumConstant(types[i], text) != null)
@@ -298,12 +319,46 @@ public final class Peek {
                 else if (types[i] == ItemStack.class && text.startsWith("\""))
                     out[i] = PacketParts.stack(String.valueOf(unquote(text)));
                 else if (!types[i].isPrimitive() && text.equals("null")) out[i] = null;
+                else if (types[i] == Integer.class) out[i] = Integer.valueOf(text);
+                else if (types[i] == Long.class) out[i] = Long.valueOf(text);
+                else if (types[i] == Short.class) out[i] = Short.valueOf(text);
+                else if (types[i] == Byte.class) out[i] = Byte.valueOf(text);
+                else if (types[i] == Double.class) out[i] = Double.valueOf(text);
+                else if (types[i] == Float.class) out[i] = Float.valueOf(text);
                 else return null;
             } catch (NumberFormatException e) {
                 return null;
             }
         }
         return out;
+    }
+
+    /** Whether a live value can go in a parameter of this type. invoke unboxes and widens the primitives itself. */
+    private static boolean fits(Class<?> type, Object value) {
+        if (!type.isPrimitive()) return value == null || type.isInstance(value);
+        if (value == null) return false;
+        if (type == boolean.class) return value instanceof Boolean;
+        if (type == char.class) return value instanceof Character;
+        if (!(value instanceof Number)) return false;
+        List<Class<?>> widening = Arrays
+            .asList(Byte.class, Short.class, Integer.class, Long.class, Float.class, Double.class);
+        List<Class<?>> primitives = Arrays
+            .asList(byte.class, short.class, int.class, long.class, float.class, double.class);
+        int from = widening.indexOf(value.getClass());
+        return from >= 0 && from <= primitives.indexOf(type);
+    }
+
+    /** A number with its size after it, 5b, 5s or 5L, for a map or list keyed by something other than an int. */
+    private static Object sized(String text) {
+        String digits = text.substring(0, text.length() - 1);
+        switch (text.charAt(text.length() - 1)) {
+            case 'b':
+                return Byte.valueOf(digits);
+            case 's':
+                return Short.valueOf(digits);
+            default:
+                return Long.valueOf(digits);
+        }
     }
 
     private static Object enumConstant(Class<?> type, String text) {
@@ -355,10 +410,11 @@ public final class Peek {
             } else if (container instanceof List) {
                 ((List) container).set(Integer.parseInt(index), value);
             } else if (container instanceof Map) {
+                Object found = null;
                 for (Object key : ((Map) container).keySet()) {
                     if (String.valueOf(key)
                         .equals(unquote(index))) {
-                        ((Map) container).put(key, value);
+                        found = key;
                         break;
                     }
                 }

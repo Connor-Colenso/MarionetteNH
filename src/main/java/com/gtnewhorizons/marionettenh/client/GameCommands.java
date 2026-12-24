@@ -33,6 +33,7 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.Language;
 import net.minecraft.client.resources.LanguageManager;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.event.ClickEvent;
 import net.minecraft.inventory.Slot;
@@ -64,6 +65,7 @@ import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.common.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.Dumps;
+import com.gtnewhorizons.marionettenh.common.LiveArgs;
 import com.gtnewhorizons.marionettenh.common.Peek;
 import com.gtnewhorizons.marionettenh.common.PeekWait;
 import com.gtnewhorizons.marionettenh.common.ServerCommands;
@@ -92,6 +94,18 @@ public final class GameCommands {
 
     public GameCommands(ClientRuntime runtime) {
         this.runtime = runtime;
+        LiveArgs.client = new LiveArgs.ClientSide() {
+
+            @Override
+            public EntityPlayer player() {
+                return mc.thePlayer;
+            }
+
+            @Override
+            public World world() {
+                return mc.theWorld;
+            }
+        };
     }
 
     public Map<String, Handler> handlers() {
