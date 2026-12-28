@@ -54,6 +54,23 @@ class StallTest {
         return hello;
     }
 
+    @Test
+    void aServerCanHangInAClientThatDraws() {
+        Map<String, Object> hello = hello(5);
+        hello.put("lastTickMsAgo", 90_000L);
+        hello.put("serverThreadStack", Arrays.asList("appeng.me.Grid.loop(Grid.java:1)"));
+        Map<String, Object> stalled = Stall.check(hello, 0, 60_000);
+        assertNotNull(stalled);
+        assertEquals(90_000L, stalled.get("lastTickMsAgo"));
+        hello.put("lastTickMsAgo", 30L);
+        assertNull(Stall.check(hello, 0, 60_000));
+        hello.put("lastTickMsAgo", 90_000L);
+        hello.put(
+            "serverThreadStack",
+            Arrays.asList("com.gtnewhorizons.marionettenh.network.Dispatcher.pump(Dispatcher.java:1)"));
+        assertNull(Stall.check(hello, 0, 60_000));
+    }
+
     /**
      * A fake game on a socket: the first connection is the call, which gets answered as the script says, and every
      * other connection is a probe, answered with hello or threads.
@@ -286,6 +303,13 @@ class StallTest {
             "serverThreadStack",
             Arrays.asList("com.gtnewhorizons.marionettenh.network.Dispatcher.pump(Dispatcher.java:101)"));
         assertEquals(null, Stall.check(server, 0, 90_000));
+        // How Java 9 and up write a frame, with the class loader or module first
+        busy.put(
+            "clientThreadStack",
+            Arrays.asList(
+                "java.base/java.lang.Thread.sleep(Thread.java:509)",
+                "Launch//com.gtnewhorizons.marionettenh.network.Dispatcher.pump(Dispatcher.java:101)"));
+        assertEquals(null, Stall.check(busy, 0, 90_000));
         busy.put("clientThreadStack", Arrays.asList("java.lang.Object.wait(Native Method)"));
         assertTrue(Stall.check(busy, 0, 90_000) != null, "a thread stuck anywhere else still counts");
     }

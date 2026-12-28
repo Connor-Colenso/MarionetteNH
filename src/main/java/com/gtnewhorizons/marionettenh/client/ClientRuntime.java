@@ -64,6 +64,10 @@ public final class ClientRuntime {
     private final Deque<Runnable> nextTick = new ArrayDeque<>();
     private volatile Thread clientThread;
     private volatile long clientTicks;
+    private volatile Thread integratedServerThread;
+    private volatile long lastClientTick;
+    /** When the integrated server last had a reason not to tick: none running, or the pause menu. */
+    private volatile long serverExcusedAt;
     private boolean firstTick = true;
     private long fpsWindowStart;
     private int fpsFrames;
@@ -135,7 +139,9 @@ public final class ClientRuntime {
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.START) pumpServerSide();
+        if (event.phase != TickEvent.Phase.START) return;
+        integratedServerThread = Thread.currentThread();
+        pumpServerSide();
     }
 
     public long fps() {
@@ -186,7 +192,37 @@ public final class ClientRuntime {
             }
             out.put("clientThreadStack", stack);
         }
+        describeIntegratedServer(out);
         return out;
+    }
+
+    /**
+     * How long the singleplayer server hasn't run a tick, when it should have. Its thread can hang while the client
+     * goes on drawing, which looks like a world where nothing happens. Pumped while frozen as well, so a freeze isn't
+     * one.
+     */
+    private void describeIntegratedServer(Map<String, Object> out) {
+        Thread thread = integratedServerThread;
+        long excused = serverExcusedAt;
+        // Without a client tick nothing says whether the server has a world to run, and the client's own silence is
+        // reported already
+        if (thread == null || !thread.isAlive()
+            || excused == 0
+            || System.currentTimeMillis() - lastClientTick > STALL_MS) return;
+        long age = System.currentTimeMillis() - Math.max(serverSide.lastPumpMs(), excused);
+        out.put("lastTickMsAgo", age);
+        if (age <= STALL_MS) return;
+        List<String> stack = new ArrayList<>();
+        StackTraceElement[] frames = thread.getStackTrace();
+        for (int i = 0; i < Math.min(STACK_FRAMES, frames.length); i++) stack.add(frames[i].toString());
+        out.put("serverThreadStack", stack);
+    }
+
+    /** Each client tick, so the server's silence only counts while it has a world to run. */
+    private void excuseServer() {
+        lastClientTick = System.currentTimeMillis();
+        if (mc.theWorld == null || !mc.isIntegratedServerRunning() || mc.isGamePaused() && !ticks.frozen())
+            serverExcusedAt = System.currentTimeMillis();
     }
 
     private boolean pinFailureLogged;
@@ -223,6 +259,7 @@ public final class ClientRuntime {
             // An agent's game window is rarely the focused one, and a paused world looks like a hang. Every tick since
             // the options get reloaded later on and would turn it back on
             mc.gameSettings.pauseOnLostFocus = false;
+            excuseServer();
             ticks.onClientTickStart();
             applyPins();
             pump(Phase.CLIENT_START);

@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.function.BiFunction;
 
 /**
- * Whether a game has hung while a call waits on it. A hung client thread never runs the command or its timeout, so
+ * Whether a game has hung while a call waits on it. A hung game thread never runs the command or its timeout, so
  * without this the CLI sits out the whole socket timeout, minutes for a long wait, and learns nothing about why.
  */
 final class Stall {
@@ -19,9 +19,9 @@ final class Stall {
      */
     static Map<String, Object> check(Map<String, Object> hello, long noAnswerMs, long limitMs) {
         if (limitMs <= 0) return null;
-        Map<String, Object> out = new LinkedHashMap<>();
         if (hello == null) {
             if (noAnswerMs < limitMs) return null;
+            Map<String, Object> out = new LinkedHashMap<>();
             out.put("noAnswerMs", noAnswerMs);
             out.put(
                 "message",
@@ -29,28 +29,32 @@ final class Stall {
                     + ", stopped waiting. The JVM may be frozen in a long garbage collection or out of memory");
             return out;
         }
-        String field;
-        String what;
-        if (Boolean.TRUE.equals(hello.get("clientThreadRunning")) && hello.get("lastFrameMsAgo") instanceof Number) {
-            field = "lastFrameMsAgo";
-            what = "the game's client thread hasn't run a frame";
-        } else if (hello.get("lastTickMsAgo") instanceof Number
-            && ((Number) hello.get("lastTickMsAgo")).longValue() >= 0) {
-                field = "lastTickMsAgo";
-                what = "the server hasn't run a tick";
-            } else {
-                return null;
-            }
-        long age = ((Number) hello.get(field)).longValue();
-        Object rawStack = hello.get("clientThreadStack") != null ? hello.get("clientThreadStack")
-            : hello.get("serverThreadStack");
-        List<?> stack = rawStack instanceof List ? (List<?>) rawStack : null;
+        if (Boolean.TRUE.equals(hello.get("clientThreadRunning"))) {
+            Map<String, Object> client = thread(
+                hello,
+                "lastFrameMsAgo",
+                "clientThreadStack",
+                "the game's client thread hasn't run a frame",
+                limitMs);
+            if (client != null) return client;
+        }
+        // A dedicated server's, or the one inside a singleplayer client, which can hang while the client goes on
+        // drawing
+        return thread(hello, "lastTickMsAgo", "serverThreadStack", "the server hasn't run a tick", limitMs);
+    }
+
+    private static Map<String, Object> thread(Map<String, Object> hello, String field, String stackField, String what,
+        long limitMs) {
+        long age = hello.get(field) instanceof Number number ? number.longValue() : -1;
+        if (age < 0) return null;
+        List<?> stack = hello.get(stackField) instanceof List<?>list ? list : null;
         // A thread inside one of Marionette's own commands, a dump or a profile say, is busy rather than hung, and the
         // game's socket thread answers that command's own timeout whatever the game thread is doing.
         if (ownCommand(stack)) return null;
         boolean slow = Connection.slowFrame(stack);
         long limit = slow ? Math.max(limitMs, Connection.SLOW_STALL_MS) : limitMs;
         if (age < limit) return null;
+        Map<String, Object> out = new LinkedHashMap<>();
         out.put(field, age);
         out.put("limitMs", limit);
         if (slow) out.put("slowWork", "loading a world or reloading resources, which gets a longer limit");
@@ -95,7 +99,10 @@ final class Stall {
         for (Object frame : stack) {
             String text = String.valueOf(frame);
             for (String pump : PUMP_FRAMES) {
-                if (text.startsWith(pump)) return true;
+                // Java 9 and up put the class loader or module in front, as in Launch//com.gtnewhorizons...
+                if (text.startsWith(pump, text.lastIndexOf('/', text.indexOf('(') < 0 ? 0 : text.indexOf('(')) + 1)) {
+                    return true;
+                }
             }
         }
         return false;

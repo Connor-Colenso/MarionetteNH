@@ -261,6 +261,7 @@ def main():
     verify_new()
     verify_added()
     verify_alerts()
+    verify_responsive()
     if args.gt:
         verify_gregtech_machine()
         verify_multiblock()
@@ -770,26 +771,27 @@ def verify_alerts():
     check(types[:2] == ["monitoring", "connected_to_game"], f"monitor connects ({types[:3]})")
     check(lines and (lines[-1].get("result") or {}).get("stopped") == "timeout", "monitor stops on its timeout")
 
-    # stalled: a client thread asleep for 15s stops a command at a 4s limit, with the stack, and the game comes back
-    sleeper = subprocess.Popen(["java", "-jar", CLI, "--dir", args.dir, "--stall", "4", "peek", "--root", "class",
-                                "--class", "java.lang.Thread", "--side", "client", "--path", "sleep(15000)"],
+    # stalled: a server asleep for 8s a tick under a client that goes on drawing stops a command at a 4s limit, with the stack
+    must("watch", "--root", "class", "--class", "java.lang.Thread", "--path", "sleep(8000)", "--name", "hang")
+    started = time.time()
+    stalled = mar("--stall", 4, "player")
+    took = time.time() - started
+    error = stalled.get("error") or {}
+    check(error.get("code") == "stalled" and took < 12, f"a hung server stops a command ({error.get('code')}, {took:.1f}s)")
+    server = [t for t in error.get("threads", []) if t.get("name") == "Server thread"]
+    check(bool(server) and any("sleep" in frame for frame in server[0].get("stack", [])), "with the server thread's stack")
+    check(mar("--stall", 4, "state").get("ok"), "the client still answers meanwhile")
+    must("watch", "--stop", "--name", "hang")
+    check(must("player").get("health", 0) > 0, "the server runs again after the stall")
+
+    # a client busy with one of Marionette's own commands isn't hung, the next command waits its turn
+    sleeper = subprocess.Popen(["java", "-jar", CLI, "--dir", args.dir, "--stall", "3", "peek", "--root", "class",
+                                "--class", "java.lang.Thread", "--side", "client", "--path", "sleep(6000)"],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     time.sleep(1)
-    started = time.time()
-    done = subprocess.run(["java", "-jar", CLI, "--dir", args.dir, "--stall", "4", "state"],
-                          capture_output=True, text=True, encoding="utf-8")
-    took = time.time() - started
-    stalled = json.loads(done.stdout) if done.stdout.strip() else {}
-    error = stalled.get("error") or {}
-    check(error.get("code") == "stalled" and took < 12, f"a hung client stops a command ({error.get('code')}, {took:.1f}s)")
-    client = [t for t in error.get("threads", []) if t.get("name") == "Client thread"]
-    check(bool(client) and any("sleep" in frame for frame in client[0].get("stack", [])), "with the client thread's stack")
+    waited = mar("--stall", 3, "state")
+    check(waited.get("ok"), f"a busy client isn't taken for a hung one ({code_of(waited)})")
     sleeper.communicate(timeout=60)
-    for _ in range(30):
-        if 0 <= must("hello").get("lastFrameMsAgo", -1) < 2000:
-            break
-        time.sleep(1)
-    check(must("state")["player"]["health"] > 0, "the game runs again after the stall")
 
     # mods-in-use: this game is listed, so its mods folder isn't free
     used = must("mods-in-use")

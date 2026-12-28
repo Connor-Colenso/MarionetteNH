@@ -70,6 +70,7 @@ final class Monitor {
     private boolean saidWaiting;
     private boolean running;
     private boolean stalled;
+    private boolean serverStalled;
     private boolean saidClosing;
     private boolean saidIdle;
     private final long idleSeconds;
@@ -190,6 +191,23 @@ final class Monitor {
             long frameAge = state.get("lastFrameMsAgo") instanceof Number
                 ? ((Number) state.get("lastFrameMsAgo")).longValue()
                 : 0;
+            // The server's own thread, a dedicated server's or the one a singleplayer client has inside it
+            Object serverStack = state.get("serverThreadStack");
+            long tickAge = state.get("lastTickMsAgo") instanceof Number age
+                && !Stall.ownCommand(serverStack instanceof List<?>list ? list : null) ? age.longValue() : 0;
+            if (tickAge > STALL_MS && !serverStalled) {
+                serverStalled = true;
+                Map<String, Object> stall = line("stalled");
+                stall.put("thread", "server");
+                stall.put("lastTickMsAgo", tickAge);
+                if (serverStack != null) stall.put("serverThreadStack", serverStack);
+                emit(stall);
+                return;
+            }
+            if (tickAge <= STALL_MS && serverStalled) {
+                serverStalled = false;
+                emit(line("recovered"));
+            }
             if (frameAge > STALL_MS && !stalled) {
                 stalled = true;
                 Map<String, Object> stall = line("stalled");

@@ -201,11 +201,12 @@ local connection never times out on its own. Each one is trouble, and three thin
 crash screen, and with `trouble` when it comes up on one. Nearly every reply has `trouble` while such a screen is open.
 
 A game that hangs is caught too. A hung client thread never gets to a command or its timeout, so while a command waits
-for its reply the CLI checks every few seconds that the game still runs frames (ticks, for a server). Once it hasn't for
-60 seconds, the command stops with code `stalled` and the stacks of the client and server threads, which is usually
-enough to see the deadlock. Loading a world or reloading resources gets 300 seconds, since both run no frames for a
-while in a full pack, and a thread busy with one of Marionette's own commands (a dump, a profile) isn't hung at all, so
-that command's own timeout is what ends the wait. `--stall SECONDS` or `MARIONETTE_STALL_SECONDS` changes the limit, 0 turns it off. The command
+for its reply the CLI checks every few seconds that the game still runs frames, and that its server still runs ticks. A
+singleplayer server can hang on its own while the client goes on drawing. Once it hasn't for 60 seconds, the command
+stops with code `stalled` and the stacks of the client and server threads, which is usually enough to see the deadlock.
+Loading a world or reloading resources gets 300 seconds, since both run no frames for a while in a full pack, and a
+thread busy with one of Marionette's own commands (a dump, a profile) isn't hung at all, so that command's own timeout
+is what ends the wait. `--stall SECONDS` or `MARIONETTE_STALL_SECONDS` changes the limit, 0 turns it off. The command
 may still run if the game comes back, and its late reply is dropped rather than taken for the next one.
 
 A wait also stops when what it waits on has failed. `wait-for` on a screen, event, item, log line, peek value or
@@ -222,14 +223,14 @@ bin/marionette wait-for --file run/client/multicalc-parity.log --matches "^Check
 ```
 
 To hear about it without asking, `monitor` prints a JSON line for each thing worth knowing as it happens: trouble,
-`ready` when a load finishes, world changes, a new crash report, `stalled` when the client thread stops drawing, log
-lines matching `--log`, `idle` once nothing has sent the game a command for a minute (`--idle SECONDS`), and `exited`,
-which also covers a launch that died before its game was up and has the end of its log. Started before the launch, it
-needs `--dir`, as there's no game to find yet. Run it with whatever your agent has for turning a program's lines into
-notifications, or in the background with `--until` so it ends on the first one. It only reads, so it works on another
-session's game and never takes the alerts meant for whoever drives it. Alerts belong to the game they happened in,
-so with several sessions each one only hears about its own games, and `monitor` with no `--dir` picks the caller's own
-game like every other command.
+`ready` when a load finishes, world changes, a new crash report, `stalled` when the client stops drawing or the server
+stops ticking for 10 seconds, log lines matching `--log`, `idle` once nothing has sent the game a command for a minute
+(`--idle SECONDS`), and `exited`, which also covers a launch that died before its game was up and has the end of its
+log. Started before the launch, it needs `--dir`, as there's no game to find yet. Run it with whatever your agent has
+for turning a program's lines into notifications, or in the background with `--until` so it ends on the first one. It
+only reads, so it works on another session's game and never takes the alerts meant for whoever drives it. Alerts belong
+to the game they happened in, so with several sessions each one only hears about its own games, and `monitor` with no
+`--dir` picks the caller's own game like every other command.
 
 ```bash
 bin/marionette monitor --until trouble,exited
