@@ -25,6 +25,7 @@ import com.gtnewhorizons.marionettenh.MarionetteNH;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
@@ -142,7 +143,8 @@ public final class TickRecorder {
 
         private static boolean registered;
 
-        @SubscribeEvent
+        // First, since tick-warp runs its extra ticks inside its own listener and moves the tick counter on
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
         public void onServerTick(TickEvent.ServerTickEvent event) {
             TickRecorder recorder = running;
             if (event.phase != TickEvent.Phase.END || recorder == null || recorder.stoppedBecause != null) return;

@@ -19,6 +19,7 @@ import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.server.CommandException;
 
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
@@ -170,7 +171,8 @@ public final class Watch {
         return b.toString();
     }
 
-    @SubscribeEvent
+    // First, since tick-warp runs its extra ticks inside its own listener and moves the tick counter on
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || watchers.isEmpty()) return;
         MinecraftServer server = MinecraftServer.getServer();
