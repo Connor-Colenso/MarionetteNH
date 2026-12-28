@@ -7,6 +7,14 @@ on:
   push:
     branches: [ master, main ]
 
+# What the shared workflow's jobs ask for. GTNH's repos allow it by default, but one of your own may be read only by
+# default, and GitHub then refuses the whole run before any job starts.
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+  statuses: write
+
 jobs:
   build-and-test:
     uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@master
