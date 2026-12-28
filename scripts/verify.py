@@ -925,6 +925,7 @@ def verify_responsive():
     refused = budgeted(20, "stop", "--timeout", 120)
     check(code_of(refused) == "too_long", f"a command that would outlast the run is refused first ({code_of(refused)})")
 
+    verify_chunk()
     verify_restore_place()
     verify_targeted_clicks()
     verify_play()
@@ -966,6 +967,26 @@ def verify_play():
         must("command", "--text", f"gamemode 1 {me['name']}")
         mar("fill", *floor, "--z", z - 1, "--z2", z + 20, "--block", "air")
         mar("tp", "--x", me["x"], "--y", me["y"] - 1.62, "--z", me["z"])
+
+
+def verify_chunk():
+    """chunk, on one far from any player, and --load false."""
+    far = ["--x", 6000, "--z", 6000]
+    looked = must("chunk", *far)
+    unread = mar("block", *far, "--y", 60, "--load", "false")
+    check(looked.get("loaded") is False and code_of(unread) == "not_loaded" and must("chunk", *far)["loaded"] is False,
+          f"looking at an unloaded chunk leaves it alone ({code_of(unread)})")
+    must("chunk", *far, "--follow")
+    must("block", *far, "--y", 60)
+    log = must("chunk", *far).get("log") or [{}]
+    check(log[-1].get("event") == "load" and "loadChunk" in str(log[-1].get("stack")),
+          "chunk --follow says what loaded it")
+    gone = mar("chunk", *far, "--unload")
+    check(gone.get("ok") and gone["result"].get("loadedNow") is False, f"chunk --unload unloads it ({code_of(gone)})")
+    must("chunk", *far, "--forget")
+    here = mar("chunk", "--unload")
+    check(code_of(here) == "chunk_in_use" and here["error"].get("players"), f"not one in view ({code_of(here)})")
+    check(must("chunk", "--resend").get("sent") is True, "chunk --resend sends it again")
 
 
 def verify_restore_place():

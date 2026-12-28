@@ -141,6 +141,46 @@ public final class WorldSpecs {
             .example("marionette chunk-load --x -1560 --z 350 --radius 1")
             .build(),
         CommandSpec.of(
+            "chunk",
+            CommandTable.WORLD,
+            "Look at one chunk on the server without loading it: whether it's loaded and what keeps it so. Unload it,"
+                + " send it to the client again, or note what loads it. For bugs that need a chunk to go away and come"
+                + " back.")
+            .arg(integer("x", "Block x inside the chunk, with z. Default is where the player stands."))
+            .arg(integer("z", "Block z, with x."))
+            .arg(integer("dim", "Dimension. Default is the player's, or the overworld on a server."))
+            .arg(
+                bool(
+                    "unload",
+                    "Save and unload it the way the game does, then wait to see whether something loads it again."
+                        + " Refused with chunk_in_use while a player has it in view or a ticket holds it.")
+                            .def(Boolean.FALSE))
+            .arg(
+                integer("settle-ticks", "With unload, how long to watch for it coming back.").def(20L)
+                    .range(0, 1200))
+            .arg(
+                number(
+                    "timeout",
+                    "With unload, give up after this many seconds. A pack with Hodgepodge holds on to a chunk for 30"
+                        + " seconds after generating it, one that was saved before goes at once.").def(45L))
+            .arg(
+                bool(
+                    "resend",
+                    "Send it to every player who has it in view, tile entities included, as if they had just come near.")
+                        .def(Boolean.FALSE))
+            .arg(
+                bool("follow", "Keep a log of each time it loads, with the code that asked for it, and unloads.")
+                    .def(Boolean.FALSE))
+            .arg(bool("forget", "Stop following it.").def(Boolean.FALSE))
+            .atMostOneOf("unload", "resend", "follow", "forget")
+            .returns(
+                "loaded, populated, tiles, unloading, keptBy (players, tickets by mod, spawn) and log when it's"
+                    + " followed. With unload: unloaded, loadedNow and log, where a load has the stack that asked for"
+                    + " it. With resend: players and sent.")
+            .onDedicated()
+            .example("marionette chunk --x 3000 --z 3000 --unload")
+            .build(),
+        CommandSpec.of(
             "block",
             CommandTable.WORLD,
             "Read a block and its tile entity from the server, and in a client compare it with what the client has.")
@@ -149,6 +189,9 @@ public final class WorldSpecs {
             .arg(integer("z", "Block z."))
             .arg(integer("dim", "Dimension. Default is the player's."))
             .arg(bool("nbt", "Include tile entity NBT.").def(Boolean.TRUE))
+            .arg(
+                bool("load", "Load the chunk if it isn't. With false, an unloaded one fails with not_loaded.")
+                    .def(Boolean.TRUE))
             .returns(
                 "block, meta, tile class, nbt, a gt summary when it's a GT machine and parts for a multipart, with ProjectRed wires and gates decoded: colour, signal or bundled channels, connections as directions, gate type, front and which inputs and outputs are on. In a client also client and sync, the NBT keys that differ between the two sides.")
             .onDedicated()
@@ -178,6 +221,9 @@ public final class WorldSpecs {
                 "peek",
                 CommandTable.WORLD,
                 "Read any field or call a getter on a live object by path. Replaces writing a one-off probe class.")
+            .arg(
+                bool("load", "Load the chunk if it isn't. With false, an unloaded one fails with not_loaded.")
+                    .def(Boolean.TRUE))
             .arg(
                 string(
                     "path",
@@ -383,6 +429,9 @@ public final class WorldSpecs {
             .arg(integer("from", "First slot to list."))
             .arg(integer("to", "Last slot to list."))
             .arg(bool("all", "Include empty slots.").def(Boolean.FALSE))
+            .arg(
+                bool("load", "Load the chunk if it isn't. With false, an unloaded one fails with not_loaded.")
+                    .def(Boolean.TRUE))
             .arg(
                 choice(
                     "side",

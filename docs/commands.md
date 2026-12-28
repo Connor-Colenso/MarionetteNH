@@ -1165,6 +1165,34 @@ Returns: dim, chunk (the centre chunk), forced and alreadyHeld, or released, and
 marionette chunk-load --x -1560 --z 350 --radius 1
 ```
 
+### `chunk`
+
+Look at one chunk on the server without loading it: whether it's loaded and what keeps it so. Unload it, send it to the client again, or note what loads it. For bugs that need a chunk to go away and come back.
+
+MCP tool: `chunk`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x inside the chunk, with z. Default is where the player stands. |
+| `--z` | integer | no |  | Block z, with x. |
+| `--dim` | integer | no |  | Dimension. Default is the player's, or the overworld on a server. |
+| `--unload` | boolean | no | `false` | Save and unload it the way the game does, then wait to see whether something loads it again. Refused with chunk_in_use while a player has it in view or a ticket holds it. |
+| `--settle-ticks` | integer | no | `20` | With unload, how long to watch for it coming back. |
+| `--timeout` | number | no | `45` | With unload, give up after this many seconds. A pack with Hodgepodge holds on to a chunk for 30 seconds after generating it, one that was saved before goes at once. |
+| `--resend` | boolean | no | `false` | Send it to every player who has it in view, tile entities included, as if they had just come near. |
+| `--follow` | boolean | no | `false` | Keep a log of each time it loads, with the code that asked for it, and unloads. |
+| `--forget` | boolean | no | `false` | Stop following it. |
+
+Give at most one of `unload`, `resend`, `follow`, `forget`.
+
+Returns: loaded, populated, tiles, unloading, keptBy (players, tickets by mod, spawn) and log when it's followed. With unload: unloaded, loadedNow and log, where a load has the stack that asked for it. With resend: players and sent.
+
+```bash
+marionette chunk --x 3000 --z 3000 --unload
+```
+
 ### `block`
 
 Read a block and its tile entity from the server, and in a client compare it with what the client has.
@@ -1180,6 +1208,7 @@ Also works on a dedicated server.
 | `--z` | integer | no |  | Block z. |
 | `--dim` | integer | no |  | Dimension. Default is the player's. |
 | `--nbt` | boolean | no | `true` | Include tile entity NBT. |
+| `--load` | boolean | no | `true` | Load the chunk if it isn't. With false, an unloaded one fails with not_loaded. |
 
 Returns: block, meta, tile class, nbt, a gt summary when it's a GT machine and parts for a multipart, with ProjectRed wires and gates decoded: colour, signal or bundled channels, connections as directions, gate type, front and which inputs and outputs are on. In a client also client and sync, the NBT keys that differ between the two sides.
 
@@ -1220,6 +1249,7 @@ Also works on a dedicated server.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
+| `--load` | boolean | no | `true` | Load the chunk if it isn't. With false, an unloaded one fails with not_loaded. |
 | `--path` | string | no |  | Dotted path such as mMetaTileEntity.mEfficiency, list[0] or getStackInSlot(1). Call arguments are numbers, true or false, null, "quoted text", enum names, fluid:amount or a quoted modid:name@meta{nbt}*count for an item, and a varargs method takes its extra arguments as they are, like openRecipeGui("id") or format("key", 5). For a method that wants a live object there are @player, @player:Name, @world, @world:dim, @tile:x:y:z, @tile:x:y:z:dim, @server, @class:full.Name and @root, each with a path after it if need be: canInteractWith(@player), get(@root.field) or @class:full.Name#FIELD. 5b, 5s and 5L are a byte, short and long for a map key. Empty shows the root. |
 | `--root` | tile \| world \| server \| player \| mc \| screen \| class | no | `tile` | Where the path starts. |
 | `--class` | string | no |  | For root class, the class whose static members to read. |
@@ -1439,6 +1469,7 @@ Also works on a dedicated server.
 | `--from` | integer | no |  | First slot to list. |
 | `--to` | integer | no |  | Last slot to list. |
 | `--all` | boolean | no | `false` | Include empty slots. |
+| `--load` | boolean | no | `true` | Load the chunk if it isn't. With false, an unloaded one fails with not_loaded. |
 | `--side` | down \| up \| north \| south \| west \| east | no |  | Also list the slots open from this side. |
 
 Returns: tile, size, stackLimit, filled, and slots with their item, count and NBT. sideSlots with --side.

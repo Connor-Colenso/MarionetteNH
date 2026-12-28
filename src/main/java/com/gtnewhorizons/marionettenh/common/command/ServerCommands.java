@@ -40,6 +40,7 @@ import com.gtnewhorizons.marionettenh.common.network.DropConnection;
 import com.gtnewhorizons.marionettenh.common.network.PacketParts;
 import com.gtnewhorizons.marionettenh.common.network.Packets;
 import com.gtnewhorizons.marionettenh.common.world.ChunkLoading;
+import com.gtnewhorizons.marionettenh.common.world.ChunkTools;
 import com.gtnewhorizons.marionettenh.common.world.Chunks;
 import com.gtnewhorizons.marionettenh.common.world.Coordinates;
 import com.gtnewhorizons.marionettenh.common.world.Inventories;
@@ -77,14 +78,15 @@ public final class ServerCommands {
         h.put("op", this::op);
         h.put("weather", Weather::run);
         h.put("chunk-load", ChunkLoading::run);
+        h.put("chunk", ChunkTools::run);
         h.put("safe", Safety::run);
         h.put("player", PlayerInfo::run);
         h.put("drop-connection", DropConnection::run);
         h.put("tick-warp", TickWarp::run);
         h.put("use-item", UseItem::run);
-        h.put("block", this::block);
+        h.put("block", asLoaded(this::block));
         h.put("scan", this::scan);
-        h.put("peek", this::peek);
+        h.put("peek", asLoaded(this::peek));
         h.put("poke", this::poke);
         h.put("fill", WorldTools::fill);
         h.put("entities", WorldTools::entities);
@@ -97,7 +99,7 @@ public final class ServerCommands {
         h.put("oc-analyze", this::ocAnalyze);
         h.put("oc-call", this::ocCall);
         h.put("redstone", Redstone::run);
-        h.put("inv", Inventories::list);
+        h.put("inv", asLoaded(Inventories::list));
         h.put("inv-set", Inventories::set);
         h.put("watch", Watch::run);
         h.put("record", TickRecorder::run);
@@ -108,6 +110,18 @@ public final class ServerCommands {
         h.put("push-packet", PacketParts::push);
         h.putAll(QuestCommands.handlers());
         return h;
+    }
+
+    /** With --load false, refuses to load the chunk it would read from. */
+    private static Handler asLoaded(Handler handler) {
+        return args -> {
+            boolean aimed = args.get("x") != null && args.get("z") != null
+                && (args.get("root") == null || "tile".equals(args.get("root")));
+            if (aimed && Boolean.FALSE.equals(args.get("load")) && !Chunks.loaded(args)) {
+                throw new CommandException("not_loaded", "that chunk isn't loaded, and load is false");
+            }
+            return handler.run(args);
+        };
     }
 
     /** EnumChatFormatting has this too, but only in a client. */

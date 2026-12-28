@@ -137,6 +137,24 @@ What saves the most time and wrong results in a script like that:
 - `tp` rather than `command --text "tp ..."`, which adds half a block to whole numbers and leaves the player falling.
 - `give --slot` when a screen is open. `--hotbar` also changes the held slot.
 - `poke --undo` at the end, or at the start of the next run after one that was killed.
+- `block`, `inv` and `peek` load the chunk they look at, which can undo what a chunk test just did. `--load false`
+  fails with `not_loaded` instead.
+
+## Chunks
+
+`chunk --x --z` says whether the chunk at those block coordinates is loaded and what keeps it that way: players,
+tickets or spawn. It never loads it. `--unload` puts it through the game's own unload, saving included, then watches
+for 20 ticks (`--settle-ticks`) and lists what happened. If something loads it again the reply has the stack, so a tile
+entity that keeps its own chunk loaded names itself:
+
+```bash
+bin/marionette chunk --x 3000 --z 3000 --unload --settle-ticks 100
+```
+
+A chunk the game has only just generated takes up to 30 seconds in a pack with Hodgepodge, which holds on to those. One
+a player can see, or one with a ticket, is refused with `chunk_in_use`. `--resend` sends a chunk to the players
+watching it again. `--follow` notes every load and unload from then on, a later `chunk` lists them and `--forget` stops
+it.
 
 ## Moving and fighting
 
