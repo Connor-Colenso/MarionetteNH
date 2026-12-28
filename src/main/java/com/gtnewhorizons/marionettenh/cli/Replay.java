@@ -291,37 +291,21 @@ final class Replay {
         if (wanted == null) return null;
         if (!"jbr".equalsIgnoreCase(wanted)) {
             File given = new File(MsysPaths.toNative(wanted));
-            File exe = given.isDirectory() ? executable(given) : given;
+            File home = given.isDirectory() ? Jdks.home(given) : null;
+            File exe = given.isDirectory() ? executable(home == null ? given : home) : given;
             if (!exe.isFile()) throw new IOException("no java at " + exe);
             return exe;
         }
-        File[] jdks = new File(System.getProperty("user.home"), ".gradle/jdks").listFiles(File::isDirectory);
-        if (jdks != null) {
-            for (File jdk : jdks) {
-                String name = jdk.getName()
-                    .toLowerCase();
-                if (!(name.contains("jetbrains") || name.contains("jbr"))) continue;
-                File home = homeInside(jdk);
-                if (home != null && Launcher.majorVersion(home) == record.javaMajor && executable(home).isFile()) {
-                    return executable(home);
-                }
+        for (Jdks.Installed jdk : Jdks.installed(Jdks.folder())) {
+            String name = jdk.name.toLowerCase();
+            if (!(name.contains("jetbrains") || name.contains("jbr"))) continue;
+            if (Launcher.majorVersion(jdk.home) == record.javaMajor && executable(jdk.home).isFile()) {
+                return executable(jdk.home);
             }
         }
         throw new IOException(
             "no JetBrains Runtime " + record.javaMajor
                 + " in ~/.gradle/jdks. A toolchain download with vendor = JETBRAINS puts one there");
-    }
-
-    /** Some Gradle JDK folders hold the JDK one level down. */
-    private static File homeInside(File folder) {
-        if (new File(folder, "release").isFile()) return folder;
-        File[] inside = folder.listFiles(File::isDirectory);
-        if (inside != null) {
-            for (File child : inside) {
-                if (new File(child, "release").isFile()) return child;
-            }
-        }
-        return null;
     }
 
     private static File executable(File home) {

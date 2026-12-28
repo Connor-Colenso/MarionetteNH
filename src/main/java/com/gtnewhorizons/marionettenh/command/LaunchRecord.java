@@ -18,6 +18,8 @@ import java.util.Map;
  */
 public final class LaunchRecord {
 
+    private static final String FIRST_THREAD = "-XstartOnFirstThread";
+
     public final String java;
     public final int javaMajor;
     public final List<String> jvmArgs;
@@ -52,6 +54,7 @@ public final class LaunchRecord {
                 for (String option : toolOptions.trim()
                     .split("\\s+")) jvm.remove(option);
             }
+            if (startedOnFirstThread(System.getenv(), jvmPid())) jvm.add(FIRST_THREAD);
             String command = System.getProperty("sun.java.command", "");
             List<String> words = splitCommand(command);
             Map<String, Object> out = new LinkedHashMap<>();
@@ -74,6 +77,31 @@ public final class LaunchRecord {
         } catch (IOException | RuntimeException e) {
             // Only needed for a second player or another JVM, never worth failing the game over.
         }
+    }
+
+    /**
+     * macOS only opens a window from the process's first thread, which java gives up without this. Its launcher keeps
+     * the option to itself, so it isn't among the JVM arguments, and leaves this variable behind instead. The pid is
+     * in the name since a child process inherits its parent's.
+     */
+    static boolean startedOnFirstThread(Map<String, String> env, String pid) {
+        return "1".equals(env.get("JAVA_STARTED_ON_FIRST_THREAD_" + pid));
+    }
+
+    private static String jvmPid() {
+        return ManagementFactory.getRuntimeMXBean()
+            .getName()
+            .split("@")[0];
+    }
+
+    /** A record from before the option was kept, whose main class can't do without it. */
+    static List<String> withFirstThread(List<String> jvmArgs, String main, boolean mac) {
+        if (!mac || main == null || !main.endsWith(".MainStartOnFirstThread") || jvmArgs.contains(FIRST_THREAD)) {
+            return jvmArgs;
+        }
+        List<String> out = new ArrayList<>(jvmArgs);
+        out.add(FIRST_THREAD);
+        return out;
     }
 
     /**
@@ -114,7 +142,11 @@ public final class LaunchRecord {
         return new LaunchRecord(
             (String) map.get("java"),
             map.get("javaMajor") instanceof Number ? ((Number) map.get("javaMajor")).intValue() : 8,
-            strings(map.get("jvmArgs")),
+            withFirstThread(
+                strings(map.get("jvmArgs")),
+                (String) map.get("main"),
+                System.getProperty("os.name", "")
+                    .startsWith("Mac")),
             (String) map.get("classpath"),
             (String) map.get("main"),
             strings(map.get("args")),

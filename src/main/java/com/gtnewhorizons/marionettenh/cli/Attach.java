@@ -130,14 +130,7 @@ final class Attach {
         candidates.add(home);
         // A Java 8 JDK runs from its jre folder.
         if (home.getParentFile() != null) candidates.add(home.getParentFile());
-        File[] installed = new File(System.getProperty("user.home"), ".gradle/jdks").listFiles(File::isDirectory);
-        if (installed != null) {
-            for (File jdk : installed) {
-                candidates.add(jdk);
-                File[] nested = jdk.listFiles(File::isDirectory);
-                if (nested != null) for (File inner : nested) candidates.add(inner);
-            }
-        }
+        for (Jdks.Installed jdk : Jdks.installed(Jdks.folder())) candidates.add(jdk.home);
         for (File jdk : candidates) {
             boolean attach = new File(jdk, "lib/tools.jar").isFile() || new File(jdk, "jmods/jdk.attach.jmod").isFile();
             if (attach && new File(jdk, WINDOWS ? "bin/java.exe" : "bin/java").isFile()) return jdk;

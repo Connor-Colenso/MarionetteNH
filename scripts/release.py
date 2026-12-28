@@ -149,7 +149,11 @@ def gradle_env():
     if java_major(env.get("JAVA_HOME")) >= 17:
         return env
     best = None
-    for jdk in sorted((Path.home() / ".gradle" / "jdks").glob("*")):
+    jdks = Path.home() / ".gradle" / "jdks"
+    # The home itself, one level down, or a macOS build's Contents/Home
+    homes = [release.parent for pattern in ("*", "*/*", "*/Contents/Home", "*/*/Contents/Home")
+             for release in sorted(jdks.glob(pattern + "/release"))]
+    for jdk in homes:
         major = java_major(jdk)
         # 21 is what this workspace's Gradle runs on, anything else 17+ is only a fallback
         if major == 21:
