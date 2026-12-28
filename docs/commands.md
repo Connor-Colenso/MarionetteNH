@@ -1767,6 +1767,62 @@ marionette oc-call --x 10 --y 4 --z 10 --method getSensorInformation
 marionette oc-call --x 10 --y 4 --z 10 --method getStackInSlot --args '[1]'
 ```
 
+### `oc-run`
+
+Run a Lua script on a real OpenComputers computer in the world and get back what it printed and returned. Point it at an empty spot next to a cable or adapter and it puts a creative computer with OpenOS there, or at a computer you already have. The script has everything OpenOS has, require and all.
+
+MCP tool: `oc_run`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x of the computer case, or of an empty spot for one. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+| `--code` | string | no |  | The script itself. |
+| `--file` | string | no |  | The script, from this file. |
+| `--args` | string | no |  | What the script gets as ..., a JSON list. Objects and lists in it become tables. |
+| `--parts` | string | no |  | More parts to put in first, comma separated, by OpenComputers' own names: redstoneCard1, internetCard, dataCard3. A computer it builds already has the best CPU, memory and graphics card. |
+| `--bare` | boolean | no | `false` | Don't start OpenOS. The script then has only component, computer and unicode, as one on an EEPROM does, and starts at once. |
+| `--restart` | boolean | no | `false` | Run it on a computer that's on, which ends whatever that was doing. |
+| `--timeout` | number | no | `60` | Give up after this many seconds, OpenOS starting included. |
+
+Give exactly one of `code`, `file`.
+
+Returns: built (whether it put the computer there, which stays, switched off), seconds, components (what kinds the script could reach), output (the lines it printed), screens (what the screens it has showed at the end, as oc-screen gives them) and result, the values it returned. The computer's own EEPROM is put back after, and OpenOS taken out again if it had to be lent. Fails with script_error and the Lua traceback, crashed when the computer itself went down, no_start, or timeout, all with the output so far.
+
+```bash
+marionette oc-run --x 10 --y 4 --z 10 --code 'return require("component").gt_machine.getName()'
+marionette oc-run --x 10 --y 4 --z 10 --file monitor.lua --args '["once"]'
+```
+
+### `oc-screen`
+
+Read the text on an OpenComputers screen, and type on its keyboard or touch it, from anywhere and without opening it. Any block of a bigger screen will do.
+
+MCP tool: `oc_screen`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | yes |  | Block x of the screen. |
+| `--y` | integer | yes |  | Block y. |
+| `--z` | integer | yes |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the overworld. |
+| `--type` | string | no |  | Type this first, a key at a time. A new line is Enter. Needs a keyboard next to it. |
+| `--paste` | string | no |  | Paste this, all at once. For long text, which is a tick a letter typed. Not every program takes a paste. |
+| `--touch` | string | no |  | Touch it first, a column and a row from 1, such as "12,5". |
+
+Returns: width, height, on, and lines, without the empty ones at the bottom. After type, paste or touch it waits until the text has stood still for half a second, 10 seconds at most.
+
+```bash
+marionette oc-screen --x 10 --y 5 --z 10
+marionette oc-screen --x 10 --y 5 --z 10 --type $'ls\n'
+```
+
 ## GregTech
 
 ### `gt-machine`

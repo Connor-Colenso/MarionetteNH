@@ -12,6 +12,7 @@ import com.gtnewhorizons.marionettenh.command.table.CodeSpecs;
 import com.gtnewhorizons.marionettenh.command.table.DumpSpecs;
 import com.gtnewhorizons.marionettenh.command.table.GregTechSpecs;
 import com.gtnewhorizons.marionettenh.command.table.ObserveSpecs;
+import com.gtnewhorizons.marionettenh.command.table.OcSpecs;
 import com.gtnewhorizons.marionettenh.command.table.ProfileSpecs;
 import com.gtnewhorizons.marionettenh.command.table.QuestSpecs;
 import com.gtnewhorizons.marionettenh.command.table.RenderSpecs;
@@ -63,6 +64,7 @@ public final class CommandTable {
         all.addAll(WorldSpecs.ALL);
         all.addAll(GregTechSpecs.ALL);
         all.addAll(Ae2Specs.ALL);
+        all.addAll(OcSpecs.ALL);
         all.addAll(QuestSpecs.ALL);
         all.addAll(CodeSpecs.ALL);
         all.addAll(ProfileSpecs.ALL);

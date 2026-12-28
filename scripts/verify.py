@@ -263,6 +263,8 @@ def main():
     verify_alerts()
     verify_responsive()
     verify_lag()
+    if has_mod("OpenComputers"):
+        verify_opencomputers()
     if args.gt:
         verify_gregtech_machine()
         verify_multiblock()
@@ -1072,6 +1074,24 @@ def verify_lag():
     check(after < 600, f"net-lag --off takes it away ({after}ms)")
     refused = mar("drop-connection", "--how", "reset")
     check(code_of(refused) == "singleplayer", f"drop-connection --how reset needs a dedicated server ({code_of(refused)})")
+
+
+def verify_opencomputers():
+    """oc-run and oc-screen, on a computer it builds in the air."""
+    me = must("state").get("player") or {}
+    x, y, z = math.floor(me["x"]) - 4, 225, math.floor(me["z"])
+    at = ["--x", x, "--y", y, "--z", z]
+    try:
+        ran = must("oc-run", *at, "--code", 'print("hi", ...) return 6 * 7, os.getenv("HOME")', "--args", '["there"]')
+        check(ran.get("built") is True and ran.get("result") == [42, "/home"],
+              f"oc-run builds a computer and runs a script on OpenOS ({ran.get('result')}, {ran.get('seconds')}s)")
+        check(any("there" in line for line in ran.get("output", [])), f"and gives what it printed ({ran.get('output')})")
+        bad = mar("oc-run", *at, "--bare", "--code", 'error("oops")')
+        check(code_of(bad) == "script_error" and "oops" in json.dumps(bad), f"oc-run says what went wrong ({code_of(bad)})")
+        nothing = mar("oc-screen", "--x", x, "--y", y + 3, "--z", z)
+        check(not nothing.get("ok"), f"oc-screen refuses a block that isn't a screen ({code_of(nothing)})")
+    finally:
+        must("fill", *at, "--x2", x, "--y2", y, "--z2", z, "--block", "minecraft:air")
 
 
 def has_mod(mod):

@@ -30,7 +30,7 @@ public final class OcCommands {
 
     private OcCommands() {}
 
-    private static void requireOc() {
+    static void requireOc() {
         if (!Loader.isModLoaded("OpenComputers")) {
             throw new CommandException("needs_oc", "OpenComputers is not loaded");
         }
@@ -162,7 +162,7 @@ public final class OcCommands {
     }
 
     /** A computer that's running, belongs to nobody and is on no network. */
-    private static Object context(List<Object> signals) throws ClassNotFoundException {
+    static Object context(List<Object> signals) throws ClassNotFoundException {
         Class<?> type = Class.forName("li.cil.oc.api.machine.Context");
         return Proxy.newProxyInstance(
             type.getClassLoader(),

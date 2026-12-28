@@ -667,34 +667,5 @@ public final class WorldSpecs {
             .returns("recipes, matched (the total before limit) and problems.")
             .onDedicated()
             .example("marionette recipes --output gt.metaitem.01@32642")
-            .build(),
-        CommandSpec.of(
-            "oc-analyze",
-            CommandTable.WORLD,
-            "What an OpenComputers geolyzer's analyze() reports for a block, without building a computer. Fires the same event the geolyzer does, so every mod's handler adds its fields.")
-            .arg(integer("x", "Block x.").required())
-            .arg(integer("y", "Block y.").required())
-            .arg(integer("z", "Block z.").required())
-            .arg(integer("dim", "Dimension. Default is the overworld."))
-            .returns("cancelled and data, the table a Lua script would get.")
-            .onDedicated()
-            .example("marionette oc-analyze --x 10 --y 4 --z 10")
-            .build(),
-        CommandSpec.of(
-            "oc-call",
-            CommandTable.WORLD,
-            "Call a callback on the component OpenComputers gives a computer for a block face, such as getSensorInformation on a GT machine. It runs as for a computer that is on no network, so one that needs its neighbours on it won't work.")
-            .arg(integer("x", "Block x.").required())
-            .arg(integer("y", "Block y.").required())
-            .arg(integer("z", "Block z.").required())
-            .arg(integer("dim", "Dimension. Default is the overworld."))
-            .arg(choice("side", "Face the computer touches.", "down", "up", "north", "south", "west", "east").def("up"))
-            .arg(string("method", "Callback name.").required())
-            .arg(string("args", "What to pass it, a JSON list. Objects and lists in it become tables."))
-            .returns(
-                "environment (the class that answered), result as a script would see it, signals it sent the computer, and the callbacks the block has. Fails with callback_error and what it threw.")
-            .onDedicated()
-            .example("marionette oc-call --x 10 --y 4 --z 10 --method getSensorInformation")
-            .example("marionette oc-call --x 10 --y 4 --z 10 --method getStackInSlot --args '[1]'")
             .build());
 }

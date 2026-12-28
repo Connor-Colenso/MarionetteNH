@@ -61,6 +61,7 @@ import com.gtnewhorizons.marionettenh.compat.gregtech.GtFeed;
 import com.gtnewhorizons.marionettenh.compat.gregtech.GtMachines;
 import com.gtnewhorizons.marionettenh.compat.gregtech.GtOres;
 import com.gtnewhorizons.marionettenh.compat.opencomputers.OcCommands;
+import com.gtnewhorizons.marionettenh.compat.opencomputers.OcComputers;
 import com.gtnewhorizons.marionettenh.network.CommandException;
 import com.gtnewhorizons.marionettenh.network.Dispatcher.Deferred;
 import com.gtnewhorizons.marionettenh.network.Dispatcher.Handler;
@@ -102,6 +103,8 @@ public final class ServerCommands {
         h.put("gt-feed", this::gtFeed);
         h.put("oc-analyze", this::ocAnalyze);
         h.put("oc-call", this::ocCall);
+        h.put("oc-run", OcComputers::run);
+        h.put("oc-screen", OcComputers::screen);
         h.put("ae-network", args -> AeNetworks.network(Chunks.tile(args), args));
         h.put("ae-pattern", args -> AeNetworks.pattern(Chunks.tile(args), args));
         h.put("ae-craft", args -> AeNetworks.craft(Chunks.tile(args), args));

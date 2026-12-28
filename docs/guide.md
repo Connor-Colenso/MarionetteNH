@@ -186,6 +186,18 @@ a combo wins over the plain key, in the world too unless its `context` says othe
 - `drop-connection --how reset` breaks a player's connection off, `--how silence` is a pulled cable that both ends only
   notice after about 20 seconds. Both need a dedicated server.
 
+## OpenComputers
+
+`oc-run` runs a Lua script on a real computer and gives back what it printed and returned. Point it at an empty spot
+next to an adapter or cable and it builds the computer, which takes about four seconds to start OpenOS. `--bare` skips
+OpenOS. It works on a server with nobody on it.
+
+```bash
+marionette oc-run --x 10 --y 4 --z 10 --code 'return require("component").gt_machine.getName()'
+```
+
+`oc-screen` reads a screen's text, and `--type`, `--paste` and `--touch` use it.
+
 ## Recording video and sound
 
 ```bash

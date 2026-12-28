@@ -298,6 +298,12 @@ def main():
         check(pitch == [7], f"oc-call passes arguments ({pitch})")
         wrong = mar("oc-call", *note, "--method", "setPitch", "--args", '["high"]')
         check(not wrong.get("ok") and wrong["error"]["code"] == "callback_error", f"and says what the callback threw ({wrong.get('error')})")
+        # Next to an adapter by the note block, so the script reaches it as a component
+        case = ["--x", sx + 2, "--y", 200, "--z", sz]
+        must("fill", "--x", sx + 1, "--y", 200, "--z", sz, "--x2", sx + 1, "--y2", 200, "--z2", sz, "--block", "OpenComputers:adapter")
+        ran = must("oc-run", *case, "--code", 'local n = require("component").note_block n.setPitch(9) return n.getPitch()')
+        check(ran.get("result") == [9], f"oc-run drives a block through an adapter, with nobody online ({ran.get('result')}, {ran.get('seconds')}s)")
+        must("fill", "--x", sx + 1, "--y", 200, "--z", sz, "--x2", sx + 2, "--y2", 200, "--z2", sz, "--block", "minecraft:air")
         must("fill", *note, "--x2", sx, "--y2", 200, "--z2", sz, "--block", "minecraft:air")
 
     if must("mods", "--filter", "^appliedenergistics2$").get("mods"):
