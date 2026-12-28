@@ -2,8 +2,11 @@ package com.gtnewhorizons.marionettenh.common;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -28,6 +31,8 @@ public final class Peek {
     private static final int MAX_ELEMENTS = 100;
     private static final int MAX_FIELDS = 300;
     private static final int MAX_TEXT = 400;
+    /** How far lists, maps and arrays inside each other are still written out below the depth asked for. */
+    private static final int DEEPEST = -3;
 
     /** A path root that reads static members instead of an instance. */
     public static final class Statics {
@@ -186,6 +191,7 @@ public final class Peek {
         if (open >= 0 && name.endsWith(")")) {
             return invoke(type, owner, name.substring(0, open), arguments(name.substring(open + 1, name.length() - 1)));
         }
+        if (type.isArray() && name.equals("length")) return Array.getLength(current);
         Field field = findField(type, name, isStatic);
         if (field == null) {
             throw new CommandException("not_found", "no field " + name + " on " + type.getName() + nearby(type, name));
@@ -275,7 +281,12 @@ public final class Peek {
                 }
             }
             if (converted == null || !accessible(method)) continue;
-            return method.invoke(owner, converted);
+            try {
+                return method.invoke(owner, converted);
+            } catch (InvocationTargetException e) {
+                // Bare, this said only InvocationTargetException and nothing about what went wrong
+                throw threw(name, e.getCause());
+            }
         }
         String taken = signatures(type, owner, name);
         if (taken != null) {
@@ -286,6 +297,18 @@ public final class Peek {
         throw new CommandException(
             "not_found",
             "no method " + name + "/" + args.size() + " on " + type.getName() + nearby(type, name));
+    }
+
+    private static CommandException threw(String name, Throwable cause) {
+        if (cause instanceof CommandException already) return already;
+        List<Object> stack = new ArrayList<>();
+        for (StackTraceElement frame : cause.getStackTrace()) {
+            if (stack.size() >= 8) break;
+            stack.add(frame.toString());
+        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("stack", stack);
+        return new CommandException("threw", name + " threw " + cause, detail);
     }
 
     /**
@@ -316,6 +339,8 @@ public final class Peek {
                     if (!fits(types[i], live)) return null;
                     out[i] = live;
                 } else if (types[i] == int.class) out[i] = Integer.parseInt(text);
+                // As Java writes one, 5L
+                else if (types[i] == long.class && text.matches("-?\\d+L")) out[i] = sized(text);
                 else if (types[i] == long.class) out[i] = Long.parseLong(text);
                 else if (types[i] == short.class) out[i] = Short.parseShort(text);
                 else if (types[i] == byte.class) out[i] = Byte.parseByte(text);
@@ -521,6 +546,8 @@ public final class Peek {
             if (type == byte.class || type == Byte.class) return Byte.decode(text);
             if (type == double.class || type == Double.class) return Double.parseDouble(text);
             if (type == float.class || type == Float.class) return Float.parseFloat(text);
+            if (type == BigInteger.class && !text.equals("null")) return new BigInteger(text);
+            if (type == BigDecimal.class && !text.equals("null")) return new BigDecimal(text);
             if (type == char.class || type == Character.class) {
                 if (text.length() == 1) return text.charAt(0);
                 throw new CommandException("bad_args", "a char is one character, got " + text);
@@ -588,6 +615,9 @@ public final class Peek {
     static Object view(Object value, int depth) {
         if (value == null || value instanceof Boolean || value instanceof Long) return value;
         if (value instanceof Double || value instanceof Float) return ((Number) value).doubleValue();
+        // Text when it's too big or has a fraction, cut down to a long it's a different number (GT's wireless EU)
+        if (value instanceof BigInteger big) return big.bitLength() < 64 ? (Object) big.longValue() : big.toString();
+        if (value instanceof BigDecimal big) return big.toPlainString();
         if (value instanceof Number) return ((Number) value).longValue();
         if (value instanceof CharSequence || value instanceof Character) return clip(value.toString());
         if (value instanceof Enum) return ((Enum<?>) value).name();
@@ -596,6 +626,11 @@ public final class Peek {
         if (value instanceof ItemStack) return stack((ItemStack) value);
         if (value instanceof FluidStack) return fluid((FluidStack) value);
         if (value instanceof NBTBase) return Nbt.json((NBTBase) value);
+        // One holding itself would go on until the stack ran out, and a few big ones in each other for a very long time
+        if (depth < DEEPEST && (value instanceof Collection || value instanceof Map
+            || value.getClass()
+                .isArray()))
+            return size(value);
         if (value.getClass()
             .isArray()) return array(value, depth);
         if (value instanceof Collection) return collection((Collection<?>) value, depth);
@@ -625,6 +660,14 @@ public final class Peek {
                     .getName());
         out.put("amount", (long) fluid.amount);
         return out;
+    }
+
+    private static String size(Object value) {
+        int size = value instanceof Collection ? ((Collection<?>) value).size()
+            : value instanceof Map ? ((Map<?, ?>) value).size() : Array.getLength(value);
+        return value.getClass()
+            .getSimpleName() + " of "
+            + size;
     }
 
     private static List<Object> array(Object value, int depth) {

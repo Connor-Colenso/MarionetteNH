@@ -457,7 +457,7 @@ public final class ServerCommands {
             "server");
     }
 
-    static Object root(Map<String, Object> args) throws ClassNotFoundException {
+    static Object root(Map<String, Object> args) {
         String root = (String) args.get("root");
         switch (root) {
             case "tile": {
@@ -479,10 +479,16 @@ public final class ServerCommands {
         }
     }
 
-    public static Peek.Statics staticsRoot(Map<String, Object> args) throws ClassNotFoundException {
+    public static Peek.Statics staticsRoot(Map<String, Object> args) {
         String name = (String) args.get("class");
         if (name == null) throw new CommandException("bad_args", "root class needs --class");
-        return new Peek.Statics(Class.forName(name, false, ServerCommands.class.getClassLoader()));
+        try {
+            return new Peek.Statics(Class.forName(name, false, ServerCommands.class.getClassLoader()));
+        } catch (ClassNotFoundException e) {
+            throw new CommandException(
+                "not_found",
+                "no class called " + name + ", give it in full, with $ before an inner class");
+        }
     }
 
     // ---- GregTech ----
