@@ -514,11 +514,7 @@ final class Targets implements Closeable {
                     if (spec.offline || !Owners.listening(control)) {
                         return offlineOrFail(spec, args, gameDir, String.valueOf(e));
                     }
-                    return Launcher.failure(
-                        "not_answering",
-                        "the game in " + gameDir
-                            + " takes no more connections, so its whole process is paused or hung. marionette stop"
-                            + " kills it");
+                    return takesNoMore(gameDir);
                 }
                 connections.put(key, connection);
             }
@@ -539,9 +535,20 @@ final class Targets implements Closeable {
                 // A connection to a game that has since been relaunched, one fresh try
                 drop(gameDir);
                 lost = true;
-                if (attempt > 0) return offlineOrFail(spec, args, gameDir, String.valueOf(e));
+                if (attempt == 0) continue;
+                // A Mac can take a connection a hung game's full queue has no room for and break it a moment later,
+                // which looked like the game had gone
+                if (!spec.offline && Owners.listening(readControl(gameDir))) return takesNoMore(gameDir);
+                return offlineOrFail(spec, args, gameDir, String.valueOf(e));
             }
         }
+    }
+
+    private static Map<String, Object> takesNoMore(File gameDir) {
+        return Launcher.failure(
+            "not_answering",
+            "the game in " + gameDir
+                + " takes no more connections, so its whole process is paused or hung. marionette stop kills it");
     }
 
     static ControlFile readControl(File gameDir) {

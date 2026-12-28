@@ -125,6 +125,32 @@ class HungGameTest {
         assertFalse(Launcher.portTaken(dir));
     }
 
+    /** What a Mac does now and then with a full queue: the connection opens and breaks a moment later. */
+    @Test
+    void connectionsThatBreakAreStillARunningGame(@TempDir File other) throws Exception {
+        try (ServerSocket breaking = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread thread = new Thread(() -> {
+                try {
+                    while (true) {
+                        Socket socket = breaking.accept();
+                        socket.setSoLinger(true, 0);
+                        socket.close();
+                    }
+                } catch (java.io.IOException e) {
+                    // the test is over
+                }
+            });
+            thread.setDaemon(true);
+            thread.start();
+            new ControlFile(breaking.getLocalPort(), "t", other).write();
+            CommandSpec state = CommandTable.get("state");
+            try (Targets targets = new Targets(other.getPath(), 2_000)) {
+                Map<String, Object> reply = targets.call(null, state, state.validate(new LinkedHashMap<>()));
+                assertEquals("not_answering", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+            }
+        }
+    }
+
     @Test
     void stopKillsItEvenWithAFullQueue() throws Exception {
         fillTheQueue();
