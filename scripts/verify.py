@@ -924,6 +924,43 @@ def verify_responsive():
     check(code_of(refused) == "too_long", f"a command that would outlast the run is refused first ({code_of(refused)})")
 
     verify_targeted_clicks()
+    verify_play()
+
+
+def verify_play():
+    """play, on a floor of its own in the air with a gap three wide in it."""
+    close_screens()
+    me = must("state").get("player") or {}
+    x, y, z = math.floor(me["x"]), 220, math.floor(me["z"])
+    floor = ["--x", x - 1, "--y", y - 1, "--x2", x + 1, "--y2", y - 1]
+
+    def play(steps, *more):
+        must("tp", "--x", x + 0.5, "--y", y, "--z", z + 0.5, "--yaw", 0, "--pitch", 0)
+        return mar("play", "--steps", steps, *more)
+
+    try:
+        must("fill", *floor, "--z", z - 1, "--z2", z + 9, "--block", "stone")
+        must("fill", *floor, "--z", z + 13, "--z2", z + 20, "--block", "stone")
+        must("tp", "--x", x + 0.5, "--y", y, "--z", z + 0.5)
+        # A creative player may be flying, and one that flies walks over any gap
+        must("command", "--text", f"gamemode 0 {me['name']}")
+        walks = [play("until ground, look 0 0, forward 20, wait 10") for _ in range(2)]
+        ends = [(walk.get("result") or {}).get("to") for walk in walks]
+        check(ends[0] and ends[0] == ends[1] and ends[0][2] > z + 3, f"play walks, to the same place twice ({ends})")
+        jumped = play(f"until ground, hold forward sprint, until z>{z + 9.4}, jump, until ground, release, wait 5", "--sync")
+        at = (jumped.get("result") or {}).get("to") or [0, 0, 0]
+        check(at[1] == y and at[2] > z + 13, f"play jumps a gap three wide ({at}, {code_of(jumped)})")
+        there = must("player")
+        check(abs(there.get("z", 0) - at[2]) < 0.1, "and the server has the player there too")
+        never = play("until ground, hold forward, until y > 300 within 5")
+        still = [must("play", "--steps", "wait 10").get("to") for _ in range(2)]
+        check(code_of(never) == "condition_not_met" and still[0] == still[1],
+              f"play that fails says why and lets go of the keys ({code_of(never)})")
+        check(code_of(mar("play", "--steps", "forwards 5")) == "bad_args", "play refuses a step it doesn't know")
+    finally:
+        must("command", "--text", f"gamemode 1 {me['name']}")
+        mar("fill", *floor, "--z", z - 1, "--z2", z + 20, "--block", "air")
+        mar("tp", "--x", me["x"], "--y", me["y"] - 1.62, "--z", me["z"])
 
 
 def verify_targeted_clicks():

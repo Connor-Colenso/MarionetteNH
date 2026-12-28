@@ -43,6 +43,7 @@ The usual way of doing something in a GTNH dev setup, and the command that does 
 | scrolling the log for exceptions after a change | `logs --problems`, then `--cursor` from its reply to see only new ones |
 | a screen recorder pointed at the game's window, or a row of screenshots to see something move | `video --seconds 10` |
 | diffing two screenshots in Python | `screenshot --name after --diff before` |
+| `key --hold-ticks` and sleeps to walk, jump a gap or fight a mob | `play --steps "hold forward sprint, until z > 9.4, jump, until ground, release"`, timed inside the game |
 | waiting out a slow reactor, crop or long recipe in real time | `tick-warp --speed 0`, which also speeds up AE2, conduits and gates |
 | a client and a player to place ProjectRed wires, gates or covers | `use-item --item ... --x .. --y .. --z ..` as a fake player |
 | a throwaway mod logging a field or redstone every tick | `watch --path heat` or `watch --power`, one line per change |

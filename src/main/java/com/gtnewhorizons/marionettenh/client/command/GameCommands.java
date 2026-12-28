@@ -29,6 +29,7 @@ public final class GameCommands extends ClientCommands {
     private final MouseCommands mouse;
     private final KeyboardCommands keyboard;
     private final AimCommands aim;
+    private final PlayCommands play;
     private final ChatCommands chat;
     private final WorldCommands worlds;
     private final ControlCommands control;
@@ -44,6 +45,7 @@ public final class GameCommands extends ClientCommands {
         mouse = new MouseCommands(runtime);
         keyboard = new KeyboardCommands(runtime);
         aim = new AimCommands(runtime, server);
+        play = new PlayCommands(runtime, keyboard);
         chat = new ChatCommands(runtime);
         worlds = new WorldCommands(runtime);
         control = new ControlCommands(runtime);
@@ -92,6 +94,7 @@ public final class GameCommands extends ClientCommands {
         h.put("look", aim::look);
         h.put("use", synced(args -> expectScreen(aim.new WorldClickTask(1, args), args)));
         h.put("attack", synced(args -> expectScreen(aim.new WorldClickTask(0, args), args)));
+        h.put("play", synced(play::play));
         h.put("inventory", state::inventory);
         h.put("chat", chat::chat);
         h.put("world", worlds::world);

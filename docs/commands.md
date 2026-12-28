@@ -848,6 +848,26 @@ Returns: What the crosshair was on before and after, movedTo after a --move and 
 marionette attack --ticks 40
 ```
 
+### `play`
+
+Run a list of timed inputs inside the game, a tick at a time: walk, jump, turn, mine, fight. Every step lasts exactly the ticks it says (20 a second), where a command each would cost a few frames between them. Keys go through whatever the game's controls bind them to.
+
+MCP tool: `play`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--steps` | string | yes |  | Steps split by commas or new lines. Keys: forward, back, left, right, jump, sneak, sprint, attack, use, pick, drop, inventory or an LWJGL key name. `jump` or `forward sprint 20` holds them together for that many ticks (1 when left out), then lets go. `hold forward` keeps one down over the steps after it, `release forward` lets go, `release` lets go of everything. `wait 10`. `slot 3` picks a hotbar slot (0 to 8). `look YAW PITCH 10`, `turn DYAW DPITCH 10` and `look-at X Y Z 10` turn over that many ticks. `track Zombie` keeps the crosshair on the nearest one (a class, entity or player name), `track off` stops. `go X Z` walks there, jumping up steps, and takes sprint or sneak after it. `until ground` waits, for ground, air, water, blocked, hurt, gone (what was tracked), screen NAME, target NAME (none for neither), or x, y, z, health, food, speed (blocks a second), distance (to what is tracked) or fall with <, <=, > or >= and a number, for 200 ticks unless `within TICKS` follows. `repeat 5` or `repeat until gone` does the steps up to `end` again. |
+| `--trace` | integer | no | `0` | Note the position and angles every this many ticks, 0 for never. |
+| `--timeout` | number | no | `30` | Give up after this many seconds. |
+| `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
+
+Returns: ticks, from and to (x, y of the feet, z), highestY, onGround, health, damageTaken, target, the screen, and steps, each with the tick it began, how many it took and where it left the player (the first 200). trace has tick, x, y, z, yaw, pitch and onGround. A failure says the same up to there and which step: condition_not_met, stuck when go gets no closer for 60 ticks, no_entity, timeout. Whatever happens every key is let go.
+
+```bash
+marionette play --steps "look 0 0, hold forward sprint, wait 10, jump, until ground, release"
+marionette play --steps "slot 0, track Zombie, repeat until gone, until distance < 3, attack, wait 10, end"
+```
+
 ### `chat`
 
 Send a chat message or /command as the player would.

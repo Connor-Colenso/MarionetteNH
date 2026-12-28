@@ -135,6 +135,26 @@ What saves the most time and wrong results in a script like that:
 - `give --slot` when a screen is open. `--hotbar` also changes the held slot.
 - `poke --undo` at the end, or at the start of the next run after one that was killed.
 
+## Moving and fighting
+
+A command each for "walk", "jump" and "stop" costs a few frames between them, never quite the same number. `play` takes
+the whole list and runs it inside the game, a tick at a time, so the same steps on the same ground land in the same
+place:
+
+```bash
+bin/marionette play --steps "look 0 0, hold forward sprint, until z > 409.4, jump, until ground, release"
+bin/marionette play --steps "go 410.5 405.5 sprint, look-at 412.5 201 405.5 5, use, until screen GuiChest"
+bin/marionette play --steps "slot 0, track Zombie, hold forward, repeat until gone, until distance < 3, attack, wait 10, end"
+```
+
+Keys are named for what they do (`forward`, `jump`, `attack`) and go through whatever the controls bind them to, or by
+their LWJGL name. `jump` presses one for a tick, `forward 20` for 20, and `hold` keeps one down until `release`.
+`until` waits for something rather than a guessed time, and the command fails, naming the step, when it doesn't happen.
+However it ends, every key is let go. The reply says where each step left the player, `--trace 1` where they were every
+tick. `help play` has all the steps.
+
+A creative player who jumps twice starts flying, as anyone would.
+
 ## Recording video and sound
 
 ```bash

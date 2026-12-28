@@ -59,7 +59,7 @@ usually what to do next. `bin/marionette help` lists them all.
 
 | | |
 | --- | --- |
-| Play | `click-slot`, `click-at`, `key`, `type`, `look`, `use`, `attack`, through the game's own input, so GUIs, NEI and key bindings behave as they do for a player |
+| Play | `click-slot`, `click-at`, `key`, `type`, `use`, `attack`, and `play` to walk, jump and fight, through the game's own input, so GUIs, NEI and key bindings behave as they do for a player |
 | See | `state`, `ui`, `tooltip`, `screenshot` with pixel counts and diffs, `video` with sound, `render-list` |
 | Know | `block` and `peek` read any tile entity or field on both sides, `packets`, `recipes`, `events`, `logs --problems` |
 | Change | `fill`, `give`, `tp`, `inv-set`, `poke`, `snapshot` and `restore`, quests |
