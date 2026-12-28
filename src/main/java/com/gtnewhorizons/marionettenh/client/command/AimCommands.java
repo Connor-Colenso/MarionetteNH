@@ -62,7 +62,9 @@ final class AimCommands extends ClientCommands {
         /** Long enough for the slow ticks of a big pack that has only just loaded. */
         private static final double SETTLE_SECONDS = 30;
 
-        private final int button;
+        private final boolean use;
+        /** What the game's controls have it on: a key, or a mouse button below zero. */
+        private final int code;
         private final int holdTicks;
         /** The block to click, or null to click whatever the crosshair is on. */
         private final BlockAim aim;
@@ -82,11 +84,19 @@ final class AimCommands extends ClientCommands {
         private Sync settling;
         private Object settledMs;
 
-        WorldClickTask(int button, Map<String, Object> args) {
+        WorldClickTask(boolean use, Map<String, Object> args) {
             if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
             if (mc.currentScreen != null)
                 throw new CommandException("screen_open", "close " + screenName() + " first, with close");
-            this.button = button;
+            this.use = use;
+            net.minecraft.client.settings.KeyBinding binding = use ? mc.gameSettings.keyBindUseItem
+                : mc.gameSettings.keyBindAttack;
+            code = binding.getKeyCode();
+            if (code == 0) {
+                throw new CommandException(
+                    "unbound",
+                    binding.getKeyDescription() + " has no key in this game's controls, bind gives it one");
+            }
             this.holdTicks = intArg(args, "ticks");
             boolean any = args.containsKey("x") || args.containsKey("y") || args.containsKey("z");
             if (any && !(args.containsKey("x") && args.containsKey("y") && args.containsKey("z"))) {
@@ -152,13 +162,13 @@ final class AimCommands extends ClientCommands {
                         forcedFocus = true;
                         mc.inGameHasFocus = true;
                     }
-                    runtime.input.button(button, true);
+                    press(true);
                     waitUntil = tick + holdTicks;
                     stage = 1;
                     return null;
                 case 1:
                     if (tick < waitUntil) return null;
-                    runtime.input.button(button, false);
+                    press(false);
                     waitUntil = tick + 2;
                     stage = 2;
                     return null;
@@ -172,7 +182,7 @@ final class AimCommands extends ClientCommands {
                     if (settledMs != null) out.put("settledMs", settledMs);
                     if (moved != null)
                         out.put("movedTo", Arrays.asList(moved.get("x"), moved.get("y"), moved.get("z")));
-                    runtime.event(button == 1 ? "use" : "attack", out);
+                    runtime.event(use ? "use" : "attack", out);
                     return out;
             }
         }
@@ -231,6 +241,11 @@ final class AimCommands extends ClientCommands {
                 : message + ". Nothing was clicked, --move goes somewhere it can be";
         }
 
+        private void press(boolean down) {
+            if (code < 0) runtime.input.button(code + 100, down);
+            else runtime.input.key(code, '\0', down);
+        }
+
         private void holdWith(boolean down) {
             withHeld = down;
             for (int code : withCodes) {
@@ -252,7 +267,7 @@ final class AimCommands extends ClientCommands {
             }
             if (stage == 1) {
                 // Given up on mid click: with no button up the player goes on mining or using for good
-                runtime.input.button(button, false);
+                press(false);
                 stage = 2;
             }
             if (withHeld) holdWith(false);

@@ -588,6 +588,7 @@ MCP tool: `drag`
 | `--y2` | integer | yes |  | GUI y to let go at. |
 | `--button` | left \| right \| middle | no | `left` | Mouse button. |
 | `--steps` | integer | no | `10` | How many frames the move takes. |
+| `--with` | string | no |  | Keys held meanwhile, comma separated, such as LSHIFT. |
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
 
 Returns: Where it pressed and let go, and the screen before and after.
@@ -626,6 +627,7 @@ MCP tool: `scroll`
 | `--amount` | integer | yes |  | Notches, positive scrolls up (away from you), negative down. |
 | `--x` | integer | no |  | GUI x to scroll at, with y. Default is where the mouse is. |
 | `--y` | integer | no |  | GUI y to scroll at, with x. |
+| `--with` | string | no |  | Keys held meanwhile, comma separated, such as LSHIFT. |
 | `--settle-ticks` | integer | no | `2` | Client ticks to wait afterwards. |
 
 Returns: The screen, the hotbar slot before and after with no screen, and each list's scroll before and after.
@@ -797,7 +799,7 @@ marionette look --pitch 90
 
 ### `use`
 
-Right click in the world with a real mouse event. Places blocks, opens machines. With --x --y --z it aims at that block first, so a click a little off can't land on the block next to it.
+Right click in the world with a real mouse event, or whatever the controls have use on (see bind). Places blocks, opens machines. With --x --y --z it aims at that block first, so a click a little off can't land on the block next to it.
 
 MCP tool: `use`
 
@@ -824,7 +826,7 @@ marionette use --x 10 --y 4 --z 10 --side up --move --expect-screen GuiContainer
 
 ### `attack`
 
-Left click in the world with a real mouse event, held long enough to break things. With --x --y --z it aims at that block first.
+Left click in the world with a real mouse event, or whatever the controls have attack on (see bind), held long enough to break things. With --x --y --z it aims at that block first.
 
 MCP tool: `attack`
 
@@ -846,6 +848,25 @@ Returns: What the crosshair was on before and after, movedTo after a --move and 
 
 ```bash
 marionette attack --ticks 40
+```
+
+### `bind`
+
+See what the game's controls are bound to, or bind an action to another key for a test. use, attack and play press whatever is bound. For bugs that only show with someone's own controls, or with an action on a mouse button or a key two mods share.
+
+MCP tool: `bind`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--action` | string | no |  | The action: attack, key.attack or its name in the controls menu. |
+| `--key` | string | no |  | What to bind it to: an LWJGL key name such as F or LCONTROL, BUTTON0 for the left mouse button, BUTTON1 for the right, or NONE. |
+| `--filter` | string | no |  | Only list actions whose id, name or key matches this regex. |
+| `--undo` | boolean | no | `false` | Put back every binding this changed. |
+
+Returns: bindings with action, label, category, key, and default when it isn't on that. After binding also before, and alsoOn when other actions have the same key. undone with undo.
+
+```bash
+marionette bind --action attack --key F
 ```
 
 ### `play`

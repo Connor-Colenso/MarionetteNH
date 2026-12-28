@@ -136,7 +136,7 @@ What saves the most time and wrong results in a script like that:
   commands don't, so `sync` between `give` and `click-slot`, say.
 - `tp` rather than `command --text "tp ..."`, which adds half a block to whole numbers and leaves the player falling.
 - `give --slot` when a screen is open. `--hotbar` also changes the held slot.
-- `poke --undo` at the end, or at the start of the next run after one that was killed.
+- `poke --undo` at the end, or at the start of the next run after one that was killed. `bind --undo` for controls.
 - `block`, `inv` and `peek` load the chunk they look at, which can undo what a chunk test just did. `--load false`
   fails with `not_loaded` instead.
 

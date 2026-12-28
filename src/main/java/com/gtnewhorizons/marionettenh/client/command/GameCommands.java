@@ -92,9 +92,10 @@ public final class GameCommands extends ClientCommands {
         h.put("close", keyboard::close);
         h.put("type", keyboard::type);
         h.put("look", aim::look);
-        h.put("use", synced(args -> expectScreen(aim.new WorldClickTask(1, args), args)));
-        h.put("attack", synced(args -> expectScreen(aim.new WorldClickTask(0, args), args)));
+        h.put("use", synced(args -> expectScreen(aim.new WorldClickTask(true, args), args)));
+        h.put("attack", synced(args -> expectScreen(aim.new WorldClickTask(false, args), args)));
         h.put("play", synced(play::play));
+        h.put("bind", new BindCommands(runtime)::bind);
         h.put("inventory", state::inventory);
         h.put("chat", chat::chat);
         h.put("world", worlds::world);

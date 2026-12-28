@@ -119,6 +119,7 @@ public final class ActSpecs {
             .arg(
                 integer("steps", "How many frames the move takes.").def(10L)
                     .range(1, 600))
+            .arg(string("with", "Keys held meanwhile, comma separated, such as LSHIFT."))
             .arg(
                 integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
                     .range(0, 400))
@@ -151,6 +152,7 @@ public final class ActSpecs {
                     .range(-200, 200))
             .arg(integer("x", "GUI x to scroll at, with y. Default is where the mouse is."))
             .arg(integer("y", "GUI y to scroll at, with x."))
+            .arg(string("with", "Keys held meanwhile, comma separated, such as LSHIFT."))
             .arg(
                 integer("settle-ticks", "Client ticks to wait afterwards.").def(2L)
                     .range(0, 400))
@@ -308,12 +310,12 @@ public final class ActSpecs {
             .returns("yaw, pitch and what the crosshair is on afterwards.")
             .example("marionette look --pitch 90")
             .build(),
-        CommandSpec
-            .of(
-                "use",
-                CommandTable.ACT,
-                "Right click in the world with a real mouse event. Places blocks, opens machines. With --x --y --z it"
-                    + " aims at that block first, so a click a little off can't land on the block next to it.")
+        CommandSpec.of(
+            "use",
+            CommandTable.ACT,
+            "Right click in the world with a real mouse event, or whatever the controls have use on (see bind). Places"
+                + " blocks, opens machines. With --x --y --z it aims at that block first, so a click a little off"
+                + " can't land on the block next to it.")
             .arg(
                 integer("ticks", "Client ticks to hold the button.").def(1L)
                     .range(1, 12000))
@@ -328,12 +330,11 @@ public final class ActSpecs {
             .example("marionette use")
             .example("marionette use --x 10 --y 4 --z 10 --side up --move --expect-screen GuiContainer")
             .build(),
-        CommandSpec
-            .of(
-                "attack",
-                CommandTable.ACT,
-                "Left click in the world with a real mouse event, held long enough to break things. With --x --y --z"
-                    + " it aims at that block first.")
+        CommandSpec.of(
+            "attack",
+            CommandTable.ACT,
+            "Left click in the world with a real mouse event, or whatever the controls have attack on (see bind), held"
+                + " long enough to break things. With --x --y --z it aims at that block first.")
             .arg(
                 integer("ticks", "Client ticks to hold the button.").def(1L)
                     .range(1, 12000))
@@ -346,6 +347,25 @@ public final class ActSpecs {
             .returns(
                 "What the crosshair was on before and after, movedTo after a --move and settledMs when it waited first.")
             .example("marionette attack --ticks 40")
+            .build(),
+        CommandSpec.of(
+            "bind",
+            CommandTable.ACT,
+            "See what the game's controls are bound to, or bind an action to another key for a test. use, attack and"
+                + " play press whatever is bound. For bugs that only show with someone's own controls, or with an"
+                + " action on a mouse button or a key two mods share.")
+            .arg(string("action", "The action: attack, key.attack or its name in the controls menu."))
+            .arg(
+                string(
+                    "key",
+                    "What to bind it to: an LWJGL key name such as F or LCONTROL, BUTTON0 for the left mouse button,"
+                        + " BUTTON1 for the right, or NONE."))
+            .arg(string("filter", "Only list actions whose id, name or key matches this regex."))
+            .arg(bool("undo", "Put back every binding this changed.").def(Boolean.FALSE))
+            .returns(
+                "bindings with action, label, category, key, and default when it isn't on that. After binding also"
+                    + " before, and alsoOn when other actions have the same key. undone with undo.")
+            .example("marionette bind --action attack --key F")
             .build(),
         CommandSpec.of(
             "play",

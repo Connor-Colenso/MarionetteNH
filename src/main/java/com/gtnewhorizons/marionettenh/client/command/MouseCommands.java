@@ -195,6 +195,9 @@ final class MouseCommands extends ClientCommands {
         int button = mouseButton((String) args.get("button"));
         int steps = intArg(args, "steps");
         int settleTicks = intArg(args, "settle-ticks");
+        List<String> withNames = new ArrayList<>();
+        List<Integer> withCodes = new ArrayList<>();
+        ClickTask.parseWith(args, withNames, withCodes);
         return new Deferred() {
 
             private int stage;
@@ -220,6 +223,7 @@ final class MouseCommands extends ClientCommands {
                         if (!runtime.input.acquire(this)) return null;
                         screenBefore = screenName();
                         dragging = mc.currentScreen;
+                        for (int code : withCodes) runtime.input.hold(code);
                         runtime.input.pin(rawX(fromX), rawY(fromY));
                         stage = 1;
                         return null;
@@ -266,6 +270,7 @@ final class MouseCommands extends ClientCommands {
                         out.put("steps", (long) steps);
                         out.put("screenBefore", screenBefore);
                         out.put("screenAfter", screenName());
+                        if (!withNames.isEmpty()) out.put("with", withNames);
                         runtime.event("drag", out);
                         return out;
                 }
@@ -348,6 +353,9 @@ final class MouseCommands extends ClientCommands {
         int guiY = at ? intArg(args, "y") : 0;
         int settleTicks = intArg(args, "settle-ticks");
         List<GuiSlot> lists = screen == null ? new ArrayList<>() : GuiLists.guiSlots(screen);
+        List<String> withNames = new ArrayList<>();
+        List<Integer> withCodes = new ArrayList<>();
+        ClickTask.parseWith(args, withNames, withCodes);
         return new Deferred() {
 
             private int stage;
@@ -367,6 +375,7 @@ final class MouseCommands extends ClientCommands {
                             throw new CommandException("screen_changed", "the screen changed");
                         for (GuiSlot slot : lists) scrolledBefore.add((long) slot.getAmountScrolled());
                         if (screen == null) hotbarBefore = (long) mc.thePlayer.inventory.currentItem;
+                        for (int code : withCodes) runtime.input.hold(code);
                         if (at) runtime.input.pin(rawX(guiX), rawY(guiY));
                         stage = 1;
                         return null;
@@ -408,6 +417,7 @@ final class MouseCommands extends ClientCommands {
                             }
                             out.put("lists", views);
                         }
+                        if (!withNames.isEmpty()) out.put("with", withNames);
                         runtime.event("scroll", out);
                         return out;
                 }

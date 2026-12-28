@@ -926,6 +926,7 @@ def verify_responsive():
     check(code_of(refused) == "too_long", f"a command that would outlast the run is refused first ({code_of(refused)})")
 
     verify_chunk()
+    verify_bind()
     verify_restore_place()
     verify_targeted_clicks()
     verify_play()
@@ -987,6 +988,25 @@ def verify_chunk():
     here = mar("chunk", "--unload")
     check(code_of(here) == "chunk_in_use" and here["error"].get("players"), f"not one in view ({code_of(here)})")
     check(must("chunk", "--resend").get("sent") is True, "chunk --resend sends it again")
+
+
+def verify_bind():
+    """bind, with attack on a key instead of a mouse button."""
+    close_screens()
+    me = must("state").get("player") or {}
+    x, y, z = math.floor(me["x"]), math.floor(me["y"] - 1.62), math.floor(me["z"])
+    stone = ["--x", x + 1, "--y", y, "--z", z + 2]
+    must("fill", *stone, "--x2", x + 1, "--y2", y, "--z2", z + 2, "--block", "stone")
+    must("sync")
+    try:
+        bound = must("bind", "--action", "attack", "--key", "F")
+        check(bound.get("before") == "BUTTON0" and bound.get("key") == "F", f"bind changes a key ({bound.get('key')})")
+        hit = mar("attack", *stone, "--sync")
+        check(hit.get("ok") and must("block", *stone).get("block") == "minecraft:air",
+              f"attack presses what it's bound to ({code_of(hit)})")
+    finally:
+        must("bind", "--undo")
+    check(must("bind", "--action", "attack").get("key") == "BUTTON0", "bind --undo puts it back")
 
 
 def verify_restore_place():
