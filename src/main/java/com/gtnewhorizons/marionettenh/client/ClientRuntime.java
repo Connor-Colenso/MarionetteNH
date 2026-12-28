@@ -306,7 +306,8 @@ public final class ClientRuntime {
     private void closeWhenIdle() {
         if (closing) return;
         boolean handedOver = !InputLock.on;
-        boolean inUse = realInput.happened() && handedOver || othersOnLan();
+        // A recording has a limit of its own
+        boolean inUse = realInput.happened() && handedOver || othersOnLan() || video != null && video.running();
         if (idle.step(System.currentTimeMillis(), inUse, handedOver)) {
             closing = true;
             LOG.warn(

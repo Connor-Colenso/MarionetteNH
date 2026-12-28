@@ -959,6 +959,8 @@ def verify_play():
         check(code_of(never) == "condition_not_met" and still[0] == still[1],
               f"play that fails says why and lets go of the keys ({code_of(never)})")
         check(code_of(mar("play", "--steps", "forwards 5")) == "bad_args", "play refuses a step it doesn't know")
+        stuck = mar("play", "--steps", "repeat until health < 1, repeat until ground, wait 1, end, end")
+        check(code_of(stuck) == "no_time_passes", f"and repeats that never take a tick ({code_of(stuck)})")
     finally:
         must("command", "--text", f"gamemode 1 {me['name']}")
         mar("fill", *floor, "--z", z - 1, "--z2", z + 20, "--block", "air")

@@ -3,11 +3,13 @@ package com.gtnewhorizons.marionettenh.client.video;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import net.minecraft.client.Minecraft;
@@ -64,6 +66,8 @@ final class SoundTap {
     // Only the thread that mixes uses these
     private final SampleCache samples = new SampleCache();
     private final List<Voice> tails = new ArrayList<>();
+    private final Set<StreamDecoder> streams = new HashSet<>();
+    private volatile boolean givenUp;
     private final Map<String, Heard> heard = new LinkedHashMap<>();
     private long mixed;
     private float peak;
@@ -233,14 +237,23 @@ final class SoundTap {
         looked = untilFrame;
         for (Voice voice : playing.values()) voice.seen = false;
         SoundSystem system = system();
-        if (system != null) {
-            stretch.stereoPlaced = StereoSounds.placed();
-            // The engine's own lock, which its thread and the game's take around every change to the sources
-            synchronized (SoundSystemConfig.THREAD_SYNC) {
-                Library library = (Library) LIBRARY.get(system);
-                if (library != null) look(library, stretch);
+        try {
+            if (system != null) {
+                stretch.stereoPlaced = StereoSounds.placed();
+                // The engine's own lock, which its thread and the game's take around every change to the sources
+                synchronized (SoundSystemConfig.THREAD_SYNC) {
+                    Library library = (Library) LIBRARY.get(system);
+                    // Taken apart by a resource reload, which doesn't take the lock, it has no sources for a moment
+                    if (library != null && library.getSources() != null) look(library, stretch);
+                }
             }
+        } finally {
+            // Also when that failed, or everything after it would play too early
+            note(stretch);
         }
+    }
+
+    private void note(Stretch stretch) {
         for (Iterator<Voice> each = playing.values()
             .iterator(); each.hasNext();) {
             Voice voice = each.next();
@@ -304,15 +317,25 @@ final class SoundTap {
         }
     }
 
+    /** Leaves the rest unmixed. */
+    void giveUp() {
+        givenUp = true;
+        noted.add(END);
+    }
+
     /** Mixes stretch after stretch until there are no more. */
     void mixAll(MovWriter to) throws Exception {
         try {
             while (true) {
                 Stretch stretch = noted.take();
-                if (stretch == END) return;
+                if (stretch == END || givenUp) return;
                 mix(stretch, to);
             }
         } finally {
+            // Music is usually still playing, and its decoder would wait for good to be asked for more
+            for (StreamDecoder stream : streams) stream.close();
+            streams.clear();
+            noted.clear();
             samples.close();
         }
     }
@@ -382,8 +405,13 @@ final class SoundTap {
         if (voice.streamed) {
             if (!voice.source.rawDataStream && voice.source.filenameURL != null) {
                 StreamDecoder stream = new StreamDecoder(voice.source.filenameURL, voice.loop, voice.startedMs);
-                if (stream.awaitFormat()) voice.stream = stream;
-                else stream.close();
+                streams.add(stream);
+                if (stream.awaitFormat()) {
+                    voice.stream = stream;
+                } else {
+                    stream.close();
+                    streams.remove(stream);
+                }
             }
         } else {
             voice.data = samples.get(voice.name, voice.buffer, voice.source.filenameURL);
@@ -430,8 +458,10 @@ final class SoundTap {
         voice.right = right;
     }
 
-    private static void close(Voice voice) {
-        if (voice.stream != null) voice.stream.close();
+    private void close(Voice voice) {
+        if (voice.stream == null) return;
+        voice.stream.close();
+        streams.remove(voice.stream);
     }
 
     /** What was heard, which is all of it that whoever can't listen gets. Once the mixing is over. */

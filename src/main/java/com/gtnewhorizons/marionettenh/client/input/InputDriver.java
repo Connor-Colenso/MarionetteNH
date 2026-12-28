@@ -225,8 +225,9 @@ public final class InputDriver {
             backend.button(button, down, pinned, pinX, pinY);
         } catch (Exception e) {
             throw new IllegalStateException("could not inject mouse event", e);
+        } finally {
+            if (!down) letGoOfBinding(button - 100);
         }
-        if (!down) letGoOfBinding(button - 100);
     }
 
     public void key(int key, char character, boolean down) {
@@ -234,8 +235,9 @@ public final class InputDriver {
             backend.key(key, character, down);
         } catch (Exception e) {
             throw new IllegalStateException("could not inject key event", e);
+        } finally {
+            if (!down) letGoOfBinding(key);
         }
-        if (!down) letGoOfBinding(key);
     }
 
     /**
@@ -259,6 +261,11 @@ public final class InputDriver {
     }
 
     private static void append(ByteBuffer buffer, int eventSize, EventWriter writer) {
+        if (buffer.capacity() - buffer.limit() < eventSize) {
+            // What was read is only cleared away once a frame, and a slow frame can hold ten ticks of input
+            buffer.compact();
+            buffer.flip();
+        }
         int position = buffer.position();
         int limit = buffer.limit();
         if (buffer.capacity() - limit < eventSize) {

@@ -44,6 +44,8 @@ public final class VideoRecorder {
     private static final float QUALITY = 0.85f;
     /** Frames waiting to be compressed. */
     private static final int POOL = 8;
+    /** Compressed frames waiting to be written, past which a slow disk costs frames rather than memory. */
+    private static final int MAX_ENCODED = 64;
     private static final long CHECKPOINT_NANOS = 5_000_000_000L;
     private static final long MIN_FREE_BYTES = 1L << 30;
     private static final long AUDIO_STEP_MS = 10;
@@ -125,7 +127,7 @@ public final class VideoRecorder {
     private final File mov;
     private final long frameNanos;
     private final BlockingQueue<Frame> free = new ArrayBlockingQueue<>(POOL);
-    private final BlockingQueue<Future<Jpeg>> encoded = new LinkedBlockingQueue<>();
+    private final BlockingQueue<Future<Jpeg>> encoded = new LinkedBlockingQueue<>(MAX_ENCODED);
     private final ThreadLocal<Encoder> encoders = ThreadLocal.withInitial(Encoder::new);
     private final ExecutorService pool;
     private final FrameGrabber.Sink sink = this::arrived;
@@ -231,7 +233,7 @@ public final class VideoRecorder {
                 stop();
                 return;
             }
-            if (endedEarly != null) {
+            if (endedEarly != null || failure != null) {
                 stop();
                 return;
             }
@@ -256,6 +258,14 @@ public final class VideoRecorder {
         // Even sizes, which every video codec can take
         width = Math.min(options.width, fromWidth) & ~1;
         height = Math.max(2, Math.round((float) fromHeight * width / fromWidth) & ~1);
+        long room = mov.getAbsoluteFile()
+            .getParentFile()
+            .getUsableSpace();
+        if (room < MIN_FREE_BYTES) {
+            throw new CommandException(
+                "disk_full",
+                "only " + (room >> 20) + " MB free where recordings go, and it stops below " + (MIN_FREE_BYTES >> 20));
+        }
         for (int i = 0; i < POOL; i++) free.add(new Frame(width, height));
         grabber = new FrameGrabber(width, height);
         int maxSeconds = (int) Math.ceil(options.seconds) + 5;
@@ -275,7 +285,7 @@ public final class VideoRecorder {
     }
 
     private void arrived(IntBuffer pixels, long nanos) {
-        Frame frame = free.poll();
+        Frame frame = failure != null || encoded.remainingCapacity() == 0 ? null : free.poll();
         if (frame == null) {
             dropped++;
             return;
@@ -314,18 +324,27 @@ public final class VideoRecorder {
                 if (mov.getUsableSpace() < MIN_FREE_BYTES) endedEarly = "the disk is nearly full";
             }
         } catch (Throwable t) {
+            // Seen by the next frame drawn, which ends the recording
             if (failure == null) failure = t;
+            encoded.clear();
         }
     }
 
     private void listen() {
         try {
             long lastUnmute = System.nanoTime();
+            long lastGood = lastUnmute;
             while (true) {
                 long until = stopped;
                 long now = until != 0 ? until : System.nanoTime();
-                tap.look((long) ((now - started) / 1e9 * MovWriter.AUDIO_RATE));
-                if (until != 0) return;
+                try {
+                    tap.look((long) ((now - started) / 1e9 * MovWriter.AUDIO_RATE));
+                    lastGood = now;
+                } catch (RuntimeException e) {
+                    // A resource reload takes the sound engine apart and starts another
+                    if (now - lastGood > SOUND_WAIT_NANOS) throw e;
+                }
+                if (until != 0 || noAudio != null) return;
                 Thread.sleep(AUDIO_STEP_MS);
                 if (now - lastUnmute > 500_000_000L) {
                     tap.unmute();
@@ -386,6 +405,7 @@ public final class VideoRecorder {
             return;
         }
         if (grabber != null) grabber.delete();
+        letGoOfBuffers();
         try {
             if (writer != null) writer.close();
         } catch (IOException e) {
@@ -394,6 +414,13 @@ public final class VideoRecorder {
         pool.shutdown();
         restoreSound();
         state = State.FAILED;
+    }
+
+    /** The runtime keeps the last recording to answer for it, which shouldn't keep a hundred megabytes of frames. */
+    private void letGoOfBuffers() {
+        grabber = null;
+        free.clear();
+        encoded.clear();
     }
 
     private void restoreSound() {
@@ -408,7 +435,14 @@ public final class VideoRecorder {
     private void finish() {
         try {
             writing.join();
-            if (mixing != null) mixing.join(MIX_WAIT_MS);
+            if (mixing != null) {
+                mixing.join(MIX_WAIT_MS);
+                if (mixing.isAlive()) {
+                    tap.giveUp();
+                    mixing.join(MIX_WAIT_MS / 6);
+                    noAudio = "mixing it took too long, so it stops early";
+                }
+            }
             restoreSound();
             pool.shutdown();
             writer.finish((stopped - started) / 1_000_000);
@@ -422,6 +456,7 @@ public final class VideoRecorder {
             } catch (IllegalStateException e) {
                 // the game is closing
             }
+            letGoOfBuffers();
             if (failure != null) LOG.error("Marionette's recording broke off", failure);
             state = failure == null ? State.DONE : State.FAILED;
         }
@@ -473,7 +508,7 @@ public final class VideoRecorder {
         out.put("grabMs", Math.round(grabNanos / 1e4 / Math.max(1, grabs)) / 100.0);
         out.put("worstGrabMs", Math.round(worstGrabNanos / 1e4) / 100.0);
         if (options.sheet > 0) out.put("sheet", sheet(frames).getAbsolutePath());
-        Map<String, Object> audio = tap == null ? new LinkedHashMap<>() : tap.describe();
+        Map<String, Object> audio = tap == null || mixing.isAlive() ? new LinkedHashMap<>() : tap.describe();
         if (noAudio != null) audio.put("none", noAudio);
         out.put("audio", audio);
         if (file != mov && !mov.delete()) out.put("leftOver", mov.getAbsolutePath());

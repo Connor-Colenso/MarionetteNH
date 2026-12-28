@@ -40,6 +40,8 @@ final class PlayCommands extends ClientCommands {
     private static final int MAX_REPORTED = 200;
     /** A repeat whose steps take no time would never let go of the tick. */
     private static final int MAX_STEPS_A_TICK = 1000;
+    /** LWJGL 2 has room for 50 events between ticks. */
+    private static final int MAX_EVENTS_A_TICK = 30;
     private static final double ARRIVED = 0.35;
     /** How long go may get no closer before it gives up. */
     private static final int STUCK_TICKS = 60;
@@ -134,8 +136,11 @@ final class PlayCommands extends ClientCommands {
         final Step repeat;
         int at;
         int left;
+        /** What damage had been taken by then, for until hurt. */
+        final float damageBefore;
 
-        Block(List<Step> steps, Step repeat) {
+        Block(List<Step> steps, Step repeat, float damageBefore) {
+            this.damageBefore = damageBefore;
             this.steps = steps;
             this.repeat = repeat;
             this.left = repeat == null ? 1 : repeat.count;
@@ -178,14 +183,16 @@ final class PlayCommands extends ClientCommands {
         private Object from;
         private float lastHealth;
         private float damage;
-        private boolean hurtInStep;
+        private float damageBefore;
+        private int events;
+        private boolean screenWasOpen;
         private double highest;
 
         Play(List<Step> steps, Map<String, Integer> codes, int traceEvery, double timeoutSeconds) {
             this.codes = codes;
             this.traceEvery = traceEvery;
             this.deadline = System.currentTimeMillis() + (long) (timeoutSeconds * 1000);
-            blocks.push(new Block(steps, null));
+            blocks.push(new Block(steps, null, 0));
         }
 
         @Override
@@ -204,6 +211,7 @@ final class PlayCommands extends ClientCommands {
             } else {
                 tick++;
             }
+            events = 0;
             watch(player);
             focus();
             aimAtTracked(player);
@@ -212,7 +220,7 @@ final class PlayCommands extends ClientCommands {
                     step = next(player);
                     if (step == null) return result(player);
                     stepStart = tick;
-                    hurtInStep = false;
+                    damageBefore = damage;
                     begin(player);
                 }
                 if (!over(player)) return null;
@@ -226,7 +234,6 @@ final class PlayCommands extends ClientCommands {
             float health = player.getHealth();
             if (health < lastHealth) {
                 damage += lastHealth - health;
-                hurtInStep = true;
             }
             lastHealth = health;
             highest = Math.max(highest, feet(player));
@@ -245,17 +252,29 @@ final class PlayCommands extends ClientCommands {
 
         /** Attack held down only counts while the game thinks it has focus, and a driven window often doesn't. */
         private void focus() {
-            if (mc.currentScreen != null || mc.inGameHasFocus) return;
+            if (mc.currentScreen != null) {
+                screenWasOpen = true;
+                return;
+            }
+            if (screenWasOpen) {
+                screenWasOpen = false;
+                // Opening one lets go of every binding, and nothing presses a key that never came up again
+                for (int code : down) KeyBinding.setKeyBindState(code, true);
+            }
+            if (mc.inGameHasFocus) return;
             forcedFocus = true;
             mc.inGameHasFocus = true;
         }
 
         /** The next step to run, going into and round repeats. Null at the end. */
         private Step next(EntityClientPlayerMP player) {
-            while (!blocks.isEmpty()) {
+            for (int passes = 0; !blocks.isEmpty(); passes++) {
+                // Repeats inside repeats can go round without ever coming to a step
+                if (passes > MAX_STEPS_A_TICK) throw stopped("no_time_passes", "a repeat whose steps take no ticks");
                 Block block = blocks.peek();
                 if (block.at == 0 && block.repeat != null) {
-                    boolean stop = block.repeat.until != null ? holds(block.repeat.until, player) : block.left == 0;
+                    boolean stop = block.repeat.until != null ? holds(block.repeat.until, player, block.damageBefore)
+                        : block.left == 0;
                     if (stop) {
                         blocks.pop();
                         continue;
@@ -265,12 +284,11 @@ final class PlayCommands extends ClientCommands {
                 if (block.at == block.steps.size()) {
                     if (block.repeat == null) return null;
                     block.at = 0;
-                    // An until loop of nothing but instant steps still has to let the game run
                     continue;
                 }
                 Step next = block.steps.get(block.at++);
                 if (next.verb != PlayScript.Verb.REPEAT) return next;
-                blocks.push(new Block(next.body, next));
+                blocks.push(new Block(next.body, next, damage));
             }
             return null;
         }
@@ -359,7 +377,7 @@ final class PlayCommands extends ClientCommands {
                 case GO:
                     return arrived(player, ticks);
                 case UNTIL:
-                    if (holds(step.until, player)) return true;
+                    if (holds(step.until, player, damageBefore)) return true;
                     if (ticks < step.count) return false;
                     throw stopped("condition_not_met", "it didn't happen within " + step.count + " ticks");
                 default:
@@ -426,7 +444,8 @@ final class PlayCommands extends ClientCommands {
         }
 
         private boolean living(Entity entity) {
-            return entity.isEntityAlive() && mc.theWorld.loadedEntityList.contains(entity);
+            return entity.worldObj == mc.theWorld && entity.isEntityAlive()
+                && mc.theWorld.loadedEntityList.contains(entity);
         }
 
         private Entity nearest(EntityClientPlayerMP player) {
@@ -440,7 +459,7 @@ final class PlayCommands extends ClientCommands {
                         .getSimpleName())
                     && !tracking.equalsIgnoreCase(name)
                     && !tracking.equalsIgnoreCase(entity.getCommandSenderName())) continue;
-                double distance = entity.getDistanceSqToEntity(player);
+                double distance = distance(player, entity);
                 if (distance < nearest) {
                     nearest = distance;
                     best = entity;
@@ -449,7 +468,7 @@ final class PlayCommands extends ClientCommands {
             return best;
         }
 
-        private boolean holds(Condition condition, EntityClientPlayerMP player) {
+        private boolean holds(Condition condition, EntityClientPlayerMP player, float damageBefore) {
             switch (condition.what) {
                 case "ground":
                     return player.onGround;
@@ -460,7 +479,7 @@ final class PlayCommands extends ClientCommands {
                 case "blocked":
                     return player.isCollidedHorizontally;
                 case "hurt":
-                    return hurtInStep;
+                    return damage > damageBefore;
                 case "gone":
                     needsTracking(condition);
                     return hadTracked && tracked == null;
@@ -480,7 +499,7 @@ final class PlayCommands extends ClientCommands {
                 case "distance":
                     needsTracking(condition);
                     // Dead is as close as it will ever get, the repeat round this says what then
-                    return tracked == null || condition.compare(player.getDistanceToEntity(tracked));
+                    return tracked == null || condition.compare(distance(player, tracked));
                 case "x":
                     return condition.compare(player.posX);
                 case "y":
@@ -524,6 +543,7 @@ final class PlayCommands extends ClientCommands {
                     throw stopped(e.code, "no screen is open, so Escape would open the pause menu and stop the game");
                 }
             }
+            countEvent();
             down.add(code);
             if (code < 0) {
                 runtime.input.button(code + 100, true);
@@ -533,12 +553,22 @@ final class PlayCommands extends ClientCommands {
             }
         }
 
+        private void countEvent() {
+            if (++events > MAX_EVENTS_A_TICK) {
+                throw stopped(
+                    "too_fast",
+                    "more than " + MAX_EVENTS_A_TICK + " presses and releases in one tick, put a wait between them");
+            }
+        }
+
         private void letGo(int code) {
             if (!kept.contains(code)) lift(code);
         }
 
         private void lift(int code) {
-            if (!down.remove(code)) return;
+            if (!down.contains(code)) return;
+            if (!finished) countEvent();
+            down.remove(code);
             if (code < 0) {
                 runtime.input.button(code + 100, false);
             } else {
@@ -595,12 +625,27 @@ final class PlayCommands extends ClientCommands {
         public void cancel() {
             if (finished) return;
             finished = true;
-            if (started) {
-                for (int code : new ArrayList<>(down)) lift(code);
+            try {
+                for (int code : new ArrayList<>(down)) {
+                    try {
+                        lift(code);
+                    } catch (RuntimeException e) {
+                        // The binding is let go all the same, and the other keys still have to come up
+                    }
+                }
                 if (forcedFocus && mc.currentScreen == null) mc.inGameHasFocus = false;
+            } finally {
+                runtime.input.release(this);
             }
-            runtime.input.release(this);
         }
+    }
+
+    /** Feet to feet, as posY is the player's eyes on a client. */
+    private static double distance(EntityClientPlayerMP player, Entity entity) {
+        double dx = entity.posX - player.posX;
+        double dy = entity.boundingBox.minY - feet(player);
+        double dz = entity.posZ - player.posZ;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private static float clampPitch(float pitch) {
