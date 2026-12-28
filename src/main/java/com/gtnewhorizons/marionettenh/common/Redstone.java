@@ -29,6 +29,7 @@ public final class Redstone {
         WorldServer world = ServerCommands.world(args);
         int x = Inventories.coordinate(args, "x"), y = Inventories.coordinate(args, "y"),
             z = Inventories.coordinate(args, "z");
+        Chunks.load(world, x, z);
         if (!args.containsKey("x2")) return at(world, x, y, z);
         int x2 = Inventories.coordinate(args, "x2"), y2 = Inventories.coordinate(args, "y2"),
             z2 = Inventories.coordinate(args, "z2");
@@ -36,6 +37,7 @@ public final class Redstone {
             y1 = Math.min(255, Math.max(y, y2)), z0 = Math.min(z, z2), z1 = Math.max(z, z2);
         long volume = (long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
         if (volume > MAX_BOX) throw new CommandException("too_big", volume + " blocks, a box is at most " + MAX_BOX);
+        Chunks.load(world, x, z, x2, z2);
         List<Object> powered = new ArrayList<>();
         int count = 0;
         for (int by = y0; by <= y1; by++) for (int bz = z0; bz <= z1; bz++) for (int bx = x0; bx <= x1; bx++) {

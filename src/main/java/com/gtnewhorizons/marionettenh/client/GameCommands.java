@@ -386,11 +386,18 @@ public final class GameCommands {
             Map<String, Object> out = (Map<String, Object>) fromServer.poll(phase);
             if (out == null) return null;
             if (mc.theWorld != null && mc.theWorld.provider.dimensionId == ((Long) out.get("dim")).intValue()) {
+                int x = ((Long) out.get("x")).intValue(), z = ((Long) out.get("z")).intValue();
+                if (mc.theWorld.getChunkFromBlockCoords(x, z)
+                    .isEmpty()) {
+                    // Too far away to have been sent. Its stand-in would say air
+                    out.put("client", map("loaded", false));
+                    return out;
+                }
                 Map<String, Object> client = ServerCommands.describe(
                     mc.theWorld,
-                    ((Long) out.get("x")).intValue(),
+                    x,
                     ((Long) out.get("y")).intValue(),
-                    ((Long) out.get("z")).intValue(),
+                    z,
                     Boolean.TRUE.equals(args.get("nbt")));
                 out.put("client", client);
                 if (out.get("nbt") instanceof Map && client.get("nbt") instanceof Map) {

@@ -221,6 +221,8 @@ public final class Watch {
 
     private static String value(Watcher w) {
         try {
+            // Loading it here would hold it loaded, when it unloading may be what's being looked for
+            if ((w.power || "tile".equals(w.args.get("root"))) && !Chunks.loaded(w.args)) return "not loaded";
             if (w.power) {
                 return String.valueOf(
                     Redstone.power(

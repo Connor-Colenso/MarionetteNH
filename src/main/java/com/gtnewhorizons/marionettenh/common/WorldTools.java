@@ -83,6 +83,7 @@ final class WorldTools {
         Block air = GameData.getBlockRegistry()
             .getObject("minecraft:air");
         boolean update = Boolean.TRUE.equals(args.get("update"));
+        Chunks.load(world, x0, z0, x1, z1);
         List<int[]> placed = new ArrayList<>();
         long changed = 0;
         for (int x = x0; x <= x1; x++) {

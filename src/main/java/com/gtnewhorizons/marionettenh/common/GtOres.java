@@ -56,6 +56,7 @@ final class GtOres {
         int z2 = args.get("z2") == null ? z : Coordinates.block(args, "z2");
         long volume = Coordinates.volume(x, y, z, x2, y2, z2);
         if (volume > MAX_VOLUME) throw new CommandException("too_big", volume + " blocks is more than " + MAX_VOLUME);
+        Chunks.load(world, x, z, x2, z2);
         Method place = manager.getMethod(
             "setOreForWorldGen",
             World.class,

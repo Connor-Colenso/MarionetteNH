@@ -88,6 +88,7 @@ public final class Inventories {
     private static IInventory inventory(Map<String, Object> args) {
         WorldServer world = ServerCommands.world(args);
         int x = coordinate(args, "x"), y = coordinate(args, "y"), z = coordinate(args, "z");
+        Chunks.load(world, x, z);
         TileEntity tile = world.getTileEntity(x, y, z);
         if (tile == null) throw new CommandException("not_found", "no tile entity at " + x + " " + y + " " + z);
         if (!(tile instanceof IInventory)) throw new CommandException(

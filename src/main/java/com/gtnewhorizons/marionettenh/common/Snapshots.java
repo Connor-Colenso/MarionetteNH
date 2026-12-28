@@ -53,7 +53,7 @@ public final class Snapshots {
         WorldServer world = ServerCommands.world(args);
         int[] box = box(args);
         int x0 = box[0], y0 = box[1], z0 = box[2], sx = box[3], sy = box[4], sz = box[5];
-        requireLoaded(world, x0, z0, sx, sz);
+        Chunks.load(world, x0, z0, x0 + sx - 1, z0 + sz - 1);
         NBTTagCompound root = new NBTTagCompound();
         root.setInteger("version", VERSION);
         root.setInteger("dim", world.provider.dimensionId);
@@ -139,7 +139,7 @@ public final class Snapshots {
         int y0 = args.containsKey("y") ? Inventories.coordinate(args, "y") : origin[1];
         int z0 = args.containsKey("z") ? Inventories.coordinate(args, "z") : origin[2];
         int sx = size[0], sy = size[1], sz = size[2];
-        requireLoaded(world, x0, z0, sx, sz);
+        Chunks.load(world, x0, z0, x0 + sx - 1, z0 + sz - 1);
         NBTTagList names = root.getTagList("palette", 8);
         Block[] palette = new Block[names.tagCount()];
         List<String> missing = new ArrayList<>();
@@ -315,17 +315,6 @@ public final class Snapshots {
             "too_big",
             volume + " blocks is more than the " + MAX_VOLUME + " a snapshot holds");
         return box;
-    }
-
-    private static void requireLoaded(WorldServer world, int x0, int z0, int sx, int sz) {
-        for (int cx = x0 >> 4; cx <= (x0 + sx - 1) >> 4; cx++) for (int cz = z0 >> 4; cz <= (z0 + sz - 1) >> 4; cz++) {
-            if (!world.getChunkProvider()
-                .chunkExists(cx, cz)) {
-                throw new CommandException(
-                    "not_loaded",
-                    "chunk " + cx + "," + cz + " is not loaded, stand near it or load it first");
-            }
-        }
     }
 
     private static void checkName(String name) {

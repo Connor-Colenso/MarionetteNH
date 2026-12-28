@@ -341,6 +341,7 @@ public final class ServerCommands {
         int y = coordinate(args, "y");
         int z = coordinate(args, "z");
         WorldServer world = world(args);
+        Chunks.load(world, x, z);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("x", (long) x);
         out.put("y", (long) y);
@@ -452,8 +453,7 @@ public final class ServerCommands {
         String root = (String) args.get("root");
         switch (root) {
             case "tile": {
-                TileEntity tile = world(args)
-                    .getTileEntity(coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+                TileEntity tile = Chunks.tile(args);
                 if (tile == null) throw new CommandException("not_found", "no tile entity there");
                 return tile;
             }
@@ -490,17 +490,18 @@ public final class ServerCommands {
 
     private Object gtMachine(Map<String, Object> args) throws ReflectiveOperationException {
         requireGt();
-        TileEntity tile = world(args)
-            .getTileEntity(coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+        TileEntity tile = Chunks.tile(args);
         return GtMachines.describe(tile, Boolean.TRUE.equals(args.get("check")));
     }
 
     private Object ocAnalyze(Map<String, Object> args) throws ReflectiveOperationException {
+        Chunks.load(world(args), coordinate(args, "x"), coordinate(args, "z"));
         return OcCommands.analyze(world(args), coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
     }
 
     private Object ocCall(Map<String, Object> args) throws ReflectiveOperationException {
         ForgeDirection side = ForgeDirection.valueOf(((String) args.get("side")).toUpperCase(java.util.Locale.ROOT));
+        Chunks.load(world(args), coordinate(args, "x"), coordinate(args, "z"));
         return OcCommands.call(
             world(args),
             coordinate(args, "x"),
@@ -512,15 +513,13 @@ public final class ServerCommands {
 
     private Object gtBuild(Map<String, Object> args) throws ReflectiveOperationException {
         requireGt();
-        TileEntity tile = world(args)
-            .getTileEntity(coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+        TileEntity tile = Chunks.tile(args);
         return GtMachines.build(tile, ((Long) args.get("size")).intValue(), new ItemStack(Items.stick));
     }
 
     private Object gtFeed(Map<String, Object> args) throws ReflectiveOperationException {
         requireGt();
-        TileEntity tile = world(args)
-            .getTileEntity(coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+        TileEntity tile = Chunks.tile(args);
         return GtFeed.start(tile, args);
     }
 
@@ -533,13 +532,22 @@ public final class ServerCommands {
         Block block = GameRegistry.findBlock("gregtech", "gt.blockmachines");
         if (block == null) throw new CommandException("needs_gt", "no gt.blockmachines block");
         int id = ((Long) args.get("id")).intValue();
+        Chunks.load(world, x, z);
         // Placing onto the same block type changes nothing and leaves the old machine there.
         world.setBlock(x, y, z, Blocks.air, 0, 2);
         ItemStack stack = new ItemStack(block, 1, id);
         if (!(stack.getItem() instanceof ItemBlock))
             throw new CommandException("needs_gt", "the machine item isn't a block item");
-        boolean placed = ((ItemBlock) stack.getItem())
-            .placeBlockAt(stack, FakePlayerFactory.getMinecraft(world), world, x, y, z, 1, 0.5f, 1.0f, 0.5f, 0);
+        boolean placed;
+        try {
+            placed = ((ItemBlock) stack.getItem())
+                .placeBlockAt(stack, FakePlayerFactory.getMinecraft(world), world, x, y, z, 1, 0.5f, 1.0f, 0.5f, 0);
+        } catch (RuntimeException e) {
+            // GregTech throws a page of advice about Bukkit when the block isn't there after it placed it
+            throw new CommandException(
+                "failed",
+                "GregTech couldn't place " + id + " at " + x + ", " + y + ", " + z + ", is it a real machine id?");
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("placed", placed);
         out.put(

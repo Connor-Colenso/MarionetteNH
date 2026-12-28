@@ -35,6 +35,7 @@ public final class UseItem {
     static Object run(Map<String, Object> args) {
         WorldServer world = ServerCommands.world(args);
         int x = Coordinates.block(args, "x"), y = Coordinates.block(args, "y"), z = Coordinates.block(args, "z");
+        Chunks.load(world, x, z);
         int side = side((String) args.get("side"));
         ItemStack stack = stack((String) args.get("item"));
         boolean sneak = Boolean.TRUE.equals(args.get("sneak"));
