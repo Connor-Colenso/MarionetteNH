@@ -31,12 +31,15 @@ final class Sync implements Deferred {
     private final long deadline;
     private RoundTrip trip;
     private int asked;
+    /** What had been changed when this began, all of which the server will have handled by the end. */
+    private final long mark;
     /** Client ticks still to finish before the next step. The first lets queued key and mouse presses be sent. */
     private int settle = 2;
 
     Sync(ClientRuntime runtime, int ticks, double timeoutSeconds) {
         this.runtime = runtime;
         rounds = ticks + 1;
+        mark = runtime.settling.mark();
         deadline = started + (long) (timeoutSeconds * 1000);
         if (mc.thePlayer == null || mc.getNetHandler() == null) {
             throw new CommandException("no_player", "not connected to a world");
@@ -77,6 +80,8 @@ final class Sync implements Deferred {
         }
         if (asked == rounds) {
             trip.stop();
+            // Without a tick a block placed just now may still not answer a click
+            if (rounds > 1) runtime.settling.settled(mark);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("synced", Boolean.TRUE);
             out.put("serverTicks", (long) rounds - 1);

@@ -52,6 +52,7 @@ public final class ClientRuntime {
     final TickControl ticks = new TickControl(this::pumpServerSide);
     final InputDriver input = new InputDriver();
     final Trouble trouble = new Trouble(mc, events);
+    final Settling settling = new Settling();
     private final Dispatcher dispatcher;
     private final Dispatcher serverSide = new Dispatcher(new ServerCommands().handlers());
     private final ControlServer server;
@@ -69,7 +70,7 @@ public final class ClientRuntime {
     private boolean idleFailureLogged;
 
     public ClientRuntime() {
-        dispatcher = new Dispatcher(new GameCommands(this).handlers());
+        dispatcher = new Dispatcher(settling.counting(new GameCommands(this).handlers()));
         server = new ControlServer(dispatcher, this::hello, mc.mcDataDir);
         dispatcher.setWatchdog(trouble);
         server.setIdleTimer(idle);

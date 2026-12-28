@@ -167,7 +167,9 @@ What saves the most time and wrong results in a script like that:
 - `player` for what the server thinks: the held item, the open container, health, what they ride. A client can show a
   screen the server refused to open.
 - `use --expect-screen GuiChest` when a screen should open, and `wait-for --peek` when something takes a while.
-- `sync` between changing the world from the server (`fill`, `give`, `tp`) and clicking on it, so the client has it too.
+- `use` and `attack` wait for the server and client to catch up by themselves when something changed just before, so a
+  click straight after a `fill` or on a machine placed a moment ago isn't lost. `--settle false` clicks at once. Other
+  commands don't, so `sync` between `give` and `click-slot`, say.
 - `tp` rather than `command --text "tp ..."`, which adds half a block to whole numbers and leaves the player falling.
 - `give --slot` when a screen is open. `--hotbar` also changes the held slot.
 - `poke --undo` at the end, or at the start of the next run after one that was killed.

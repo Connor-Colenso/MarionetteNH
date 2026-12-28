@@ -2636,6 +2636,8 @@ public final class GameCommands {
     private final class WorldClickTask implements Deferred {
 
         private static final int WITH_SETTLE_TICKS = 4;
+        /** Long enough for the slow ticks of a big pack that has only just loaded. */
+        private static final double SETTLE_SECONDS = 30;
 
         private final int button;
         private final int holdTicks;
@@ -2653,6 +2655,9 @@ public final class GameCommands {
         private final List<String> withNames = new ArrayList<>();
         private final List<Integer> withCodes = new ArrayList<>();
         private boolean withHeld;
+        /** Waits for the server to catch up before the click, null when there is nothing to wait for. */
+        private Sync settling;
+        private Object settledMs;
 
         WorldClickTask(int button, Map<String, Object> args) {
             if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
@@ -2677,10 +2682,26 @@ public final class GameCommands {
                 : null;
             this.move = Boolean.TRUE.equals(args.get("move"));
             parseWith(args, withNames, withCodes);
+            // Another program may have changed a dedicated server, which this end can't know. A frozen or paused server
+            // never answers, and tick-step wants the click queued before it.
+            boolean wanted = Boolean.TRUE.equals(args.get("settle"))
+                && (runtime.settling.needed() || !mc.isSingleplayer());
+            if (wanted && !runtime.ticks.frozen() && !mc.isGamePaused())
+                settling = new Sync(runtime, 1, SETTLE_SECONDS);
         }
 
         @Override
         public Object poll(Phase phase) throws Exception {
+            if (settling != null) {
+                Map<String, Object> done = (Map<String, Object>) settling.poll(phase);
+                if (done == null) return null;
+                settling = null;
+                settledMs = done.get("ms");
+                // What came before can have opened one by now, and the click would go to it instead of the world
+                if (mc.currentScreen != null) {
+                    throw new CommandException("screen_open", "close " + screenName() + " first, with close");
+                }
+            }
             if (moving != null) {
                 Object done = moving.poll(phase);
                 if (done == null) return null;
@@ -2725,6 +2746,7 @@ public final class GameCommands {
                     out.put("targetAfter", target());
                     out.put("screen", screenName());
                     if (!withNames.isEmpty()) out.put("with", withNames);
+                    if (settledMs != null) out.put("settledMs", settledMs);
                     if (moved != null)
                         out.put("movedTo", Arrays.asList(moved.get("x"), moved.get("y"), moved.get("z")));
                     runtime.event(button == 1 ? "use" : "attack", out);
@@ -2797,6 +2819,10 @@ public final class GameCommands {
 
         @Override
         public void cancel() {
+            if (settling != null) {
+                settling.cancel();
+                settling = null;
+            }
             if (moving != null) {
                 moving.cancel();
                 moving = null;

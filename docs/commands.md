@@ -786,9 +786,10 @@ MCP tool: `use`
 | `--with` | string | no |  | Keys held during the click, comma separated, such as LSHIFT to sneak. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
+| `--settle` | boolean | no | `true` | First wait for the server and client to catch up, when something changed since they last did (a command, a click, or anything at all on a dedicated server). About 0.2s. Without it a click straight after placing a block can miss it, or be ignored by a GT machine that hasn't ticked yet, and nothing says so. Skipped while the world is frozen. |
 | `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
-Returns: What the crosshair was on before and after and the screen afterwards, and movedTo after a --move.
+Returns: What the crosshair was on before and after and the screen afterwards, movedTo after a --move and settledMs when it waited first.
 
 ```bash
 marionette use
@@ -812,9 +813,10 @@ MCP tool: `attack`
 | `--with` | string | no |  | Keys held during the click, comma separated, such as LSHIFT to sneak. |
 | `--expect-screen` | string | no |  | After the click, wait for this screen to open, as wait-for --screen takes it (none for a screen to close). Fails with screen_not_opened when it doesn't, or problem_logged when something threw meanwhile. |
 | `--screen-ticks` | integer | no | `100` | Client ticks to wait for --expect-screen. |
+| `--settle` | boolean | no | `true` | First wait for the server and client to catch up, when something changed since they last did (a command, a click, or anything at all on a dedicated server). About 0.2s. Without it a click straight after placing a block can miss it, or be ignored by a GT machine that hasn't ticked yet, and nothing says so. Skipped while the world is frozen. |
 | `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
-Returns: What the crosshair was on before and after, and movedTo after a --move.
+Returns: What the crosshair was on before and after, movedTo after a --move and settledMs when it waited first.
 
 ```bash
 marionette attack --ticks 40

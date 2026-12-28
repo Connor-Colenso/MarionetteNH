@@ -42,6 +42,12 @@ public final class CommandTable {
         "Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the"
             + " reply, the screen open by then, and problem when an exception was logged in this game meanwhile.")
                 .def(Boolean.FALSE);
+    private static final ArgSpec SETTLE = bool(
+        "settle",
+        "First wait for the server and client to catch up, when something changed since they last did (a command, a"
+            + " click, or anything at all on a dedicated server). About 0.2s. Without it a click straight after placing a"
+            + " block can miss it, or be ignored by a GT machine that hasn't ticked yet, and nothing says so. Skipped"
+            + " while the world is frozen.").def(Boolean.TRUE);
     private static final ArgSpec ROOT_PLAYER = string(
         "player",
         "With root player on the server, which one. Default is you, or the only player on a server.");
@@ -979,9 +985,10 @@ public final class CommandTable {
                 .arg(string("with", "Keys held during the click, comma separated, such as LSHIFT to sneak."))
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
+                .arg(SETTLE)
                 .arg(SYNC)
                 .returns(
-                    "What the crosshair was on before and after and the screen afterwards, and movedTo after a --move.")
+                    "What the crosshair was on before and after and the screen afterwards, movedTo after a --move and settledMs when it waited first.")
                 .example("marionette use")
                 .example("marionette use --x 10 --y 4 --z 10 --side up --move --expect-screen GuiContainer")
                 .build(),
@@ -997,8 +1004,10 @@ public final class CommandTable {
                 .arg(string("with", "Keys held during the click, comma separated, such as LSHIFT to sneak."))
                 .arg(EXPECT_SCREEN)
                 .arg(SCREEN_TICKS)
+                .arg(SETTLE)
                 .arg(SYNC)
-                .returns("What the crosshair was on before and after, and movedTo after a --move.")
+                .returns(
+                    "What the crosshair was on before and after, movedTo after a --move and settledMs when it waited first.")
                 .example("marionette attack --ticks 40")
                 .build(),
             CommandSpec.of("chat", ACT, "Send a chat message or /command as the player would.")
