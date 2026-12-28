@@ -316,5 +316,43 @@ public final class ObserveSpecs {
                     + " With diff: same, different, fraction, maxDelta, meanDelta, the box around what changed, and image,"
                     + " a copy with the changed pixels in magenta.")
             .example("marionette screenshot --name after-click")
+            .build(),
+        CommandSpec.of(
+            "video",
+            CommandTable.OBSERVE,
+            "Record the game's picture and sound to a file. --seconds records that long and answers when the file is ready, --start answers at once and --stop ends it. The sound is the game's own, mixed again inside the game, so it needs no loopback device, leaves out every other program and works in a muted game. Without any of them, says how a recording is getting on.")
+            .arg(
+                number("seconds", "How long to record. With --start, when to stop by itself. Default there is 600.")
+                    .range(1, 3600))
+            .arg(bool("start", "Start recording and carry on, for the commands that come next.").def(Boolean.FALSE))
+            .arg(bool("stop", "Stop recording and wait for the file.").def(Boolean.FALSE))
+            .arg(
+                string(
+                    "name",
+                    "File name without its ending, inside marionette/videos. Letters, digits, dot, dash and underscore."))
+            .arg(
+                integer("fps", "Most frames a second. A frame the game never drew isn't made up.").def(30L)
+                    .range(1, 120))
+            .arg(
+                integer("width", "Width in pixels, the height follows. Never bigger than the window.").def(1280L)
+                    .range(160, 3840))
+            .arg(bool("audio", "Record the sound too.").def(Boolean.TRUE))
+            .arg(
+                choice(
+                    "format",
+                    "mp4 is H.264, made by the ffmpeg on the PATH or in MARIONETTE_FFMPEG, or by macOS itself. With"
+                        + " neither it stays the mov it's recorded as, Motion JPEG, which needs nothing but is ten times"
+                        + " the size and which VLC and mpv play.",
+                    "mp4",
+                    "mov").def("mp4"))
+            .arg(
+                integer("sheet", "Frames to put side by side in one PNG with their times, to look at. 0 for none.")
+                    .def(12L)
+                    .range(0, 64))
+            .atMostOneOf("start", "stop")
+            .returns(
+                "file, seconds, width, height, frames, fps, dropped (frames left out because compressing them fell behind), bytes, sheet, grabMs and worstGrabMs (what a frame costs the game), and audio with every sound heard: its name, times, firstAt in seconds and volume."
+                    + " audio.none says why there's no sound. Sounds a mod plays through OpenAL itself aren't in it.")
+            .example("marionette video --seconds 10 --name portal")
             .build());
 }

@@ -32,6 +32,7 @@ public final class GameCommands extends ClientCommands {
     private final ChatCommands chat;
     private final WorldCommands worlds;
     private final ControlCommands control;
+    private final VideoCommands videos;
 
     public GameCommands(ClientRuntime runtime) {
         super(runtime);
@@ -46,6 +47,7 @@ public final class GameCommands extends ClientCommands {
         chat = new ChatCommands(runtime);
         worlds = new WorldCommands(runtime);
         control = new ControlCommands(runtime);
+        videos = new VideoCommands(runtime);
         LiveArgs.client = new LiveArgs.ClientSide() {
 
             @Override
@@ -71,6 +73,7 @@ public final class GameCommands extends ClientCommands {
         h.put("logs", args -> LogReader.read(mc.mcDataDir, args));
         h.put("wait-for", waits::waitFor);
         h.put("screenshot", render::screenshot);
+        h.put("video", videos::video);
         h.put("sync", args -> new Sync(runtime, intArg(args, "ticks"), ((Number) args.get("timeout")).doubleValue()));
         h.put("click-slot", synced(mouse::clickSlot));
         h.put("click-at", synced(mouse::clickAt));

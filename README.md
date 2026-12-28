@@ -327,6 +327,31 @@ same in a dev run, a full pack and on a dedicated server, with no field names to
 `python scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers.
 Use it after changing anything on the game's side, with `--gt` when GregTech is there.
 
+### Recording video and sound
+
+```bash
+bin/marionette video --seconds 10 --name portal        # records, then answers with the file
+bin/marionette video --start --name flow               # or around a few commands
+bin/marionette video --stop
+```
+
+Recordings go in `<game>/marionette/videos`, with a `-sheet.png` next to each one: frames side by side with their
+times, for whoever can look at a picture but not play a video. The reply lists every sound that was heard, how often,
+when it first played and how loud, so "did it make a noise" needs no ears.
+
+It's recorded inside the game with nothing but Java and OpenGL, so it works the same on Windows, Linux and macOS and on
+Java 8 and newer, and the window can be behind others. The sound is the game's own: Marionette watches what the game's
+sound engine plays and mixes the same samples again. That needs no loopback device, leaves other programs out, and works
+in a muted game without making a noise.
+
+- An mp4 is made with the `ffmpeg` on the `PATH` (or in `MARIONETTE_FFMPEG`), or with macOS's own converter. With
+  neither it stays a `.mov` of Motion JPEG, which is about ten times the size and plays in VLC and mpv.
+- A machine with no sound device still gets sound with `ALSOFT_DRIVERS=null` in the game's environment, on Java 17+.
+- Sounds a mod plays through OpenAL directly, past Minecraft's sound engine, aren't in it. OpenComputers' beeps are one.
+- A frame costs the game about a millisecond (`grabMs`). When compressing falls behind, frames are left out (`dropped`)
+  and the sound stays in step.
+- If the game crashes, the `.mov` still plays up to the last few seconds.
+
 ### When it goes wrong
 
 A client notices the screens that mean something went wrong the moment they open: the death screen, a disconnect, a
@@ -421,6 +446,7 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 | `/give`, then shuffling the item into the hand | `give --item modid:name@meta --hotbar 0`, `--nbt` for a tag |
 | mobs and dropped items left over from the last test | `entities --kill`, or `--class EntityItem` to see what dropped |
 | scrolling the log for exceptions after a change | `logs --problems`, then `--cursor` from its reply to see only new ones |
+| a screen recorder pointed at the game's window, or a row of screenshots to see something move | `video --seconds 10` |
 | diffing two screenshots in Python | `screenshot --name after --diff before` |
 | waiting out a slow reactor, crop or long recipe in real time | `tick-warp --speed 0`, which also speeds up AE2, conduits and gates |
 | a client and a player to place ProjectRed wires, gates or covers | `use-item --item ... --x .. --y .. --z ..` as a fake player |

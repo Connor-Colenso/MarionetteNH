@@ -495,6 +495,32 @@ Returns: path, width, height, bytes and the open screen, with a warning when the
 marionette screenshot --name after-click
 ```
 
+### `video`
+
+Record the game's picture and sound to a file. --seconds records that long and answers when the file is ready, --start answers at once and --stop ends it. The sound is the game's own, mixed again inside the game, so it needs no loopback device, leaves out every other program and works in a muted game. Without any of them, says how a recording is getting on.
+
+MCP tool: `video`
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--seconds` | number | no |  | How long to record. With --start, when to stop by itself. Default there is 600. |
+| `--start` | boolean | no | `false` | Start recording and carry on, for the commands that come next. |
+| `--stop` | boolean | no | `false` | Stop recording and wait for the file. |
+| `--name` | string | no |  | File name without its ending, inside marionette/videos. Letters, digits, dot, dash and underscore. |
+| `--fps` | integer | no | `30` | Most frames a second. A frame the game never drew isn't made up. |
+| `--width` | integer | no | `1280` | Width in pixels, the height follows. Never bigger than the window. |
+| `--audio` | boolean | no | `true` | Record the sound too. |
+| `--format` | mp4 \| mov | no | `mp4` | mp4 is H.264, made by the ffmpeg on the PATH or in MARIONETTE_FFMPEG, or by macOS itself. With neither it stays the mov it's recorded as, Motion JPEG, which needs nothing but is ten times the size and which VLC and mpv play. |
+| `--sheet` | integer | no | `12` | Frames to put side by side in one PNG with their times, to look at. 0 for none. |
+
+Give at most one of `start`, `stop`.
+
+Returns: file, seconds, width, height, frames, fps, dropped (frames left out because compressing them fell behind), bytes, sheet, grabMs and worstGrabMs (what a frame costs the game), and audio with every sound heard: its name, times, firstAt in seconds and volume. audio.none says why there's no sound. Sounds a mod plays through OpenAL itself aren't in it.
+
+```bash
+marionette video --seconds 10 --name portal
+```
+
 ## Act
 
 ### `click-slot`

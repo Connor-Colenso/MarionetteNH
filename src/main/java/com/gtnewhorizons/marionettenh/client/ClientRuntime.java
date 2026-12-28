@@ -25,6 +25,7 @@ import com.gtnewhorizons.marionettenh.client.command.GameCommands;
 import com.gtnewhorizons.marionettenh.client.input.InputDriver;
 import com.gtnewhorizons.marionettenh.client.input.InputLock;
 import com.gtnewhorizons.marionettenh.client.input.RealInput;
+import com.gtnewhorizons.marionettenh.client.video.VideoRecorder;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.Durations;
 import com.gtnewhorizons.marionettenh.common.ServerRuntime;
@@ -71,6 +72,8 @@ public final class ClientRuntime {
     private final IdleCountdown countdown = new IdleCountdown();
     private final RealInput realInput = new RealInput();
     private boolean closing;
+    /** The recording that's going, or the last one. */
+    public VideoRecorder video;
     private boolean idleFailureLogged;
 
     public ClientRuntime() {
@@ -246,6 +249,7 @@ public final class ClientRuntime {
             return;
         }
         pump(Phase.RENDER_END);
+        if (video != null) video.frameDrawn();
         try {
             closeWhenIdle();
         } catch (Throwable t) {

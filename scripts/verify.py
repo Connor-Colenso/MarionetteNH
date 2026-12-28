@@ -421,6 +421,20 @@ def verify_new():
     pinned = must("weather")
     check(pinned.get("held") is True and pinned.get("weather") == "clear", "weather on its own holds what's there")
 
+    # a recording with one sound in it that we know of
+    must("video", "--start", "--name", "verify", "--format", "mov")
+    must("command", "--text", f"playsound note.harp {must('player')['name']} ~ ~ ~")
+    must("wait-for", "--ticks", 20)
+    video = must("video", "--stop", timeout=60)
+    heard = [row["sound"] for row in video.get("audio", {}).get("heard", [])]
+    check(video.get("frames", 0) > 5 and os.path.getsize(video["file"]) > 10000 and os.path.isfile(video["sheet"]),
+          f"video records frames and a sheet ({video.get('frames')} frames, {video.get('grabMs')} ms each)")
+    check(video["audio"].get("none") is not None or "minecraft:sounds/note/harp.ogg" in heard and video["audio"]["peak"] > 0,
+          f"video hears the sound ({video['audio'].get('none') or heard})")
+    check("missed" not in video["audio"], "video reads every sound's samples")
+    os.remove(video["file"])
+    os.remove(video["sheet"])
+
     # screenshot pixel counting
     full = must("screenshot", "--name", "verify-count", "--count", "0,0,99999,99999", "--rgb-min", "0,0,0")
     count = full.get("count", {})
