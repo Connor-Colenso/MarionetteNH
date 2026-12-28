@@ -16,6 +16,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLI = os.path.join(ROOT, "build", "cli", "marionette.jar")
 
+# Under Claude Code a command stops at 110 seconds and one that could take longer is refused, which fails checks here
+os.environ.setdefault("MARIONETTE_MAX_BLOCK_SECONDS", "0")
+
 failures = []
 args = None
 
