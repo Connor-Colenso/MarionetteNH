@@ -83,4 +83,23 @@ class SaveCopiesTest {
         assertEquals("one", read(new File(save, "level.dat")));
         assertEquals("two", read(new File(real, "level.dat")));
     }
+
+    @Test
+    void worldSnapshotsGoAsideAndComeBack(@TempDir File game) throws Exception {
+        File save = new File(game, "saves/test");
+        new File(save, "region").mkdirs();
+        Files.write(new File(save, "level.dat").toPath(), new byte[] { 1, 2, 3 });
+        Files.write(new File(save, "session.lock").toPath(), new byte[] { 9 });
+        Map<String, Object> made = SaveCopies.snapshot(game, "test", "built");
+        assertEquals(1L, made.get("files"));
+        Files.write(new File(save, "level.dat").toPath(), new byte[] { 7 });
+        Files.write(new File(save, "junk.dat").toPath(), new byte[] { 7 });
+        SaveCopies.restore(game, "test", "built");
+        assertEquals(3, Files.readAllBytes(new File(save, "level.dat").toPath()).length);
+        assertFalse(new File(save, "junk.dat").exists());
+        assertEquals(
+            1,
+            SaveCopies.list(game)
+                .size());
+    }
 }

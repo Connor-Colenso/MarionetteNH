@@ -2,6 +2,7 @@ package com.gtnewhorizons.marionettenh.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,11 +20,11 @@ import org.junit.jupiter.api.io.TempDir;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.Json;
 
-@SuppressWarnings("unchecked")
 class McpServerTest {
 
     @TempDir
     Path dir;
+
     private McpServer server;
 
     @BeforeEach
@@ -90,5 +91,32 @@ class McpServerTest {
         assertTrue(
             server.handleLine("[1]")
                 .containsKey("error"));
+    }
+
+    @Test
+    void mcpListsEveryCommand() {
+        List<?> tools = (List<?>) McpServer.toolsList()
+            .get("tools");
+        assertEquals(CommandTable.ALL.size(), tools.size());
+        for (Object tool : tools) {
+            String name = (String) ((Map<?, ?>) tool).get("name");
+            assertTrue(name.matches("[a-z0-9_]+"), name);
+            assertNotNull(((Map<?, ?>) tool).get("inputSchema"));
+        }
+    }
+
+    @Test
+    void mcpSpeaksJsonRpc() throws Exception {
+        McpServer server = new McpServer("does-not-exist", 100, false);
+        Map<String, Object> init = server
+            .handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+        assertNotNull(((Map<?, ?>) init.get("result")).get("protocolVersion"));
+        assertNull(server.handleLine("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
+        Map<String, Object> unknown = server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"nope\"}");
+        assertNotNull(unknown.get("error"));
+        Map<String, Object> call = server.handleLine(
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"state\",\"arguments\":{}}}");
+        Map<?, ?> result = (Map<?, ?>) call.get("result");
+        assertEquals(Boolean.TRUE, result.get("isError"), Json.write(call));
     }
 }

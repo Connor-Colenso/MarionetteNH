@@ -1,15 +1,15 @@
-package com.gtnewhorizons.marionettenh;
+package com.gtnewhorizons.marionettenh.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,57 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.ImageDiff;
 import com.gtnewhorizons.marionettenh.command.LogProblems;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 
-class AdditionsTest {
-
-    // ---- screenshot --diff ----
-
-    @Test
-    void identicalImagesAreTheSame() {
-        BufferedImage a = image(8, 6, 0x102030);
-        Map<String, Object> diff = ImageDiff.compare(a, image(8, 6, 0x102030), 0, null);
-        assertEquals(Boolean.TRUE, diff.get("same"));
-        assertEquals(0L, diff.get("different"));
-        assertFalse(diff.containsKey("box"));
-    }
-
-    @Test
-    void changedPixelsAreCountedBoxedAndMarked() {
-        BufferedImage before = image(10, 10, 0x000000);
-        BufferedImage now = image(10, 10, 0x000000);
-        now.setRGB(2, 3, 0x0000FF);
-        now.setRGB(5, 7, 0x050000);
-        BufferedImage marked = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
-        Map<String, Object> diff = ImageDiff.compare(now, before, 0, marked);
-        assertEquals(Boolean.FALSE, diff.get("same"));
-        assertEquals(2L, diff.get("different"));
-        assertEquals(255L, diff.get("maxDelta"));
-        assertEquals(Arrays.asList(2L, 3L, 5L, 7L), diff.get("box"));
-        assertEquals(0xFF00FF, marked.getRGB(2, 3) & 0xFFFFFF);
-        // A tolerance lets the faint one through.
-        assertEquals(
-            1L,
-            ImageDiff.compare(now, before, 8, null)
-                .get("different"));
-    }
-
-    @Test
-    void differentSizesAreNotCompared() {
-        Map<String, Object> diff = ImageDiff.compare(image(4, 4, 0), image(5, 4, 0), 0, null);
-        assertEquals(Boolean.FALSE, diff.get("sameSize"));
-        assertEquals(Boolean.FALSE, diff.get("same"));
-    }
-
-    private static BufferedImage image(int width, int height, int rgb) {
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) image.setRGB(x, y, rgb);
-        }
-        return image;
-    }
+class LogProblemsTest {
 
     // ---- logs --problems ----
 
@@ -150,5 +103,19 @@ class AdditionsTest {
         assertEquals(
             (long) (first.length() + "[19:05:00] [main/ERROR]: second failure\n".length()),
             after.get("cursor"));
+    }
+
+    @Test
+    void aBaselineLeavesOutWhatALoadAlwaysLogs() {
+        List<String> lines = Arrays.asList(
+            "[10:00:00] [Client thread/ERROR] [Mod]: Old problem 12",
+            "[10:00:01] [Client thread/ERROR] [Mod]: New problem");
+        List<String> keys = new java.util.ArrayList<>();
+        Map<String, Object> all = LogProblems.find(lines, 1, false, null, 50, Collections.<String>emptySet(), keys);
+        assertEquals(2L, all.get("distinct"));
+        Map<String, Object> fresh = LogProblems
+            .find(lines, 1, false, null, 50, new HashSet<>(keys.subList(0, 1)), null);
+        assertEquals(1L, fresh.get("distinct"));
+        assertEquals(1L, fresh.get("inBaseline"));
     }
 }

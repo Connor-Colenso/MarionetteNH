@@ -18,16 +18,17 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class WantedListTest {
+class ModJarsTest {
 
-    @Test
-    void gitBashDrivePathsTurnIntoWindowsOnes() {
-        assertEquals("C:/Users/x/run/fullpack/Server", MsysPaths.toNative("/c/Users/x/run/fullpack/Server", true));
-        assertEquals("D:/", MsysPaths.toNative("/d", true));
-        assertEquals("C:/Users/x", MsysPaths.toNative("C:/Users/x", true));
-        assertEquals("run/client", MsysPaths.toNative("run/client", true));
-        // Not Windows, so a slash path is already right.
-        assertEquals("/c/Users/x", MsysPaths.toNative("/c/Users/x", false));
+    private static File jar(File file, String modid) throws IOException {
+        file.getParentFile()
+            .mkdirs();
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
+            zip.putNextEntry(new ZipEntry("mcmod.info"));
+            zip.write(("[{\"modid\": \"" + modid + "\", \"name\": \"x\"}]").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return file;
     }
 
     @Test
@@ -111,16 +112,5 @@ class WantedListTest {
     void modIdListsSplitOnCommas() {
         assertEquals(Arrays.asList("a", "b"), Launcher.splitIds(" a, ,b "));
         assertEquals(Collections.emptyList(), Launcher.splitIds(null));
-    }
-
-    private static File jar(File file, String modid) throws IOException {
-        file.getParentFile()
-            .mkdirs();
-        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
-            zip.putNextEntry(new ZipEntry("mcmod.info"));
-            zip.write(("[{\"modid\": \"" + modid + "\", \"name\": \"x\"}]").getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-        }
-        return file;
     }
 }

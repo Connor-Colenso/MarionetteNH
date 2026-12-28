@@ -140,4 +140,13 @@ class BudgetTest {
             assertEquals(text, new String(out.toByteArray(), StandardCharsets.UTF_8), Budget.quote(text));
         }
     }
+
+    @Test
+    void underClaudeCodeARunFitsTheDefaultBashTimeout() {
+        assertEquals(110_000, Budget.claudeCodeMs(null));
+        assertEquals(110_000, Budget.claudeCodeMs("not a number"));
+        assertEquals(290_000, Budget.claudeCodeMs("300000"));
+        assertEquals(590_000, Budget.claudeCodeMs("3600000"));
+        assertEquals(10_000, Budget.claudeCodeMs("5000"));
+    }
 }

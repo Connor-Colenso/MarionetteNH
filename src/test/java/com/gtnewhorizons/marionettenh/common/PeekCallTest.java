@@ -3,6 +3,9 @@ package com.gtnewhorizons.marionettenh.common;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Arrays;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import com.gtnewhorizons.marionettenh.server.CommandException;
@@ -125,5 +128,15 @@ class PeekCallTest {
         assertEquals('b', call("next(a)"));
         assertEquals('b', call("next('a')"));
         assertThrows(CommandException.class, () -> call("next(ab)"));
+    }
+
+    @Test
+    void peekPathsSplitOnTopLevelDotsOnly() throws Exception {
+        java.lang.reflect.Method split = Class.forName("com.gtnewhorizons.marionettenh.common.Peek")
+            .getDeclaredMethod("split", String.class);
+        split.setAccessible(true);
+        assertEquals(
+            Arrays.asList("a", "b[0.5]", "c(\"x.y\",1)", "d"),
+            (List<?>) split.invoke(null, "a.b[0.5].c(\"x.y\",1).d"));
     }
 }

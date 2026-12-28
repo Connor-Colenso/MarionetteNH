@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -21,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 
-class ReplaySourceTest {
+class ReplayTest {
 
     @TempDir
     Path temp;
@@ -47,6 +49,23 @@ class ReplaySourceTest {
         }
         jar.setLastModified(clock += 60_000);
         return jar;
+    }
+
+    @Test
+    void theRecordedCommandSplitsBackIntoOptions() {
+        List<String> words = LaunchRecord.splitCommand(
+            "net.minecraft.launchwrapper.Launch --username Developer --gameDir C:\\Games\\My Pack\\Client --tweakClass a.B");
+        assertEquals(
+            Arrays.asList(
+                "net.minecraft.launchwrapper.Launch",
+                "--username",
+                "Developer",
+                "--gameDir",
+                "C:\\Games\\My Pack\\Client",
+                "--tweakClass",
+                "a.B"),
+            words);
+        assertEquals(Collections.emptyList(), LaunchRecord.splitCommand(""));
     }
 
     @Test

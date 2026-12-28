@@ -122,4 +122,36 @@ class InstancesTest {
             server.stop();
         }
     }
+
+    @Test
+    void aSecondPlayerGetsTheOfflineIdTheServerWillGiveThem() {
+        // UUID.nameUUIDFromBytes("OfflinePlayer:Developer"), what any offline 1.7.10 server computes.
+        assertEquals(
+            32,
+            Replay.offlineUuid("Other")
+                .length());
+        assertFalse(
+            Replay.offlineUuid("Other")
+                .equals(Replay.offlineUuid("other")));
+    }
+
+    @Test
+    void aSecondPlayerSharesFoldersButNotSavesOrLogs(@TempDir File root) throws Exception {
+        File base = new File(root, "Client");
+        new File(base, "mods").mkdirs();
+        new File(base, "saves/world").mkdirs();
+        new File(base, "logs").mkdirs();
+        Files.write(new File(base, "options.txt").toPath(), "guiScale:2".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(base, "mods/a.jar").toPath(), new byte[] { 1 });
+        File clone = Replay.cloneFolder(base, "Other");
+        assertEquals("Client-Other", clone.getName());
+        assertTrue(new File(clone, "mods/a.jar").isFile(), "mods is shared");
+        assertTrue(new File(clone, "saves").isDirectory());
+        assertFalse(new File(clone, "saves/world").exists(), "saves are the second player's own");
+        assertEquals(
+            "guiScale:2",
+            new String(Files.readAllBytes(new File(clone, "options.txt").toPath()), StandardCharsets.UTF_8));
+        // Doing it again leaves what is there.
+        Replay.cloneFolder(base, "Other");
+    }
 }

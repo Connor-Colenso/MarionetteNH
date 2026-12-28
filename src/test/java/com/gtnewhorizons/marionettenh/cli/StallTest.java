@@ -29,6 +29,7 @@ import com.gtnewhorizons.marionettenh.command.Json;
 class StallTest {
 
     private long limit;
+
     private long probeEvery;
 
     @BeforeEach
@@ -51,53 +52,6 @@ class StallTest {
         hello.put("lastFrameMsAgo", lastFrameMsAgo);
         if (stack.length > 0) hello.put("clientThreadStack", Arrays.asList(stack));
         return hello;
-    }
-
-    @Test
-    void aGameRunningFramesIsFine() {
-        assertNull(Stall.check(hello(20), 0, 90_000));
-        assertNull(Stall.check(hello(80_000), 0, 90_000));
-    }
-
-    @Test
-    void noFramesPastTheLimitIsAStall() {
-        Map<String, Object> stalled = Stall.check(hello(95_000), 0, 90_000);
-        assertNotNull(stalled);
-        assertEquals(95_000L, stalled.get("lastFrameMsAgo"));
-        assertTrue(((String) stalled.get("message")).contains("hasn't run a frame for 95s"));
-    }
-
-    @Test
-    void loadingAWorldGetsTheLongerLimit() {
-        String frame = "net.minecraft.client.Minecraft.func_71371_a(Minecraft.java:2165)";
-        assertNull(Stall.check(hello(200_000, "java.lang.Thread.sleep(Native Method)", frame), 0, 90_000));
-        assertNotNull(Stall.check(hello(Connection.SLOW_STALL_MS + 1, frame), 0, 90_000));
-    }
-
-    @Test
-    void aGameStillLoadingOrOffIsNeverStalled() {
-        Map<String, Object> loading = new LinkedHashMap<>();
-        loading.put("clientThreadRunning", false);
-        loading.put("lastFrameMsAgo", -1L);
-        assertNull(Stall.check(loading, 0, 90_000));
-        assertNull(Stall.check(hello(1_000_000), 0, 0));
-    }
-
-    @Test
-    void aServerUsesItsTickAge() {
-        Map<String, Object> server = new LinkedHashMap<>();
-        server.put("lastTickMsAgo", 100_000L);
-        Map<String, Object> stalled = Stall.check(server, 0, 90_000);
-        assertNotNull(stalled);
-        assertTrue(((String) stalled.get("message")).contains("hasn't run a tick"));
-    }
-
-    @Test
-    void aGameThatDoesntAnswerAtAll() {
-        assertNull(Stall.check(null, 30_000, 90_000));
-        assertTrue(
-            ((String) Stall.check(null, 91_000, 90_000)
-                .get("message")).contains("hasn't answered at all"));
     }
 
     /**
@@ -188,6 +142,53 @@ class StallTest {
     }
 
     @Test
+    void aGameRunningFramesIsFine() {
+        assertNull(Stall.check(hello(20), 0, 90_000));
+        assertNull(Stall.check(hello(80_000), 0, 90_000));
+    }
+
+    @Test
+    void noFramesPastTheLimitIsAStall() {
+        Map<String, Object> stalled = Stall.check(hello(95_000), 0, 90_000);
+        assertNotNull(stalled);
+        assertEquals(95_000L, stalled.get("lastFrameMsAgo"));
+        assertTrue(((String) stalled.get("message")).contains("hasn't run a frame for 95s"));
+    }
+
+    @Test
+    void loadingAWorldGetsTheLongerLimit() {
+        String frame = "net.minecraft.client.Minecraft.func_71371_a(Minecraft.java:2165)";
+        assertNull(Stall.check(hello(200_000, "java.lang.Thread.sleep(Native Method)", frame), 0, 90_000));
+        assertNotNull(Stall.check(hello(Connection.SLOW_STALL_MS + 1, frame), 0, 90_000));
+    }
+
+    @Test
+    void aGameStillLoadingOrOffIsNeverStalled() {
+        Map<String, Object> loading = new LinkedHashMap<>();
+        loading.put("clientThreadRunning", false);
+        loading.put("lastFrameMsAgo", -1L);
+        assertNull(Stall.check(loading, 0, 90_000));
+        assertNull(Stall.check(hello(1_000_000), 0, 0));
+    }
+
+    @Test
+    void aServerUsesItsTickAge() {
+        Map<String, Object> server = new LinkedHashMap<>();
+        server.put("lastTickMsAgo", 100_000L);
+        Map<String, Object> stalled = Stall.check(server, 0, 90_000);
+        assertNotNull(stalled);
+        assertTrue(((String) stalled.get("message")).contains("hasn't run a tick"));
+    }
+
+    @Test
+    void aGameThatDoesntAnswerAtAll() {
+        assertNull(Stall.check(null, 30_000, 90_000));
+        assertTrue(
+            ((String) Stall.check(null, 91_000, 90_000)
+                .get("message")).contains("hasn't answered at all"));
+    }
+
+    @Test
     void aHungGameStopsTheWaitWithTheStuckThreads() throws Exception {
         try (FakeGame game = new FakeGame(socket -> Thread.sleep(60_000))) {
             game.lastFrameMsAgo = 5_000;
@@ -264,5 +265,28 @@ class StallTest {
                 assertEquals("second", ((Map<?, ?>) second.get("result")).get("value"));
             }
         }
+    }
+
+    @Test
+    void aThreadBusyWithAMarionetteCommandIsNotAStall() {
+        Map<String, Object> busy = new LinkedHashMap<>();
+        busy.put("clientThreadRunning", Boolean.TRUE);
+        busy.put("lastFrameMsAgo", 400_000L);
+        busy.put(
+            "clientThreadStack",
+            Arrays.asList(
+                "gregtech.api.util.GTRecipe.toString(GTRecipe.java:10)",
+                "com.gtnewhorizons.marionettenh.common.Dumps.recipes(Dumps.java:120)",
+                "com.gtnewhorizons.marionettenh.server.Dispatcher.start(Dispatcher.java:146)",
+                "com.gtnewhorizons.marionettenh.server.Dispatcher.pump(Dispatcher.java:101)"));
+        assertEquals(null, Stall.check(busy, 0, 90_000));
+        Map<String, Object> server = new LinkedHashMap<>();
+        server.put("lastTickMsAgo", 400_000L);
+        server.put(
+            "serverThreadStack",
+            Arrays.asList("com.gtnewhorizons.marionettenh.server.Dispatcher.pump(Dispatcher.java:101)"));
+        assertEquals(null, Stall.check(server, 0, 90_000));
+        busy.put("clientThreadStack", Arrays.asList("java.lang.Object.wait(Native Method)"));
+        assertTrue(Stall.check(busy, 0, 90_000) != null, "a thread stuck anywhere else still counts");
     }
 }
