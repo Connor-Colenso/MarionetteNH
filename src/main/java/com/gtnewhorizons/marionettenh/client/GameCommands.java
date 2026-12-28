@@ -309,6 +309,10 @@ public final class GameCommands {
             rooted = adding && !Boolean.TRUE.equals(args.get("stop"))
                 && (power || args.get("root") == null || "tile".equals(args.get("root")));
         }
+        // Neither is about a block, and undo is the last step of a test, wherever the player looks by then
+        if ("poke".equals(name) && (Boolean.TRUE.equals(args.get("undo")) || Boolean.TRUE.equals(args.get("list")))) {
+            rooted = false;
+        }
         // snapshot without a name lists the saved ones, nothing to aim at
         if ("snapshot".equals(name) && args.get("name") == null) rooted = false;
         if (out.containsKey("x") || !rooted) return out;
