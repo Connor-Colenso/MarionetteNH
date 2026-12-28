@@ -270,7 +270,7 @@ public final class ObserveSpecs {
                     + " condition never held, says which screen is open, what the value was or what the file looks"
                     + " like, and how long the same wait has taken here before. Fails early with code stuck, with"
                     + " problem_logged and the problem (message and stack) when something threw, and with fail_log"
-                    + " and the line. Under Claude Code a wait that would outlast the Bash call (110s in all, see"
+                    + " and the line. A wait that would outlast the shell call it runs in, where that has a limit (see"
                     + " launch) fails with still_waiting and next, the command that waits the rest. Fails at once"
                     + " with code trouble when a death, disconnect, crash or error screen"
                     + " opens meanwhile, unless that screen is what it waits for, or a singleplayer join is stuck"

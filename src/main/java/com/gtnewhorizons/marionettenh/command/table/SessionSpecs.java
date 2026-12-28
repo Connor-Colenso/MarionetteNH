@@ -112,7 +112,7 @@ public final class SessionSpecs {
                 string(
                     "label",
                     "Put this in the window's title bar from the moment the mod loads, so you can tell whose game"
-                        + " it is. Under an agent session it is Claude: and the session's name when left out, with the"
+                        + " it is. Under an agent session it is the agent and the session's name when left out, with the"
                         + " instance or username after it. See window-title."))
             .arg(
                 bool(
@@ -168,12 +168,12 @@ public final class SessionSpecs {
                     + " replayed (the java it ran), replayRecord (the record it started from) and newerBuilds (jars"
                     + " swapped for newer builds), and instance and target for a second player or instance. On"
                     + " failure, other_session when another session's game is there, else whether the process is"
-                    + " alive, its exit code, the end of its log, the newest crash report and usualSeconds. Under"
-                    + " Claude Code it stops waiting at 110s, before a Bash call with the default timeout is killed,"
+                    + " alive, its exit code, the end of its log, the newest crash report and usualSeconds. When"
+                    + " the shell call it runs in has a time limit (MARIONETTE_MAX_BLOCK_SECONDS, see help) it stops"
+                    + " waiting before that,"
                     + " and fails with code still_waiting, next, the commands that finish what it had left, and"
                     + " progress, the last lines of its log, while the game carries on loading"
-                    + " (MARIONETTE_MAX_BLOCK_SECONDS changes the 110, 540 suits a 600s Bash timeout, 0 turns it"
-                    + " off). Fails"
+                    + ". Fails"
                     + " with code crashed as soon as the game writes a crash report while loading, even if it stays"
                     + " up on a crash screen, and with code trouble when it comes up on a death, crash or error"
                     + " screen, or its --world join is stuck for a minute. alerts carries any trouble seen on the"
@@ -280,8 +280,8 @@ public final class SessionSpecs {
                 + " connected, disconnected, crash_report for a new report, stalled when the client thread stops"
                 + " drawing for 10 seconds, idle when nothing has used the game for a minute (see idle), closing_soon"
                 + " when an idle game is about to close itself (see keep), log for --log matches, and exited, also"
-                + " when a launch dies before its game is up, with the end of its log. Made for Claude Code's Monitor tool,"
-                + " which turns each line into a notification, or a background run with --until that ends on the"
+                + " when a launch dies before its game is up, with the end of its log. Made for a tool"
+                + " that turns each line into a notification, or a background run with --until that ends on the"
                 + " first one. Only reads, so it also works on another session's game, and it never takes the"
                 + " alerts meant for whoever drives it. Over MCP the lines come back together at the end.")
             .arg(
@@ -346,6 +346,6 @@ public final class SessionSpecs {
                     + " you took over. It lasts until the game closes.")
             .arg(string("text", "The new title. Leave out to read it."))
             .returns("title, and before when it was set.")
-            .example("marionette window-title --text \"Claude: GT5U pr 9062 review\"")
+            .example("marionette window-title --text \"GT5U pr 9062 review\"")
             .build());
 }

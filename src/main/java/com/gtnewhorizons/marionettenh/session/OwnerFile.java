@@ -19,7 +19,6 @@ public final class OwnerFile {
 
     public static final String RELATIVE_PATH = "marionette/owner.json";
     public static final String SESSION_ENV = "MARIONETTE_SESSION";
-    public static final String CLAUDE_SESSION_ENV = "CLAUDE_CODE_SESSION_ID";
     /** launch sets this for the game it starts, so the game can tell it wasn't started by hand. */
     public static final String LAUNCHED_ENV = "MARIONETTE_LAUNCHED";
 
@@ -32,7 +31,7 @@ public final class OwnerFile {
     /** The session an environment names, or null for a person at a terminal. */
     public static String session(Map<String, String> env) {
         String named = value(env, SESSION_ENV);
-        return named != null ? named : value(env, CLAUDE_SESSION_ENV);
+        return named != null ? named : AgentHost.session(env);
     }
 
     private static String value(Map<String, String> env, String name) {
@@ -58,8 +57,8 @@ public final class OwnerFile {
         if (!"true".equals(env.get(LAUNCHED_ENV))) {
             json.put("byHand", Boolean.TRUE);
             // A script that names its session for the CLI often forgets to for a plain java command
-            String claude = value(env, CLAUDE_SESSION_ENV);
-            if (claude != null) json.put("claudeSession", claude);
+            String agent = AgentHost.session(env);
+            if (agent != null) json.put("agentSession", agent);
         }
         try {
             write(gameDir, json);

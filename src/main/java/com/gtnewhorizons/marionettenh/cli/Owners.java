@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
+import com.gtnewhorizons.marionettenh.session.AgentHost;
 import com.gtnewhorizons.marionettenh.session.ControlFile;
 import com.gtnewhorizons.marionettenh.session.OwnerFile;
 import com.gtnewhorizons.marionettenh.util.Json;
@@ -32,13 +33,12 @@ import com.gtnewhorizons.marionettenh.util.Json;
  * session launching into the same folder takes over the control file and the first one's commands land in the wrong
  * game.
  * <p>
- * A session is named by MARIONETTE_SESSION, or else CLAUDE_CODE_SESSION_ID, which Claude Code sets for every command it
- * runs. With neither (a person at a terminal) nothing is checked and every game can be driven as before.
+ * A session is named by MARIONETTE_SESSION, or else by the id its agent gives every command it runs, when it gives one
+ * (AgentHost). With neither (a person at a terminal) nothing is checked and every game can be driven as before.
  */
 public final class Owners {
 
     static final String SESSION_ENV = OwnerFile.SESSION_ENV;
-    static final String CLAUDE_SESSION_ENV = OwnerFile.CLAUDE_SESSION_ENV;
 
     /** Commands that only read, so any session may send them to any game. */
     private static final Set<String> READ_ONLY = new HashSet<>(
@@ -57,36 +57,35 @@ public final class Owners {
         final long since;
         /** Started without launch, so the game wrote this itself. */
         final boolean byHand;
-        /** The Claude Code session that started it by hand, whatever it calls itself to the CLI. */
-        final String claudeSession;
+        /** The agent session that started it by hand, whatever it calls itself to the CLI. */
+        final String agentSession;
 
         Owner(String session, long launcherPid, boolean launching, long gamePid, long since) {
             this(session, launcherPid, launching, gamePid, since, false, null);
         }
 
         Owner(String session, long launcherPid, boolean launching, long gamePid, long since, boolean byHand,
-            String claudeSession) {
+            String agentSession) {
             this.session = session;
             this.launcherPid = launcherPid;
             this.launching = launching;
             this.gamePid = gamePid;
             this.since = since;
             this.byHand = byHand;
-            this.claudeSession = claudeSession;
+            this.agentSession = agentSession;
         }
 
         /**
          * Whether the game is the caller's. A script that names its session for the CLI often doesn't for a plain
-         * java command, so one started by hand is also theirs when it came from the same Claude Code session.
+         * java command, so one started by hand is also theirs when it came from the same agent session.
          */
-        public boolean is(String caller, String callersClaudeSession) {
+        public boolean is(String caller, String callersAgentSession) {
             if (caller == null) return false;
-            return caller.equals(session)
-                || byHand && claudeSession != null && claudeSession.equals(callersClaudeSession);
+            return caller.equals(session) || byHand && agentSession != null && agentSession.equals(callersAgentSession);
         }
 
         public boolean is(String caller) {
-            return is(caller, System.getenv(CLAUDE_SESSION_ENV));
+            return is(caller, AgentHost.session(System.getenv()));
         }
     }
 
@@ -119,7 +118,7 @@ public final class Owners {
                 number(json.get("gamePid")),
                 number(json.get("since")),
                 Boolean.TRUE.equals(json.get("byHand")),
-                json.get("claudeSession") instanceof String claude ? claude : null);
+                json.get("agentSession") instanceof String agent ? agent : null);
         } catch (IOException | RuntimeException e) {
             return null;
         }

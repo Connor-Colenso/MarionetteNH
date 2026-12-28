@@ -20,8 +20,9 @@ import com.gtnewhorizons.marionettenh.session.ControlFile;
 import com.gtnewhorizons.marionettenh.session.IdleClosed;
 
 /**
- * monitor: one JSON line for each thing worth knowing about a game, the moment it happens. Made for Claude Code's
- * Monitor tool, which turns each line into a notification, or for a background run with --until that ends on the first
+ * monitor: one JSON line for each thing worth knowing about a game, the moment it happens. Made for an
+ * agent's tool that turns each line of a program into a notification, or for a background run with --until that ends on
+ * the first
  * trouble. It only reads: hello and events on its own connection, the crash-reports folder and, with --log, the log.
  * Its requests ask the game to leave alerts alone, so monitoring never takes them from whoever drives the game.
  */

@@ -6,24 +6,18 @@ import java.util.Map;
 import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
 import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
+import com.gtnewhorizons.marionettenh.session.AgentHost;
 
 /**
- * How long this run of the CLI may block. At its timeout Claude Code gives up on a Bash call (it carries on in the
- * background, where nobody reads its reply until it ends). That timeout is 120 seconds unless the call asks for more
- * (600 at most), and the CLI can't see
- * what the call asked for, so under Claude Code every wait in one run fits inside the default: 110 seconds all told,
- * or BASH_DEFAULT_TIMEOUT_MS less ten seconds when Claude Code is set up with another default. One that runs out
- * answers still_waiting with the command that carries on, rather than being killed or sitting for ten minutes.
- * MARIONETTE_MAX_BLOCK_SECONDS sets another limit (540 for a call with the longest timeout), 0 turns it off.
+ * How long this run of the CLI may block. Most agents give up on a shell call after a while, and a call that is cut off
+ * loses its reply. So under one that is known to (see AgentHost) every wait in one run fits inside its limit, less ten
+ * seconds. One that runs out answers still_waiting with the command that carries on, rather than being killed.
+ * MARIONETTE_MAX_BLOCK_SECONDS sets the limit under any other agent or script, or a different one, and 0 turns it off.
  */
 public final class Budget {
 
-    /** Claude Code's timeout for a Bash call that asks for none, unless BASH_DEFAULT_TIMEOUT_MS says otherwise. */
-    static final long CLAUDE_CODE_BASH_MS = 120_000;
-    /** The longest a Bash call can ask for. */
-    static final long CLAUDE_CODE_MAX_BASH_MS = 600_000;
-    /** Kept back from the Bash call's timeout for the JVM to start and the reply to get out. */
-    static final long CLAUDE_CODE_HEADROOM_MS = 10_000;
+    /** Kept back from the call's limit for the JVM to start and the reply to get out. */
+    static final long HEADROOM_MS = 10_000;
     /** Kept back for the reply to get out. */
     static final long MARGIN_MS = 3_000;
     static final String ENV = "MARIONETTE_MAX_BLOCK_SECONDS";
@@ -39,7 +33,7 @@ public final class Budget {
         startedAt = System.currentTimeMillis();
     }
 
-    /** For mcp, which lives as long as its client and isn't anyone's Bash call. */
+    /** For mcp, which lives as long as its client and isn't anyone's shell call. */
     static void stop() {
         startedAt = 0;
     }
@@ -61,22 +55,14 @@ public final class Budget {
                 // Not a number, so as if it weren't set
             }
         }
-        boolean claudeCode = System.getenv("CLAUDECODE") != null || System.getenv("CLAUDE_CODE_SESSION_ID") != null;
-        return claudeCode ? claudeCodeMs(System.getenv("BASH_DEFAULT_TIMEOUT_MS")) : 0;
+        return callMs(System.getenv());
     }
 
-    /** What one run may block for under Claude Code, given its BASH_DEFAULT_TIMEOUT_MS (null when not set). */
-    static long claudeCodeMs(String bashDefault) {
-        long bash = CLAUDE_CODE_BASH_MS;
-        if (bashDefault != null && !bashDefault.trim()
-            .isEmpty()) {
-            try {
-                bash = Math.min(CLAUDE_CODE_MAX_BASH_MS, Long.parseLong(bashDefault.trim()));
-            } catch (NumberFormatException e) {
-                // Not a number, so Claude Code's own default
-            }
-        }
-        return Math.max(CLAUDE_CODE_HEADROOM_MS, bash - CLAUDE_CODE_HEADROOM_MS);
+    /** What one run may block for when only the agent it runs under says so, 0 for as long as it likes. */
+    static long callMs(Map<String, String> env) {
+        long call = AgentHost.of(env)
+            .callLimitMs(env);
+        return call <= 0 ? 0 : Math.max(HEADROOM_MS, call - HEADROOM_MS);
     }
 
     static boolean limited() {
@@ -97,12 +83,10 @@ public final class Budget {
     /** Why there is a limit, for messages. */
     public static String why() {
         if (forced == null && System.getenv(ENV) != null) return ENV + " is " + System.getenv(ENV);
-        return "Claude Code stops waiting for a Bash call at its timeout, " + CLAUDE_CODE_BASH_MS / 1000
-            + "s by default. With a longer Bash timeout set "
+        return "a shell call here is given up on after " + (limitMs() + HEADROOM_MS) / 1000
+            + "s unless it asks for longer. For one that does, set "
             + ENV
-            + " to match, less ten seconds (540 for 600s), and in a background call "
-            + ENV
-            + "=0 waits the whole time";
+            + " to its limit less ten seconds, and to 0 in a background call to wait the whole time";
     }
 
     /** The command as you'd type it, with only the arguments that differ from their defaults. */

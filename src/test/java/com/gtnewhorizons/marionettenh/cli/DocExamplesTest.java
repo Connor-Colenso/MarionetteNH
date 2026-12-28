@@ -18,17 +18,24 @@ import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 
-/** Whoever finds this repo copies the README's commands, so each one has to be one the CLI takes. */
+/** Whoever finds this repo copies the commands in its docs, so each one has to be one the CLI takes. */
 class DocExamplesTest {
 
     private static final Pattern BLOCK = Pattern.compile("```bash\\n(.*?)```", Pattern.DOTALL);
 
     @Test
-    void everyCommandInTheReadmeParses() throws Exception {
-        String readme = new String(Files.readAllBytes(new File("README.md").toPath()), StandardCharsets.UTF_8);
+    void everyCommandInTheDocsParses() throws Exception {
+        StringBuilder docs = new StringBuilder();
+        for (String page : new String[] { "README.md", "AGENTS.md", "docs/guide.md", "docs/agents.md",
+            "docs/internals.md" }) {
+            docs.append(new String(Files.readAllBytes(new File(page).toPath()), StandardCharsets.UTF_8))
+                .append('\n');
+        }
         List<String> wrong = new ArrayList<>();
         int checked = 0;
-        Matcher block = BLOCK.matcher(readme.replace("\r", ""));
+        Matcher block = BLOCK.matcher(
+            docs.toString()
+                .replace("\r", ""));
         while (block.find()) {
             for (String line : block.group(1)
                 .split("\n")) {
@@ -60,6 +67,6 @@ class DocExamplesTest {
             }
         }
         assertEquals(Collections.emptyList(), wrong);
-        assertTrue(checked > 10, "only found " + checked);
+        assertTrue(checked > 30, "only found " + checked);
     }
 }

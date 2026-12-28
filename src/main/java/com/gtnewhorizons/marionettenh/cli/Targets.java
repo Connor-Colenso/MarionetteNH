@@ -145,7 +145,7 @@ public final class Targets implements Closeable {
     public Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args)
         throws InterruptedException {
         args = withLocalPaths(spec, args);
-        // Under Claude Code the CLI dies with its Bash call, so nothing may block past what this run has left.
+        // An agent may give up on the call this runs in, so nothing may block past what this run has left.
         long room = Budget.roomMs();
         if (room != Long.MAX_VALUE && !"launch".equals(spec.name) && !"monitor".equals(spec.name)) {
             long own = CommandTable.ownWaitMs(args);

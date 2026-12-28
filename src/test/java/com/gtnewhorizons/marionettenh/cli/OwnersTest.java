@@ -60,10 +60,10 @@ class OwnersTest {
     }
 
     @Test
-    void ownSessionNameWinsOverClaudes() {
+    void ownSessionNameWinsOverTheAgents() {
         Map<String, String> env = new HashMap<>();
         assertNull(Owners.caller(env));
-        env.put(Owners.CLAUDE_SESSION_ENV, "claude-1");
+        env.put("CLAUDE_CODE_SESSION_ID", "claude-1");
         assertEquals("claude-1", Owners.caller(env));
         env.put(Owners.SESSION_ENV, "  mine ");
         assertEquals("mine", Owners.caller(env));
@@ -238,14 +238,14 @@ class OwnersTest {
         assertNull(OwnerFile.claimForGame(temp, env, 7));
         assertNull(Owners.read(temp), "nobody's, so no owner");
 
-        env.put(OwnerFile.CLAUDE_SESSION_ENV, "claude-1");
+        env.put("CLAUDE_CODE_SESSION_ID", "claude-1");
         assertEquals("claude-1", OwnerFile.claimForGame(temp, env, 7));
         Owners.Owner owner = Owners.read(temp);
         assertEquals(7, owner.gamePid);
         assertFalse(owner.launching);
         assertTrue(owner.byHand);
         assertTrue(owner.is("claude-1", "claude-1"));
-        // The same Claude session naming itself for its marionette commands, but not for the java it ran
+        // The same agent session naming itself for its marionette commands, but not for the java it ran
         assertTrue(owner.is("backlog", "claude-1"));
         assertFalse(owner.is("backlog", "claude-2"));
         assertFalse(owner.is(null, null));
@@ -254,14 +254,14 @@ class OwnersTest {
     @Test
     void aLaunchedGameBelongsToExactlyTheSessionThatLaunchedIt() {
         Map<String, String> env = new HashMap<>();
-        env.put(OwnerFile.CLAUDE_SESSION_ENV, "claude-1");
+        env.put("CLAUDE_CODE_SESSION_ID", "claude-1");
         env.put(OwnerFile.SESSION_ENV, "agent-2");
         env.put(OwnerFile.LAUNCHED_ENV, "true");
         assertEquals("agent-2", OwnerFile.claimForGame(temp, env, 7));
         Owners.Owner owner = Owners.read(temp);
         assertFalse(owner.byHand);
         assertTrue(owner.is("agent-2", "claude-1"));
-        // Several agents share one Claude session, and mustn't drive each other's games
+        // Several agents share one session id, and mustn't drive each other's games
         assertFalse(owner.is("agent-3", "claude-1"));
     }
 }

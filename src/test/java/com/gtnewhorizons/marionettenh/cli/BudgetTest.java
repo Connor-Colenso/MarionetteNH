@@ -11,6 +11,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -142,11 +143,18 @@ class BudgetTest {
     }
 
     @Test
-    void underClaudeCodeARunFitsTheDefaultBashTimeout() {
-        assertEquals(110_000, Budget.claudeCodeMs(null));
-        assertEquals(110_000, Budget.claudeCodeMs("not a number"));
-        assertEquals(290_000, Budget.claudeCodeMs("300000"));
-        assertEquals(590_000, Budget.claudeCodeMs("3600000"));
-        assertEquals(10_000, Budget.claudeCodeMs("5000"));
+    void aRunFitsTheCallItsAgentMakes() {
+        Map<String, String> env = new HashMap<>();
+        assertEquals(0, Budget.callMs(env));
+        env.put("BASH_DEFAULT_TIMEOUT_MS", "300000");
+        assertEquals(0, Budget.callMs(env));
+        env.put("CLAUDECODE", "1");
+        assertEquals(290_000, Budget.callMs(env));
+        env.put("BASH_DEFAULT_TIMEOUT_MS", "3600000");
+        assertEquals(590_000, Budget.callMs(env));
+        env.put("BASH_DEFAULT_TIMEOUT_MS", "5000");
+        assertEquals(10_000, Budget.callMs(env));
+        env.put("BASH_DEFAULT_TIMEOUT_MS", "not a number");
+        assertEquals(110_000, Budget.callMs(env));
     }
 }

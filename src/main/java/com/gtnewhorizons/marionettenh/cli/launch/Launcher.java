@@ -27,6 +27,7 @@ import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.Durations;
 import com.gtnewhorizons.marionettenh.log.LogReader;
+import com.gtnewhorizons.marionettenh.session.AgentHost;
 import com.gtnewhorizons.marionettenh.session.ControlFile;
 import com.gtnewhorizons.marionettenh.session.IdleClosed;
 import com.gtnewhorizons.marionettenh.session.IdleTimer;
@@ -305,7 +306,11 @@ public final class Launcher {
         env.remove(IdleTimer.KEEP_ENV);
         if (args.containsKey("keep")) env.put(IdleTimer.KEEP_ENV, (String) args.get("keep"));
         // Read by WindowTitle in the game. With no label a title from the caller's own environment still goes through.
-        String label = label((String) args.get("label"), Owners.caller(), username != null ? username : instance);
+        String label = label(
+            (String) args.get("label"),
+            AgentHost.of(System.getenv()).title,
+            Owners.caller(),
+            username != null ? username : instance);
         if (label != null) env.put(TITLE_ENV, label);
         // An environment variable rather than -D, since Java 8 splits JAVA_TOOL_OPTIONS on the space in Program Files.
         env.remove(RENDERDOC_ENV);
@@ -325,7 +330,7 @@ public final class Launcher {
         Long usualMs = WaitHistory.usualMs(gameDir, historyKey);
         long started = System.currentTimeMillis();
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
-        // Under Claude Code the CLI is killed with its Bash call, so it stops waiting first and says what's left.
+        // Under an agent that gives up on a shell call after a while it stops waiting first and says what's left.
         boolean cut = Budget.roomMs() < limitMs;
         long deadline = started + Math.min(limitMs, Math.max(0, Budget.roomMs()));
         // So a wait-for --ready that carries on from this launch knows which crash reports are this load's
@@ -598,17 +603,17 @@ public final class Launcher {
         .compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     /**
-     * The window title launch asks for: --label as given, else under an agent session Claude: and the session's name,
-     * with the instance or second player's folder after it. A Claude Code session id is cut to its first part, the
+     * The window title launch asks for: --label as given, else under an agent session the agent and session,
+     * with the instance or second player's folder after it. A session id that is a UUID is cut to its first part, the
      * whole thing is too long for a title bar. Null when there's neither, a person at a terminal gets the pack's own.
      */
-    static String label(String given, String session, String folder) {
+    static String label(String given, String agent, String session, String folder) {
         if (given != null && !given.trim()
             .isEmpty()) return given.trim();
         if (session == null) return null;
         String name = UUID.matcher(session)
             .matches() ? session.substring(0, 8) : session;
-        return "Claude: " + name + (folder != null ? " (" + folder + ")" : "");
+        return agent + ": " + name + (folder != null ? " (" + folder + ")" : "");
     }
 
     static File renderDocLibrary(String value) {

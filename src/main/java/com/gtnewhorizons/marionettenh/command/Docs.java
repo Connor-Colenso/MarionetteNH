@@ -18,18 +18,16 @@ public final class Docs {
             "       marionette session     read commands from stdin, one JSON reply per line. It stops at the\n");
         out.append("       first failure, --keep-going runs on. --quiet prints only failures, lines with --fields\n");
         out.append("       and a last line with how many commands ran. Lines starting with # are comments.\n");
-        out.append("       Under Claude Code one run blocks for 110s at most, as a Bash call is given up on at 120\n");
         out.append(
-            "       unless it asks for more: launch and wait-for answer still_waiting with the commands to carry\n");
-        out.append(
-            "       on, a default --timeout of 120s or less shrinks to fit, and anything else that would block\n");
-        out.append("       longer is refused with too_long. A call with a longer\n");
-        out.append("       timeout sets MARIONETTE_MAX_BLOCK_SECONDS to match less 10s (540 for 600), and 0 turns\n");
-        out.append("       the limit off (for a background call).\n");
+            "       MARIONETTE_MAX_BLOCK_SECONDS is the longest one run may block, for whoever runs it with a\n");
+        out.append("       time limit of their own: launch and wait-for then answer still_waiting with the commands\n");
+        out.append("       to carry on, a default --timeout shrinks to fit, and anything else that would block\n");
+        out.append("       longer is refused with too_long. 0 is no limit. Under Claude Code it is 110 unless set,\n");
+        out.append("       otherwise there is none.\n");
         out.append("       @client, @server or @GAME_DIR picks the game, also at the start of a session line.\n");
         out.append("       In a session, use @TARGET changes where lines without one go.\n");
         out.append(
-            "       Under an agent session (MARIONETTE_SESSION or CLAUDE_CODE_SESSION_ID) a game belongs to the\n");
+            "       With MARIONETTE_SESSION set (Claude Code sessions have a name anyway) a game belongs to the\n");
         out.append("       session that launched it. Others are refused unless they pass --take-over, and launch\n");
         out.append("       --instance NAME starts a game of their own next to it.\n");
         out.append("       marionette mcp         serve the command table over MCP on stdio\n");
