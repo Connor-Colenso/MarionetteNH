@@ -510,7 +510,7 @@ MCP tool: `video`
 | `--fps` | integer | no | `30` | Most frames a second. A frame the game never drew isn't made up. |
 | `--width` | integer | no | `1280` | Width in pixels, the height follows. Never bigger than the window. |
 | `--audio` | boolean | no | `true` | Record the sound too. |
-| `--format` | mp4 \| mov | no | `mp4` | mp4 is H.264, made by the ffmpeg on the PATH or in MARIONETTE_FFMPEG, or by macOS itself. With neither it stays the mov it's recorded as, Motion JPEG, which needs nothing but is ten times the size and which VLC and mpv play. |
+| `--format` | mp4 \| mov | no | `mp4` | mp4 is H.264, made by the ffmpeg on the PATH or in MARIONETTE_FFMPEG, or by macOS itself. With neither it stays the mov it's recorded as, Motion JPEG, which needs nothing but is up to ten times the size and which VLC and mpv play. |
 | `--sheet` | integer | no | `12` | Frames to put side by side in one PNG with their times, to look at. 0 for none. |
 
 Give at most one of `start`, `stop`.

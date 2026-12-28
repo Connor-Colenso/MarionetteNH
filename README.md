@@ -7,13 +7,14 @@ pack, for people, scripts and agents alike.
 
 It replaces the one-off harness: write a test class, rebuild, launch, read the log, exit, for every check.
 
-> **Development only.** Whatever can reach the socket can run commands as you. Don't ship it in a pack and don't run it
-> on a machine you share.
+> **Development only.** Any program running as you can drive the game through it, commands included. It listens on this
+> machine only and wants a token from the game folder, but don't ship it in a pack.
 
 ## Quick start
 
 It needs Forge and UniMixins, nothing else. Commands for GregTech, NEI, BetterQuesting, OpenComputers and the like say
-so when the mod isn't there. Gradle needs a Java 17+ JDK. After cloning, build a release once:
+so when the mod isn't there. The game can be on Java 8 or newer. Building needs a Java 17+ JDK and Python 3, and `java`
+has to be on the `PATH`. After cloning, build a release (on Windows `python` or `py` for `python3`):
 
 ```bash
 python3 scripts/release.py --install-hooks
@@ -23,37 +24,31 @@ python3 scripts/release.py --install-hooks
 python3 scripts/release.py
 ```
 
-Then, from the repo of the mod you're testing, start its dev client in a creative test world. This blocks until you're
-in, muted, safe from mobs, and with your own mouse and keyboard locked out of the game:
+The first line has git build a new release after each commit or pull. Put this repo's `bin` on your `PATH`, which works
+for `marionette.cmd` on Windows too. Then go to the repo of the mod you're testing and start its dev client in a test
+world. `--install` puts Marionette in that game's `mods/`. It answers once you're in: creative, muted, no mobs, and
+your own mouse and keyboard locked out of the game.
 
 ```bash
-/path/to/MarionetteNH/bin/marionette launch --task runClient --install --world test
+marionette launch --task runClient --install --world test
 ```
 
-`--install` puts the mod in that game's `mods/`. Now look round, do something, check it, and close the game:
+Look round, do something, check it, take the mouse back if you want a go yourself, and close the game:
 
 ```bash
-bin/marionette state
+marionette state
+marionette give --item minecraft:chest --hotbar 0
+marionette screenshot --name first
+marionette logs --problems
+marionette input-lock --off
+marionette stop
 ```
 
-```bash
-bin/marionette give --item minecraft:chest --hotbar 0
-```
+Commands look for the game in the current folder and its `run/client` and `run/fullpack`. From anywhere else, or for a
+server, say which with `--dir <game folder>` or `MARIONETTE_DIR`.
 
-```bash
-bin/marionette screenshot --name first
-```
-
-```bash
-bin/marionette logs --problems
-```
-
-```bash
-bin/marionette stop
-```
-
-Every command prints one JSON object and exits non-zero when it says `"ok":false`. A failure says what went wrong and
-usually what to do next. `bin/marionette help` lists them all.
+Every command prints one JSON object and exits non-zero when it says `"ok":false`, with what went wrong and usually
+what to do next. `marionette help` lists them all.
 
 ## What it can do
 
@@ -70,7 +65,8 @@ usually what to do next. `bin/marionette help` lists them all.
 
 ## Habits that save the most time
 
-1. Run a test as one script, not a command at a time: `session`, or a [few lines of Python](docs/guide.md#from-a-script).
+1. Run a test as one script, not a command at a time: `session`, or a [few lines of
+   Python](docs/guide.md#from-a-script).
 2. Never sleep for a guessed time. `--sync` or `sync` for one round trip, `wait-for` for anything longer.
 3. Run `monitor` next to anything over a minute, so a crash or a launch that died is heard about at once.
 4. Changed some code? `hotswap` takes seconds. If it must be a relaunch, `launch --replay` skips Gradle.
@@ -86,24 +82,12 @@ usually what to do next. `bin/marionette help` lists them all.
 
 ## Building
 
-Gradle needs Java 17 or newer (`JAVA_HOME`). The mod and CLI themselves run on Java 8.
-
 ```bash
 ./gradlew build
 ```
 
-After changing the command table:
+`bin/marionette` runs the last commit on master that built and passed its tests, `bin/marionette-dev` this working
+tree's own build (`./gradlew cliJar`). After changing the command table run `./gradlew generateDocs`.
 
-```bash
-./gradlew generateDocs
-```
-
-`bin/marionette` runs the last commit on master that built and passed its tests. `bin/marionette-dev` runs this working
-tree's own build:
-
-```bash
-./gradlew cliJar
-```
-
-`python3 scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers, with
-`--gt` when GregTech is there. `scripts/verify_server.py` does the same on a dedicated server.
+After `./gradlew cliJar`, `python3 scripts/verify.py --dir run/client` runs most of the commands against a live game and
+checks the answers, with `--gt` when GregTech is there. `scripts/verify_server.py` does the same on a dedicated server.

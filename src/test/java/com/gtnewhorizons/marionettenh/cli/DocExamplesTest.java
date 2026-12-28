@@ -23,6 +23,8 @@ class DocExamplesTest {
 
     private static final Pattern BLOCK = Pattern.compile("```bash\\n(.*?)```", Pattern.DOTALL);
 
+    private static final Pattern CALL = Pattern.compile("(^|/)marionette ");
+
     @Test
     void everyCommandInTheDocsParses() throws Exception {
         StringBuilder docs = new StringBuilder();
@@ -39,9 +41,9 @@ class DocExamplesTest {
         while (block.find()) {
             for (String line : block.group(1)
                 .split("\n")) {
-                int at = line.indexOf("bin/marionette ");
-                if (at < 0) continue;
-                String command = line.substring(at + "bin/marionette ".length())
+                Matcher call = CALL.matcher(line);
+                if (!call.find()) continue;
+                String command = line.substring(call.end())
                     .replaceAll("\\s+# .*", "");
                 List<String> tokens = new ArrayList<>(Main.tokenize(command));
                 // The options that come before the command

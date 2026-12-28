@@ -341,8 +341,8 @@ public final class ObserveSpecs {
                 choice(
                     "format",
                     "mp4 is H.264, made by the ffmpeg on the PATH or in MARIONETTE_FFMPEG, or by macOS itself. With"
-                        + " neither it stays the mov it's recorded as, Motion JPEG, which needs nothing but is ten times"
-                        + " the size and which VLC and mpv play.",
+                        + " neither it stays the mov it's recorded as, Motion JPEG, which needs nothing but is up"
+                        + " to ten times the size and which VLC and mpv play.",
                     "mp4",
                     "mov").def("mp4"))
             .arg(

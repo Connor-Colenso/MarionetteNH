@@ -30,7 +30,7 @@ The usual way of doing something in a GTNH dev setup, and the command that does 
 | F3 combos and Angelica's visualisers by hand | `key --key G --with F3`, `f3 --id minecraft:visualize_solid_faces --status alwaysOn` |
 | attaching RenderDoc and pressing F12 at the right moment | `launch --renderdoc true`, then `capture-frame` (Java 17+) |
 | keeping hands off the mouse while a screenshot run goes | nothing, `launch` locks your input out of the game. `input-lock --off` to take it back |
-| relaunching the pack to try a changed method | `gradlew reobfJar`, then `hotswap --from build/libs`. In a dev run `gradlew classes`, then `hotswap` |
+| relaunching the pack to try a changed method | `hotswap --build`, in a dev run or a pack |
 | a rebuild to flip a debug flag or config field | `poke --root class --class x.Config --path flag --value true` |
 | a `/setblock` loop to clear or floor a test area (1.7.10 has no `/fill`) | `fill --x .. --y .. --z .. --x2 .. --y2 .. --z2 .. --block minecraft:stone` |
 | rockets and portals to test something in another dimension | `tp --dim -1` |
@@ -58,11 +58,10 @@ The usual way of doing something in a GTNH dev setup, and the command that does 
 | Python around a session to check its replies | `expect --path player.gameMode --equals creative` lines in the session file |
 | guessing what crosses the wire | `packets --seconds 5`, `--class` to dump fields |
 | a fresh world and a rebuilt test setup every run | `world --leave`, `world --snapshot base` once, `world --restore base` |
-| a second machine or account for a two player test | `world --lan`, then `launch --username Other --server localhost:25565` and `@client:Other` |
+| a second machine or account for a two player test | `world --lan`, then `launch --username Other --server localhost:<port from the reply>` and `@client:Other` |
 | two sessions sharing `run/client`, one's commands landing in the other's game | nothing, each session's commands go to its own game, and `launch --instance <name>` gives the second one a game of its own |
 | copying the Marionette jar into another repo's `mods/` | `launch --install` |
 | sitting out `launch`'s whole timeout on a game that came up without Marionette, or stuck on FML's duplicate or missing mods screen | nothing, a dev run with no Marionette jar in `mods/` is refused with `no_marionette` (pass `--install`), FML's screen fails at once with `fml_error`, and a game that loads without Marionette fails with `loaded_without_marionette`. launch closes the game in both |
-| `gradlew reobfJar` then `hotswap --from build/libs` | `hotswap --build` |
 | `-XX` flags by hand so hotswap takes more than method bodies | `launch --structural`, and `--java jbr` for any change |
 | going through Gradle to relaunch a game | `launch --replay`, which also picks up a dev run's newest build from `build/libs` |
 | reading every load error again after each launch | `logs --problems --cursor <launch's logCursor>`, or `--baseline file` |

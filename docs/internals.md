@@ -7,7 +7,7 @@ Everything is under `src/main/java/com/gtnewhorizons/marionettenh`:
 | `command` | The commands' names, arguments and help, one class per group in `command/table`. The CLI's help, both sides' argument checks, `docs/commands.md` and the MCP tools all come from it |
 | `cli` | `bin/marionette`: targets, sessions, `mcp`, `monitor`. Starting games is in `cli/launch`, `side-check` and `link-scan` in `cli/analysis` |
 | `network` | The control socket. It binds to loopback only and wants the token on every request. The port and token are in `<game>/marionette/control.json`, written fresh each launch and removed on exit |
-| `client` | The game side. `client/command` has a class per kind of command, listed in `GameCommands`. `client/input` feeds and locks the mouse and keyboard, `client/render` is RenderDoc and `render-list` |
+| `client` | The game side. `client/command` has a class per kind of command, listed in `GameCommands`. `client/input` feeds and locks the mouse and keyboard, `client/render` is RenderDoc and `render-list`, `client/video` the recorder |
 | `common` | What also runs on a dedicated server: `command` (listed in `ServerCommands`), `world`, `inspect` (peek, poke, watch, record), `network` (packets), `profiling`, `hotswap` and `data` (dumps, SQLite) |
 | `compat` | Everything that needs another mod, a package each. All of it is optional and checks the mod is there first |
 | `session`, `log`, `util` | Plain Java the CLI and the game share: the files that say which game is running, log reading, JSON |
@@ -17,25 +17,24 @@ Everything is under `src/main/java/com/gtnewhorizons/marionettenh`:
 - To add a command, add a row in its group's class in `command/table` and a handler in `GameCommands` or
   `ServerCommands`, then run `./gradlew generateDocs`. A test fails when the docs go stale.
 - Client handlers run on the client thread, pumped from the tick and render events. Anything that spans frames (a click,
-  a hover, a wait) is a `Deferred` polled each frame. Only `hello` is answered on the socket thread, so you can tell a
-  hung client from a dead one.
+  a hover, a wait) is a `Deferred` polled each frame. Only `hello` and `threads` are answered on the socket thread, so
+  you can tell a hung client from a dead one and see where it hangs.
 - Commands that touch the world run on the server thread, pumped between ticks, and from a client they go to the
   integrated server's thread the same way. They still answer while the world is frozen.
 - `agent`, `cli`, `command`, `log`, `session` and `util` make up the CLI jar, so they use no game classes, and `common`
   and `network` use nothing from `client`. `PackagesTest` checks both.
-- The mixins are an inject on `TileEntityRendererDispatcher` for `render-list`, which costs a static boolean read per draw
-  when nothing is recording, one on `MouseHelper` so `input-lock` can stop the game grabbing or warping the cursor, and
-  one on `NetworkSystem` that fixes a vanilla race which now and then left a singleplayer world loading for ever. The coremod also loads RenderDoc before the window opens when
-  `launch --renderdoc` asks for it.
+- The mixins are an inject on `TileEntityRendererDispatcher` for `render-list`, which costs a static boolean read per
+  draw when nothing is recording, one on `MouseHelper` so `input-lock` can stop the game grabbing or warping the cursor,
+  and one on `NetworkSystem` that fixes a vanilla race which now and then left a singleplayer world loading for ever.
+  The coremod also loads RenderDoc before the window opens when `launch --renderdoc` asks for it.
 
 ## Real input
 
 `click-slot`, `click-at`, `key` and `type` append real events to LWJGL's own input queues, so the game reads them with
 `Mouse.next()` and `Keyboard.next()` like anything else and GuiScreen, NEI and KeyBinding all behave normally. Clicks
 also hold `Mouse.isButtonDown` for a tick, since GuiSlot lists (languages, worlds, servers) poll that in `drawScreen`
-and never look at the event. `scroll` sends wheel events the same way.
-`InputDriver` has one backend for LWJGL2 (Java 8) and one for lwjgl3ify (Java 17+), because lwjgl3ify replaces those
-classes' internals.
+and never look at the event. `scroll` sends wheel events the same way. `InputDriver` has one backend for LWJGL2 (Java 8)
+and one for lwjgl3ify (Java 17+), because lwjgl3ify replaces those classes' internals.
 
 `use` and `attack` with `--x --y --z` (and `--side`) aim at that block before pressing anything. They turn the player at
 the face's selection box, the middle first and then points further out, and run the game's own raytrace after each try.
@@ -53,10 +52,10 @@ still land. A `MouseHelper` mixin stops the game grabbing the cursor or warping 
 pointer stays yours for other windows. Closing the window still works. `input-lock --off` hands everything back.
 
 `tooltip` moves the real mouse and reads back what actually gets drawn. On LWJGL2 the position is pinned at LWJGL's own
-poll, because Angelica polls in the middle of a frame and would otherwise overwrite it. With ChromaticTooltips installed,
-as in the pack, the text comes from its `TooltipContext` (`source: chromatictooltips`). Without it the text comes from the
-end of NEI's handler chain (`source: nei`), which includes NEI's "Unnamed" fallback when `getTooltip` throws. The reply's
-`landed` field says whether the mouse really reached the slot, so an empty tooltip means something.
+poll, because Angelica polls in the middle of a frame and would otherwise overwrite it. With ChromaticTooltips
+installed, as in the pack, the text comes from its `TooltipContext` (`source: chromatictooltips`). Without it the text
+comes from the end of NEI's handler chain (`source: nei`), which includes NEI's "Unnamed" fallback when `getTooltip`
+throws. The reply's `landed` field says whether the mouse really reached the slot, so an empty tooltip means something.
 
 ## Quests
 
@@ -95,13 +94,15 @@ RetroFuturaBootstrap chain runs as well. A changed mixin class is handed to Mixi
 targets are rebuilt from their original bytes and swapped.
 
 What counts as changed: for a jar, any class whose bytes differ from what the game loads (or from the last swap). For
-the class folders a dev run loads from, any class file written since the game started. A changed class that wasn't
-loaded yet is loaded and then swapped, so it can't turn up later with stale code.
+the class folders a dev run loads from, any class file written since the game started. From a jar, a changed class that
+wasn't loaded yet is loaded and then swapped, so it can't turn up later with stale code. A dev run reads its class
+folders when it gets to them.
 
 The JVM swaps method bodies. Java 8 to 12, so the Java 8 pack, also takes new private static methods, which is what a
-new lambda compiles to. A new field or any other new or removed method is refused, the reply's `failed` says which
-class and why, and that one needs a relaunch. On Java 13+ `launch --jvm -XX:+AllowRedefinitionToAddDeleteMethods` gets
-the private methods back, and a JetBrains Runtime with `-XX:+AllowEnhancedClassRedefinition` takes anything.
+new lambda compiles to. A new field or any other new or removed method is refused, and the rest of that swap is put
+back. The reply's `failed` says which class and why, and it needs a relaunch. On Java 13+ `launch --jvm
+-XX:+AllowRedefinitionToAddDeleteMethods` gets the private methods back, and a JetBrains Runtime with
+`-XX:+AllowEnhancedClassRedefinition` takes anything.
 
 Redefinition never runs a static initialiser again, so code that only runs once stays as it was: a changed constant,
 a table built in a static block, a recipe or block registered at load. That needs a relaunch too.
@@ -135,9 +136,9 @@ since a real pack only has SRG.
 
 `runFullPackClient` runs the Java 8 pack in `run/fullpack/Client`. `runFullPackClient17` runs the Java 17+ pack in
 `run/fullpack/Client17` on Java 21 (`-PfullPack.clientJava`), started the way Prism would from the patches in the
-daily's zip, with the libraries they name downloaded once into Gradle's cache. Here a `launch --replay` of it is in a
-world in about 70 seconds, where the Java 8 pack takes 150 to 250. With `launch --structural --java jbr` it takes any
-class change in a hot swap. Use the Java 8 one when a bug might be Java 8's or LWJGL 2's.
+daily's zip, with the libraries they name downloaded once into Gradle's cache. A `launch --replay` of it is in a world
+in about a third of the time the Java 8 pack takes. With `launch --structural --java jbr` it takes any class change in a
+hot swap. Use the Java 8 one when a bug might be Java 8's or LWJGL 2's.
 
 ## Releases
 
@@ -145,7 +146,6 @@ class change in a hot swap. Use the Java 8 one when a bug might be Java 8's or L
 `scripts/release.py` in the background, which builds that commit in `releases/build` (a clone, so nobody's half done
 working tree gets in), runs the tests, and puts the CLI and both mod jars in `releases/<commit>/`. Once it passes,
 `releases/current` points at it and the next `bin/marionette` call runs it. A commit that fails keeps the last good
-release, and `bin/marionette version` says which release this is, whether master has moved on, and why it hasn't
-moved yet (building, or failed with the log). Releases are never changed once built, so a running CLI or game is never
-pulled out from under. After cloning, run `python scripts/release.py --install-hooks` once, then
-`python scripts/release.py` for the first release.
+release, and `bin/marionette version` says which release this is, whether master has moved on, and why it hasn't moved
+yet (building, or failed with the log). Releases are never changed once built, so a running CLI or game is never pulled
+out from under. `scripts/release.py --status` says what is current, and `--retry` tries a commit that failed again.

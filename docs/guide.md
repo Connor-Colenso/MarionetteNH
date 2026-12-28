@@ -7,26 +7,32 @@ does the driving.
 ## Starting a game
 
 `bin/marionette launch` starts the game from a Gradle task and blocks until it has loaded, in any GTNH repo whose game
-has this mod in it, on the runtime classpath or in `mods/`:
+has this mod in it, on the runtime classpath or in `mods/`. `--project` launches another repo's, and later commands then
+need `--dir` with that game's folder:
 
 ```bash
 bin/marionette launch --task runFullPackClient --world mytest --restart
 ```
 
-Another repo's dev run loads it from `mods/`, and `--install` puts the release's `-dev` jar there. It takes any other Marionette jar out of `mods/` first, whatever it's called, so two can't load as duplicates.
-Without it, and with nothing in that repo's build naming Marionette, `launch` refuses with `no_marionette` before Gradle
-starts, since the game would load without it and nothing would ever answer. A game Marionette can't start in fails
-fast instead of at `--timeout`: `fml_error` as soon as FML stops on its own error screen before any mod's preInit
-(duplicate mods, a missing dependency), and `loaded_without_marionette` ten seconds after FML has loaded with nothing
-answering. Either way `launch` closes that game, since nothing can drive it.
+Another repo's dev run loads it from `mods/`, and `--install` puts the release's `-dev` jar there. It takes any other
+Marionette jar out of `mods/` first, whatever it's called, so two can't load as duplicates. Without it, and with nothing
+in that repo's build naming Marionette, `launch` refuses with `no_marionette` before Gradle starts, since the game would
+load without it and nothing would ever answer. A game Marionette can't start in fails fast instead of at `--timeout`:
+`fml_error` as soon as FML stops on its own error screen before any mod's preInit (duplicate mods, a missing
+dependency), and `loaded_without_marionette` ten seconds after FML has loaded with nothing answering. Either way
+`launch` closes that game, since nothing can drive it.
 
 ```bash
 bin/marionette launch --project ../MatterManipulator --install --world test
 ```
 
-It fails straight away with the end of the log and the newest crash report if the launch dies. `bin/marionette stop` quits
-and waits for the process to end, and kills it if it hangs. Both also work on a dedicated server (`--task runServer` or
-`runFullPackServer`, EULA accepted for you).
+It fails straight away with the end of the log and the newest crash report if the launch dies. `bin/marionette stop`
+quits and waits for the process to end, and kills it if it hangs. Both also work on a dedicated server (`--task
+runServer` or `runFullPackServer`, EULA accepted for you), which `@server stop` aims at. After 600 seconds `launch`
+gives up and leaves the game running, so give a first Gradle set-up a longer `--timeout`.
+
+Any game with Marionette in it answers FML's questions while starting with yes, missing blocks included, and doesn't
+pause when its window loses focus. `--jvm -Dfml.queryResult=cancel` answers no.
 
 A full pack launched from this repo (`runFullPackClient17` and the rest) gets the release's own reobfuscated jar through
 `-PfullPack.selfJar`, rather than building whatever the working tree holds. Launch's reply says so in `selfJar`.
@@ -36,8 +42,8 @@ stay attached. It stops at the first command that fails or expect that doesn't h
 saying where, so one miss doesn't turn into a run of failures that all follow from it. An expect straight after a failed
 command still gets to check it, for a failure the script wants. `session --keep-going` runs on past failures. A failed
 action, wait or expect carries `error.context`: the open screen, where the player is and looks, what they hold and what
-the crosshair is on. `session --quiet` prints only failures, lines that ask for `--fields`, and a last line saying
-how many commands ran. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
+the crosshair is on. `session --quiet` prints only failures, alerts, lines that ask for `--fields`, and a last line
+saying how it went. `bin/marionette mcp` serves the same commands as MCP tools on stdio.
 
 ## Picking a game and what to print
 
@@ -51,9 +57,8 @@ bin/marionette state --fields screen,player.target.block
 
 `@client`, `@server` or `@<game folder>` in front of a command picks the game, so a server and its client can be driven
 side by side without juggling `--dir`. In a session it goes at the start of a line, and `use @server` changes where
-lines without one go. MCP tools take it as `target`. A client playing on a server on the
-same machine passes on what only a server can do (`tp`, `give`, `fill`, `peek` and so on) by itself, and the reply says
-`ranOn`.
+lines without one go. MCP tools take it as `target`. A client playing on a server on the same machine passes on what
+only a server can do (`tp`, `give`, `fill`, `peek` and so on) by itself, and the reply says `ranOn`.
 
 ```bash
 bin/marionette @server launch --task runServer
@@ -69,27 +74,25 @@ A typical run:
 
 ```bash
 bin/marionette launch --task runFullPackClient --world mytest
-bin/marionette chat --text "/give @p minecraft:diamond_sword"
+bin/marionette give --item minecraft:diamond_sword --hotbar 0
 bin/marionette key --key E
 bin/marionette ui
-bin/marionette tooltip --slot 36
-bin/marionette click-slot --slot 36
+bin/marionette tooltip --slot 45
+bin/marionette click-slot --slot 45
 ```
 
-A game Marionette launches starts muted, saved in `options.txt` as well, and `hello` says `muted` (`--sound` keeps
-sound on). With `--world` the player is made safe the moment they're in: `safe` makes them creative, flying if in the
-air, full health, peaceful everywhere with mob spawning off, and kills hostile mobs nearby, and its reply in `safe`
-says so, with a warning when there's no ground under them. `--safe false` is for a test that needs survival or mobs.
-Run `safe` again after a respawn, a dimension change or a long teleport. It runs on the server thread, so it works the
-same in a dev run, a full pack and on a dedicated server, with no field names to get right.
-
-`python scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers.
-Use it after changing anything on the game's side, with `--gt` when GregTech is there.
+A game Marionette launches starts muted, saved in `options.txt` as well, and `hello` says `muted`. Vanilla doesn't start
+sounds at all at volume 0, so a bug that needs one playing needs `--sound`, or a `video` recording, which plays them too
+quietly to hear. With `--world` the player is made safe the moment they're in: `safe` makes them creative, flying if in
+the air, full health, peaceful everywhere with mob spawning off, and kills hostile mobs nearby, and its reply in `safe`
+says so, with a warning when there's no ground under them. `--safe false` is for a test that needs survival or mobs. Run
+`safe` again after a respawn, a dimension change or a long teleport. It runs on the server thread, so it works the same
+in a dev run, a full pack and on a dedicated server, with no field names to get right.
 
 ## From a script
 
-Every CLI call starts a JVM, about 0.3 seconds. A script that makes more than a few should keep one `session` open on a
-pipe rather than call the CLI each time or talk to the socket itself:
+Every CLI call starts a JVM, a tenth of a second or a few depending on the machine. A script that makes more than a few
+should keep one `session` open on a pipe rather than call the CLI each time or talk to the socket itself:
 
 ```python
 import json, os, subprocess
@@ -123,8 +126,8 @@ print(client("player")["container"])
 What saves the most time and wrong results in a script like that:
 
 - `sync`, or `--sync` on `use`, `attack`, `key`, `click-slot`, `click-at`, `window-click` and `send-packet`, instead of
-  a sleep. It answers once the server has handled what was sent and run a tick, usually in 0.2 seconds. A sleep that's too
-  short looks just like "nothing happened".
+  a sleep. It answers once the server has handled what was sent and run a tick, usually in 0.2 seconds. A sleep that's
+  too short looks just like "nothing happened".
 - `player` for what the server thinks: the held item, the open container, health, what they ride. A client can show a
   screen the server refused to open.
 - `use --expect-screen GuiChest` when a screen should open, and `wait-for --peek` when something takes a while.
@@ -173,7 +176,7 @@ sound engine plays and mixes the same samples again. That needs no loopback devi
 in a muted game without making a noise.
 
 - An mp4 is made with the `ffmpeg` on the `PATH` (or in `MARIONETTE_FFMPEG`), or with macOS's own converter. With
-  neither it stays a `.mov` of Motion JPEG, which is about ten times the size and plays in VLC and mpv.
+  neither it stays a `.mov` of Motion JPEG, which is up to ten times the size and plays in VLC and mpv.
 - A machine with no sound device still gets sound with `ALSOFT_DRIVERS=null` in the game's environment, on Java 17+.
 - Sounds a mod plays through OpenAL directly, past Minecraft's sound engine, aren't in it. OpenComputers' beeps are one.
 - A frame costs the game about a millisecond (`grabMs`). When compressing falls behind, frames are left out (`dropped`)
@@ -195,7 +198,7 @@ local connection never times out on its own. Each one is trouble, and three thin
 - It goes in the event log as `trouble`.
 
 `launch` fails with code `crashed` as soon as the game writes a crash report while loading, even when it stays up on a
-crash screen, and with `trouble` when it comes up on one. `hello` has `trouble` while such a screen is open.
+crash screen, and with `trouble` when it comes up on one. Nearly every reply has `trouble` while such a screen is open.
 
 A game that hangs is caught too. A hung client thread never gets to a command or its timeout, so while a command waits
 for its reply the CLI checks every few seconds that the game still runs frames (ticks, for a server). Once it hasn't for
@@ -247,10 +250,10 @@ built now. The reply's `replayRecord` and `newerBuilds` say which record it used
 mods live in `mods/`, which a replay leaves alone, so a new Marionette jar there needs `--install`.
 
 A jar changed under a running game breaks it, sometimes much later, on the next class it loads from that jar. So
-`launch` refuses with `mods_in_use`, before touching anything, when `--install`, `--without-mod`, `--with-mod` or a Gradle full pack
-task would change the jars in a `mods/` that another live game loads from, whichever session it belongs to. A second
-game next to a running one goes in with `--replay`, and `--install` of the same jar is fine. Before copying a jar into
-`mods/` by hand, `mods-in-use` lists who is using it:
+`launch` refuses with `mods_in_use`, before touching anything, when `--install`, `--without-mod`, `--with-mod` or a
+Gradle full pack task would change the jars in a `mods/` that another live game loads from, whichever session it belongs
+to. A second game next to a running one goes in with `--replay`, and `--install` of the same jar is fine. Before copying
+a jar into `mods/` by hand, `mods-in-use` lists who is using it:
 
 ```bash
 bin/marionette --dir run/fullpack/Client mods-in-use
@@ -268,8 +271,8 @@ bin/marionette --dir run/fullpack/Client instances --remove titletest
 
 With several games open their windows all have the same title, so a session's game says whose it is in its title bar.
 `launch` puts the agent and session there (`Agent: <session>`) as soon as the mod loads, with the instance or
-`--username` after it, and `--label` picks the text instead. `window-title --text` changes it on a game that's already up, such as one you took
-over. A person launching with no session gets the pack's usual title.
+`--username` after it, and `--label` picks the text instead. `window-title --text` changes it on a game that's already
+up, such as one you took over. A person launching with no session gets the pack's usual title.
 
 ```bash
 bin/marionette launch --label "GT5U pr 9062 review" --world test
@@ -306,5 +309,6 @@ bin/marionette games --stop-idle              # close those unused for 10 minute
 bin/marionette games --stop-idle --idle-for 25m
 ```
 
-`--stop-idle` asks a game to save and close and never kills it. It leaves alone a game with players on, one being kept, an unlocked client within its 2 hours and any it
-can't tell about, and says why for each.
+`--stop-idle` asks a game to save and close and never kills it. It leaves alone a game with players on, one being kept,
+one no session started, one with its idle timer off, an unlocked client within its 2 hours and any it can't tell about,
+and says why for each.

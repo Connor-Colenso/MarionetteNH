@@ -17,8 +17,10 @@ takes. `bin/marionette help` and `help <command>` are written to be read by whoe
 }
 ```
 
-On Windows it's `bin\marionette.cmd`. Tools take `target` (`@client`, `@server` or a game folder) to pick the game.
-The CLI does a little more: `session` runs a whole script in one call, and `--fields` keeps replies short.
+On Windows it's `bin\marionette.cmd`. Games are looked for under the folder the client starts it in, `--dir` before
+`mcp` names another. Screenshots come back as pictures. Tools take `target` (`@client`, `@server` or a game folder) to
+pick the game. The CLI does a little more: `session` runs a whole script in one call, and `--fields` keeps replies
+short.
 
 ## Time limits
 
@@ -28,7 +30,8 @@ that limit less ten seconds, and a run of the CLI ends in time by itself:
 - `launch` and `wait-for` answer `still_waiting` with `next`, the commands that carry on from there, and for `launch`
   `progress`, the last lines of its log. The game keeps loading meanwhile, and a file wait picks up where it stopped.
   Run `next` straight away, there's no need to sleep first.
-- Anything else that would block longer is refused up front with `too_long`.
+- Anything else that would block longer is refused up front with `too_long`, though a default `--timeout` of two minutes
+  or less shrinks to fit. `monitor` has no limit, so run it in the background or give it a `--timeout`.
 - A `session` stops before a line it has no time for, with `out_of_time` and the lines it didn't run.
 
 `0` is no limit, for a call in the background. Without the variable there's no limit either, except under an agent the
@@ -37,12 +40,13 @@ CLI knows (see Claude Code below).
 ## Sessions
 
 Several sessions can work in one checkout at once, each with a game of its own. Give each a name in
-`MARIONETTE_SESSION`, in the environment of every command it runs. `launch` writes
-the session into `marionette/owner.json` in the game folder, and from then on:
+`MARIONETTE_SESSION`, in the environment of every command it runs. `launch` writes the session into
+`marionette/owner.json` in the game folder, and from then on:
 
-- a command with no target goes to this session's own game, wherever it is, before anything newer someone else started
-- another session's commands to that game are refused with `other_session` (`hello` and `logs` still work), and so is
-  their `launch` into that folder, `--restart` or not
+- a command with no target goes to this session's own client under the current folder, instances included, before
+  anything newer someone else started. A server needs `@server`, a game elsewhere `--dir`
+- another session's commands to that game are refused with `other_session` (`hello`, `logs`, `monitor`, `mods-in-use`
+  and `instances` still work), and so is their `launch` into that folder, `--restart` or not
 - `--take-over` before the command drives it anyway and makes it theirs
 - once the game is gone the folder is free again
 
@@ -62,10 +66,10 @@ Sub-agents that share an environment need a `MARIONETTE_SESSION` each, or they d
 
 ## Good habits
 
-- Send many commands as one `session --quiet` script. It stops at the first failure and prints only that and a summary.
-- Never sleep for a guessed time. `--sync` or `sync` for one round trip, `wait-for` for anything longer.
-- Next to any long step run `monitor --until trouble,exited` with `--dir`, started before the `launch`. It says at once
-  when a launch dies, the game crashes or hangs, or nothing has used it for a minute.
+The ones in the [README](../README.md#habits-that-save-the-most-time), and:
+
+- Send many commands as one `session --quiet` script. It stops at the first failure and prints only failures, alerts and
+  a last line.
 - Can't watch a video or hear a sound? `video` also makes one picture of frames side by side, and lists what was heard.
 - Stop your games when you're done. `games` lists every one on the machine.
 
