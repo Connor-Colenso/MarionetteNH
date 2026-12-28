@@ -1004,6 +1004,12 @@ def verify_bind():
         hit = mar("attack", *stone, "--sync")
         check(hit.get("ok") and must("block", *stone).get("block") == "minecraft:air",
               f"attack presses what it's bound to ({code_of(hit)})")
+        plain = must("key", "--key", "D", "--hold-ticks", 3)
+        check("key.right" in plain.get("actions", []), f"key says which actions it pressed ({plain.get('actions')})")
+        if must("bind", "--action", "jump").get("context"):
+            must("bind", "--action", "jump", "--key", "D", "--with", "CONTROL")
+            combo = must("key", "--key", "D", "--with", "LCONTROL", "--hold-ticks", 3)
+            check("key.right" in combo.get("actionsNotPressed", []), f"and which a combo beat ({combo.get('actions')})")
     finally:
         must("bind", "--undo")
     check(must("bind", "--action", "attack").get("key") == "BUTTON0", "bind --undo puts it back")

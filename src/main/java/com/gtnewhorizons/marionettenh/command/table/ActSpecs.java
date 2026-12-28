@@ -180,7 +180,9 @@ public final class ActSpecs {
                 bool("allow-pause", "Press Escape even with no screen open, to open the pause menu on purpose.")
                     .def(Boolean.FALSE))
             .arg(SYNC)
-            .returns("key, code, the keys held with it and the screen afterwards.")
+            .returns(
+                "key, code, the keys held with it, the screen afterwards, and in the world actions, the bindings the"
+                    + " game took as pressed, and actionsNotPressed, those on this key that something else beat to it.")
             .example("marionette key --key G --with F3")
             .build(),
         CommandSpec.of(
@@ -360,11 +362,17 @@ public final class ActSpecs {
                     "key",
                     "What to bind it to: an LWJGL key name such as F or LCONTROL, BUTTON0 for the left mouse button,"
                         + " BUTTON1 for the right, or NONE."))
-            .arg(string("filter", "Only list actions whose id, name or key matches this regex."))
+            .arg(
+                string(
+                    "with",
+                    "CONTROL, SHIFT or ALT to bind the key together with, where the game has Controlling. Left out, the"
+                        + " key counts alone."))
+            .arg(string("filter", "Only list actions whose id, name or key, such as CONTROL+D, matches this regex."))
             .arg(bool("undo", "Put back every binding this changed.").def(Boolean.FALSE))
             .returns(
-                "bindings with action, label, category, key, and default when it isn't on that. After binding also"
-                    + " before, and alsoOn when other actions have the same key. undone with undo.")
+                "bindings with action, label, category, key, with for a combo, default when it isn't on that, and with"
+                    + " Controlling context, where it counts. After binding also before, and alsoOn when other actions"
+                    + " have the same key. undone with undo.")
             .example("marionette bind --action attack --key F")
             .build(),
         CommandSpec.of(

@@ -176,6 +176,10 @@ tick. `help play` has all the steps.
 
 A creative player who jumps twice starts flying, as anyone would.
 
+When a key does nothing, `key` says what the game made of it: `actions` it took as pressed, and `actionsNotPressed` for
+those on the same key that another one beat. `bind --filter "CONTROL\+D"` finds who has a key. In a pack with Controlling
+a combo wins over the plain key, in the world too unless its `context` says otherwise.
+
 ## Recording video and sound
 
 ```bash

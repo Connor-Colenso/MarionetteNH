@@ -1,6 +1,7 @@
 package com.gtnewhorizons.marionettenh.client.command;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -95,6 +96,7 @@ final class KeyboardCommands extends ClientCommands {
             private int stage = withCodes.isEmpty() ? 1 : 0;
             private long waitUntil;
             private boolean acquired;
+            private final Map<String, Object> actions = new LinkedHashMap<>();
 
             @Override
             public Object poll(Phase phase) {
@@ -136,6 +138,7 @@ final class KeyboardCommands extends ClientCommands {
                         return null;
                     case 2:
                         if (tick < waitUntil) return null;
+                        BindCommands.heldActions(mc, code, actions);
                         if (!withCodes.contains(code)) runtime.input.unhold(code);
                         runtime.input.key(code, '\0', false);
                         waitUntil = tick + 1;
@@ -156,6 +159,7 @@ final class KeyboardCommands extends ClientCommands {
                         Map<String, Object> out = map("key", name);
                         out.put("code", (long) code);
                         if (!withNames.isEmpty()) out.put("with", withNames);
+                        out.putAll(actions);
                         out.put("screen", screenName());
                         return out;
                 }

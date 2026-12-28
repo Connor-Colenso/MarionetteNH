@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.settings.KeyBinding;
 
@@ -15,6 +16,7 @@ import org.lwjgl.input.Keyboard;
 import com.gtnewhorizons.marionettenh.client.ClientRuntime;
 import com.gtnewhorizons.marionettenh.client.input.KeyNames;
 import com.gtnewhorizons.marionettenh.common.command.CommonCommands;
+import com.gtnewhorizons.marionettenh.compat.controlling.KeyCombos;
 import com.gtnewhorizons.marionettenh.network.CommandException;
 
 /** The game's controls: what each action is bound to, and binding it to something else for a test. */
@@ -23,7 +25,18 @@ final class BindCommands extends ClientCommands {
     /** Mouse buttons are bound as this plus the button's number. */
     private static final int MOUSE = -100;
 
-    private final Map<KeyBinding, Integer> before = new IdentityHashMap<>();
+    private static final class Was {
+
+        final int code;
+        final String modifier;
+
+        Was(KeyBinding binding) {
+            code = binding.getKeyCode();
+            modifier = KeyCombos.modifier(binding);
+        }
+    }
+
+    private final Map<KeyBinding, Was> before = new IdentityHashMap<>();
 
     BindCommands(ClientRuntime runtime) {
         super(runtime);
@@ -32,22 +45,37 @@ final class BindCommands extends ClientCommands {
     Object bind(Map<String, Object> args) {
         String action = (String) args.get("action");
         String key = (String) args.get("key");
+        String with = (String) args.get("with");
         if (Boolean.TRUE.equals(args.get("undo"))) return undo();
         if (action == null) {
-            if (key != null) throw new CommandException("bad_args", "key needs an action to bind it to");
+            if (key != null || with != null)
+                throw new CommandException("bad_args", "key and with need an action to bind to them");
             return list(CommonCommands.pattern(args, "filter", Pattern.CASE_INSENSITIVE));
         }
         KeyBinding binding = find(action);
-        if (key == null) return describe(binding);
-        int code = code(key);
-        Map<String, Object> out = map("before", name(binding.getKeyCode()));
-        before.putIfAbsent(binding, binding.getKeyCode());
-        set(binding, code);
+        if (key == null && with == null) return describe(binding);
+        int code = key == null ? binding.getKeyCode() : code(key);
+        String modifier = with == null ? KeyCombos.NONE
+            : with.trim()
+                .toUpperCase(Locale.ROOT);
+        if (with != null && !KeyCombos.modifiers()
+            .contains(modifier)) {
+            throw new CommandException(
+                "bad_args",
+                KeyCombos.present(binding) ? "with is one of " + KeyCombos.modifiers() + ", not " + with
+                    : "with needs Controlling in the game, keys can't be combined without it");
+        }
+        Map<String, Object> out = map("before", combo(binding));
+        before.putIfAbsent(binding, new Was(binding));
+        set(binding, modifier, code);
         out.putAll(describe(binding));
         List<Object> shared = new ArrayList<>();
         for (KeyBinding other : mc.gameSettings.keyBindings) {
             if (other != binding && code != Keyboard.KEY_NONE && other.getKeyCode() == code) {
-                shared.add(other.getKeyDescription());
+                String combo = KeyCombos.modifier(other);
+                shared.add(
+                    KeyCombos.NONE.equals(combo) ? other.getKeyDescription()
+                        : other.getKeyDescription() + " with " + combo);
             }
         }
         // The game gives a press to only one of them, and which one isn't up to anybody
@@ -57,20 +85,18 @@ final class BindCommands extends ClientCommands {
 
     private Object undo() {
         List<Object> undone = new ArrayList<>();
-        for (Map.Entry<KeyBinding, Integer> entry : before.entrySet()) {
-            entry.getKey()
-                .setKeyCode(entry.getValue());
+        for (Map.Entry<KeyBinding, Was> entry : before.entrySet()) {
+            set(entry.getKey(), entry.getValue().modifier, entry.getValue().code);
             undone.add(describe(entry.getKey()));
         }
         before.clear();
-        KeyBinding.resetKeyBindingArrayAndHash();
         return map("undone", undone);
     }
 
     private Object list(Pattern filter) {
         List<Object> rows = new ArrayList<>();
         for (KeyBinding binding : mc.gameSettings.keyBindings) {
-            String text = binding.getKeyDescription() + " " + label(binding) + " " + name(binding.getKeyCode());
+            String text = binding.getKeyDescription() + " " + label(binding) + " " + combo(binding);
             if (filter == null || filter.matcher(text)
                 .find()) rows.add(describe(binding));
         }
@@ -79,10 +105,10 @@ final class BindCommands extends ClientCommands {
         return out;
     }
 
-    private static void set(KeyBinding binding, int code) {
+    private static void set(KeyBinding binding, String modifier, int code) {
         // Or it stays down for good, as the old key's release no longer finds it
         KeyBinding.setKeyBindState(binding.getKeyCode(), false);
-        binding.setKeyCode(code);
+        if (!KeyCombos.set(binding, modifier, code)) binding.setKeyCode(code);
         KeyBinding.resetKeyBindingArrayAndHash();
     }
 
@@ -91,10 +117,37 @@ final class BindCommands extends ClientCommands {
         out.put("label", label(binding));
         out.put("category", I18n.format(binding.getKeyCategory()));
         out.put("key", name(binding.getKeyCode()));
-        if (binding.getKeyCode() != binding.getKeyCodeDefault()) {
-            out.put("default", name(binding.getKeyCodeDefault()));
-        }
+        String modifier = KeyCombos.modifier(binding);
+        if (!KeyCombos.NONE.equals(modifier)) out.put("with", modifier);
+        String normal = combo(binding.getKeyCodeDefault(), KeyCombos.defaultModifier(binding));
+        if (!normal.equals(combo(binding))) out.put("default", normal);
+        String context = KeyCombos.context(binding);
+        if (context != null) out.put("context", context);
         return out;
+    }
+
+    private static String combo(KeyBinding binding) {
+        return combo(binding.getKeyCode(), KeyCombos.modifier(binding));
+    }
+
+    private static String combo(int code, String modifier) {
+        return KeyCombos.NONE.equals(modifier) ? name(code) : modifier + "+" + name(code);
+    }
+
+    /**
+     * What the game makes of a key while it's held: the actions it takes as pressed, and those bound to it that it
+     * doesn't, because something else on the same key won. Nothing with a screen open, which gets the key instead.
+     */
+    static void heldActions(Minecraft mc, int code, Map<String, Object> out) {
+        if (mc.currentScreen != null) return;
+        List<Object> held = new ArrayList<>();
+        List<Object> notHeld = new ArrayList<>();
+        for (KeyBinding binding : mc.gameSettings.keyBindings) {
+            if (binding.getKeyCode() != code || !KeyCombos.modifierDown(binding)) continue;
+            (binding.getIsKeyPressed() ? held : notHeld).add(binding.getKeyDescription());
+        }
+        if (!held.isEmpty()) out.put("actions", held);
+        if (!notHeld.isEmpty()) out.put("actionsNotPressed", notHeld);
     }
 
     private static String label(KeyBinding binding) {

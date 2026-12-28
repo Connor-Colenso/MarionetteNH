@@ -650,7 +650,7 @@ MCP tool: `key`
 | `--allow-pause` | boolean | no | `false` | Press Escape even with no screen open, to open the pause menu on purpose. |
 | `--sync` | boolean | no | `false` | Then wait as the sync command does, until the server has handled it and its answers are in. Adds sync to the reply, the screen open by then, and problem when an exception was logged in this game meanwhile. |
 
-Returns: key, code, the keys held with it and the screen afterwards.
+Returns: key, code, the keys held with it, the screen afterwards, and in the world actions, the bindings the game took as pressed, and actionsNotPressed, those on this key that something else beat to it.
 
 ```bash
 marionette key --key G --with F3
@@ -860,10 +860,11 @@ MCP tool: `bind`
 | --- | --- | --- | --- | --- |
 | `--action` | string | no |  | The action: attack, key.attack or its name in the controls menu. |
 | `--key` | string | no |  | What to bind it to: an LWJGL key name such as F or LCONTROL, BUTTON0 for the left mouse button, BUTTON1 for the right, or NONE. |
-| `--filter` | string | no |  | Only list actions whose id, name or key matches this regex. |
+| `--with` | string | no |  | CONTROL, SHIFT or ALT to bind the key together with, where the game has Controlling. Left out, the key counts alone. |
+| `--filter` | string | no |  | Only list actions whose id, name or key, such as CONTROL+D, matches this regex. |
 | `--undo` | boolean | no | `false` | Put back every binding this changed. |
 
-Returns: bindings with action, label, category, key, and default when it isn't on that. After binding also before, and alsoOn when other actions have the same key. undone with undo.
+Returns: bindings with action, label, category, key, with for a combo, default when it isn't on that, and with Controlling context, where it counts. After binding also before, and alsoOn when other actions have the same key. undone with undo.
 
 ```bash
 marionette bind --action attack --key F
