@@ -185,4 +185,36 @@ class WaitGuardTest {
             wait.describe()
                 .endsWith("is not there"));
     }
+
+    @Test
+    void aStackTraceLoggedInPiecesIsOneProblem(@TempDir File dir) throws Exception {
+        File log = new File(dir, "fml-client-latest.log");
+        append(log, "");
+        WaitGuard guard = new WaitGuard(Collections.singletonList(log), true, null, null);
+        append(log, "[10:00:00] [Server thread/INFO] [A]: chatter\n");
+        append(log, THROWN.substring(0, THROWN.indexOf('\n') + 1));
+        assertNull(pollSoon(guard), "no exception yet, only an error line");
+        append(log, THROWN.substring(THROWN.indexOf('\n') + 1));
+        Map<String, Object> failure = pollSoon(guard);
+        assertNotNull(failure);
+        assertEquals("Couldn't process command: 'boom'", ((Map<?, ?>) failure.get("problem")).get("message"));
+    }
+
+    @Test
+    void anIgnoredTracesCauseIsNotAProblemOfItsOwn(@TempDir File dir) throws Exception {
+        String at = "[10:00:00] [Server thread/INFO] [STDERR]: [java.lang.Throwable:print:1]: ";
+        File log = new File(dir, "fml-client-latest.log");
+        append(log, "");
+        WaitGuard guard = new WaitGuard(
+            Collections.singletonList(log),
+            true,
+            null,
+            Pattern.compile("IllegalStateException: known"));
+        append(log, at + "java.lang.IllegalStateException: known\n" + at + "\tat a.B.c(B.java:1)\n");
+        assertNull(pollSoon(guard));
+        append(log, at + "Caused by: java.lang.RuntimeException: inner\n");
+        assertNull(pollSoon(guard));
+        append(log, at + "java.lang.RuntimeException: another\n");
+        assertNotNull(pollSoon(guard));
+    }
 }

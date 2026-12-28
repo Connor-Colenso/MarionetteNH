@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -63,11 +64,25 @@ final class Connection implements Closeable {
     Connection(ControlFile control) throws IOException {
         this.control = control;
         token = control.token;
-        socket = new Socket(InetAddress.getLoopbackAddress(), control.port);
+        socket = connect(control.port);
         socket.setTcpNoDelay(true);
         out = socket.getOutputStream();
         in = new BufferedInputStream(socket.getInputStream());
     }
+
+    /** With a limit, since a hung game whose queue is full takes no more connections and refuses none either. */
+    private static Socket connect(int port) throws IOException {
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), CONNECT_MS);
+            return socket;
+        } catch (IOException e) {
+            socket.close();
+            throw e;
+        }
+    }
+
+    private static final int CONNECT_MS = 5_000;
 
     /** Sends a command and blocks for the reply. The socket read timeout backs up the server's own timeout. */
     @SuppressWarnings("unchecked")
@@ -138,7 +153,7 @@ final class Connection implements Closeable {
      */
     @SuppressWarnings("unchecked")
     Map<String, Object> probe(String command, Map<String, Object> args) {
-        try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), control.port)) {
+        try (Socket probe = connect(control.port)) {
             probe.setSoTimeout(5_000);
             Map<String, Object> request = new LinkedHashMap<>();
             request.put("id", 1L);

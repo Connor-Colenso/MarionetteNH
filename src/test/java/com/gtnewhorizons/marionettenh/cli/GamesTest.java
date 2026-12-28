@@ -96,4 +96,38 @@ class GamesTest {
             (Boolean) Games.run(args)
                 .get("ok"));
     }
+
+    @Test
+    void aGameWhoseControlFileIsGoneIsStillListed(@org.junit.jupiter.api.io.TempDir java.io.File dir) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+            Games.javaMemory()
+                .containsKey(Owners.currentPid()));
+        String before = System.getProperty("marionette.registry");
+        java.io.File registry = new java.io.File(dir, "games");
+        registry.mkdirs();
+        // A second game in its folder took over the control file, then quit and deleted it
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("pid", Owners.currentPid());
+        entry.put("gameDir", new java.io.File(dir, "client").getPath());
+        entry.put("started", 1L);
+        java.nio.file.Files.write(
+            new java.io.File(registry, Owners.currentPid() + ".json").toPath(),
+            com.gtnewhorizons.marionettenh.command.Json.write(entry)
+                .getBytes("UTF-8"));
+        System.setProperty("marionette.registry", registry.getPath());
+        try {
+            Map<String, Object> reply = Games.run(
+                CommandTable.get("games")
+                    .validate(new HashMap<>()));
+            boolean listed = false;
+            for (Object game : (java.util.List<?>) ((Map<?, ?>) reply.get("result")).get("games")) {
+                listed |= Long.valueOf(Owners.currentPid())
+                    .equals(((Map<?, ?>) game).get("pid"));
+            }
+            assertTrue(listed, String.valueOf(reply));
+        } finally {
+            if (before == null) System.clearProperty("marionette.registry");
+            else System.setProperty("marionette.registry", before);
+        }
+    }
 }

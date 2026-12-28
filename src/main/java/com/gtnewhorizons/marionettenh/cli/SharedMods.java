@@ -40,15 +40,9 @@ final class SharedMods {
         List<Map<String, Object>> out = new ArrayList<>();
         Path mods = realMods(gameDir);
         if (mods == null) return out;
-        File self = canonical(gameDir);
-        File parent = self.getParentFile();
-        File[] folders = parent == null ? null : parent.listFiles(File::isDirectory);
-        if (folders == null) return out;
         String caller = Owners.caller();
-        for (File folder : folders) {
-            boolean own = canonical(folder).equals(self);
-            if (own && !withOwn) continue;
-            if (!mods.equals(realMods(folder))) continue;
+        List<File> folders = sharing(gameDir);
+        for (File folder : withOwn ? folders : folders.subList(1, folders.size())) {
             Map<String, Object> game = liveGame(folder);
             if (game == null) continue;
             Owners.Owner owner = Owners.read(folder);
@@ -58,20 +52,78 @@ final class SharedMods {
         return out;
     }
 
+    /** What restore did: the jars it put back, or the ones it had to leave and the games that are why. */
+    static final class Restored {
+
+        final List<String> jars = new ArrayList<>();
+        final List<String> waiting = new ArrayList<>();
+        final List<Object> inUseBy = new ArrayList<>();
+
+        void report(Map<String, Object> out) {
+            if (!jars.isEmpty()) out.put("restoredMods", jars);
+            if (waiting.isEmpty()) return;
+            Map<String, Object> left = new LinkedHashMap<>();
+            left.put("jars", waiting);
+            left.put("inUseBy", inUseBy);
+            left.put(
+                "note",
+                "mods/ still has the jars an earlier launch swapped, since a live game loads from it. The next stop or"
+                    + " launch with no other game on it puts them back");
+            out.put("modsNotRestored", left);
+        }
+    }
+
+    /**
+     * Puts back every jar launch --with-mod or --without-mod swapped in this mods/, by the game in gameDir or in any
+     * other folder sharing it, since a game that quit by itself leaves its swap for everyone. Not while another live
+     * game loads from there: a jar changed under a running game breaks it.
+     */
+    static Restored restore(File gameDir) throws IOException {
+        Restored out = new Restored();
+        List<File> swapped = new ArrayList<>();
+        for (File folder : sharing(gameDir)) {
+            List<String> waiting = ModJars.waiting(folder);
+            if (waiting.isEmpty()) continue;
+            swapped.add(folder);
+            out.waiting.addAll(waiting);
+        }
+        if (swapped.isEmpty()) return out;
+        for (Map<String, Object> user : liveUsers(gameDir, false)) out.inUseBy.add(user.get("dir"));
+        if (!out.inUseBy.isEmpty()) return out;
+        out.waiting.clear();
+        for (File folder : swapped) out.jars.addAll(ModJars.restore(folder));
+        return out;
+    }
+
+    /** gameDir, then the folders next to it whose mods/ is the same one. */
+    private static List<File> sharing(File gameDir) {
+        List<File> out = new ArrayList<>();
+        out.add(gameDir);
+        Path mods = realMods(gameDir);
+        File self = canonical(gameDir);
+        File[] folders = self.getParentFile() == null ? null
+            : self.getParentFile()
+                .listFiles(File::isDirectory);
+        if (mods == null || folders == null) return out;
+        for (File folder : folders) {
+            if (!canonical(folder).equals(self) && mods.equals(realMods(folder))) out.add(folder);
+        }
+        return out;
+    }
+
     /** The game running or loading in that folder, or null when there's none. */
-    private static Map<String, Object> liveGame(File folder) {
+    static Map<String, Object> liveGame(File folder) {
         Owners.Owner owner = Owners.read(folder);
         ControlFile control = Targets.readControl(folder);
-        boolean live = owner != null ? Owners.active(folder, owner) : control != null && Owners.listening(control.port);
-        if (!live) return null;
+        boolean up = Owners.listening(control);
+        // A launch from a plain terminal has no owner to say it's under way, only its lock
+        boolean loading = !up && Owners.loading(folder);
+        if (!up && !loading) return null;
         Map<String, Object> game = new LinkedHashMap<>();
         game.put("dir", folder.getPath());
         game.put("session", owner == null ? null : owner.session);
-        long pid = control != null ? control.pid : owner.gamePid;
-        if (pid > 0) game.put("pid", pid);
-        if (owner != null && owner.launching && (control == null || !Owners.listening(control.port))) {
-            game.put("loading", true);
-        }
+        if (up) game.put("pid", control.pid);
+        if (loading) game.put("loading", true);
         return game;
     }
 

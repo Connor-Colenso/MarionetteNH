@@ -78,8 +78,8 @@ final class Games {
             }
             row.put("ramMb", game.get("ramMb"));
             row.put("seconds", (System.currentTimeMillis() - started) / 1000.0);
-            List<String> restored = ModJars.restore(dir);
-            if (!restored.isEmpty()) row.put("restoredMods", restored);
+            SharedMods.restore(dir)
+                .report(row);
             stopped.add(row);
         }
         result.put("stopped", stopped);
@@ -138,8 +138,9 @@ final class Games {
             }
             String key = key(entry.gameDir);
             ControlFile control = Targets.readControl(entry.gameDir);
-            if (control != null && control.pid != entry.pid) {
-                // A newer game in the same folder took over its control file, so nothing can reach this one
+            if (control == null ? memory.containsKey(entry.pid) : control.pid != entry.pid) {
+                // A newer game in the same folder took over its control file, so nothing can reach this one, not even
+                // once that game has quit and taken the file with it
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("dir", entry.gameDir.getPath());
                 row.put("pid", entry.pid);
@@ -168,7 +169,7 @@ final class Games {
     private static Map<String, Object> describe(File dir, GameRegistry.Entry entry, Map<Long, Long> memory,
         String caller) {
         ControlFile control = Targets.readControl(dir);
-        if (control == null || !Owners.listening(control.port)) return null;
+        if (control == null || !Owners.listening(control)) return null;
         Map<?, ?> hello = hello(dir);
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("dir", dir.getPath());

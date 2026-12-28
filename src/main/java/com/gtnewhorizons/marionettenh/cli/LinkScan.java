@@ -19,6 +19,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -98,8 +99,14 @@ final class LinkScan {
             for (File jar : injected) scan.focus.add(jar.getName());
         }
 
-        Pattern from = compile((String) args.get("from"));
-        Pattern to = compile((String) args.get("to"));
+        Pattern from;
+        Pattern to;
+        try {
+            from = compile((String) args.get("from"));
+            to = compile((String) args.get("to"));
+        } catch (PatternSyntaxException e) {
+            return Launcher.failure("bad_args", e.getMessage());
+        }
         Map<String, Set<String>> found = scan.check(from, to);
 
         int limit = ((Number) args.get("limit")).intValue();

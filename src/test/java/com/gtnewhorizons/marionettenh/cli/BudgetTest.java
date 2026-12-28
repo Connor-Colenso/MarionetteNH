@@ -113,4 +113,31 @@ class BudgetTest {
         assertEquals("out_of_time", error.get("code"));
         assertEquals(Arrays.asList("state", "hello"), error.get("rest"));
     }
+
+    @Test
+    void aWaitWithNoTimeLeftSaysSoRatherThanRecursing(@TempDir File dir) throws Exception {
+        CommandSpec spec = CommandTable.get("wait-for");
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("file", new File(dir, "never.log").getPath());
+        args.put("timeout", "60");
+        try (Targets targets = new Targets(dir.getPath(), 30_000)) {
+            Budget.set(Budget.MARGIN_MS + 400, System.currentTimeMillis());
+            Map<String, Object> reply = targets.call(null, spec, spec.validate(args));
+            assertEquals("not_running", ((Map<?, ?>) reply.get("error")).get("code"), Json.write(reply));
+        }
+    }
+
+    @Test
+    void theNextCommandSurvivesAShell(@TempDir File dir) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(new File("/bin/sh").isFile());
+        for (String text : new String[] { "^Done: \\d+$", "a\\\\b", "costs \\$5", "`id`", "$HOME", "say \"hi\"",
+            "it's $5", "it's \\\\ \"x\"", "C:\\Users\\me\\My Games\\", "New World", "" }) {
+            Process echo = new ProcessBuilder("/bin/sh", "-c", "printf %s " + Budget.quote(text)).start();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            int b;
+            while ((b = echo.getInputStream()
+                .read()) != -1) out.write(b);
+            assertEquals(text, new String(out.toByteArray(), StandardCharsets.UTF_8), Budget.quote(text));
+        }
+    }
 }

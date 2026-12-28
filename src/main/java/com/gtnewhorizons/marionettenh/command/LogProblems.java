@@ -22,6 +22,27 @@ public final class LogProblems {
 
     private LogProblems() {}
 
+    /**
+     * Where the last logged entry starts, 0 when there's none: everything before it is complete. A trace printed to
+     * STDERR is one entry, though each of its frames is logged as a line of its own.
+     */
+    static int lastEntry(List<String> lines) {
+        for (int i = lines.size() - 1; i > 0; i--) {
+            Matcher m = LINE.matcher(lines.get(i));
+            if (!m.matches()) continue;
+            boolean stderr = m.group(3) != null && m.group(3)
+                .startsWith("STDERR");
+            if (stderr && FRAME.matcher(stderrText(m.group(4)))
+                .matches()) continue;
+            return i;
+        }
+        return 0;
+    }
+
+    private static String stderrText(String message) {
+        return message.replaceFirst("^\\[[^\\]]*\\]: ?", "");
+    }
+
     private static final class Problem {
 
         final String level;
@@ -81,7 +102,7 @@ public final class LogProblems {
             boolean stderr = logger.startsWith("STDERR");
             if (stderr) {
                 // printStackTrace arrives one log line per frame.
-                String text = message.replaceFirst("^\\[[^\\]]*\\]: ?", "");
+                String text = stderrText(message);
                 if (open != null && openIsStderr
                     && FRAME.matcher(text)
                         .matches()) {

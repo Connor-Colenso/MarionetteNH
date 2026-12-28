@@ -433,7 +433,6 @@ Also works on a dedicated server.
 | `--log` | string | no |  | Wait for a new log line matching this regex. |
 | `--log-from-start` | boolean | no | `false` | With log, also search what is already in the log. |
 | `--slot` | integer | no |  | Container slot index for item. |
-| `--since` | integer | no |  | Event cursor for event. Default is the current cursor. |
 | `--peek` | string | no |  | Wait on a value read like peek reads it, a path such as mMetaTileEntity.mMaxProgresstime. Give equals, changes or another check with it. |
 | `--file` | string | no |  | Wait until this file is written: created or changed after the wait starts, then left alone for half a second. Relative to the folder the command runs in. For a report a command writes when it's done, instead of a sleep loop. |
 | `--exists` | boolean | no |  | With file, an old copy counts too: wait until it exists and isn't empty. Delete it first for a fresh result. |
@@ -455,7 +454,7 @@ Also works on a dedicated server.
 | `--fail-on-problems` | boolean | no |  | Fail at once with code problem_logged when a new exception (a stack trace, or a FATAL) is logged during the wait. Ones that kept repeating before the wait started don't count. On by default for screen, event, item, log, peek and file, off for ready, world and ticks. |
 | `--fail-log` | string | no |  | Also fail at once, with code fail_log, on a new log line matching this regex. |
 | `--ignore-log` | string | no |  | Leave log problems whose message matches this regex out of fail-on-problems. |
-| `--since` | number | no |  | With file: a copy written since this time, in epoch milliseconds, counts as if the wait had started then. still_waiting's next command sets it, to pick a file wait back up. |
+| `--since` | number | no |  | With event: the event cursor to look from. Default is the current cursor. With file: a copy written since this time, in epoch milliseconds, counts as if the wait had started then. still_waiting's next command sets it, to pick a file wait back up. |
 | `--from-byte` | integer | no |  | With file and matches: read on from this byte. still_waiting sets it too. |
 | `--player` | string | no |  | With root player on the server, which one. Default is you, or the only player on a server. |
 | `--timeout` | number | no | `30` | Give up after this many seconds. |
@@ -845,7 +844,7 @@ MCP tool: `world`
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--name` | string | no | `marionette-test` | Save folder name. Letters, digits, dash and underscore. |
+| `--name` | string | no | `marionette-test` | Save folder name. Letters, digits, spaces, dash and underscore. |
 | `--seed` | integer | no | `1` | World seed. |
 | `--mode` | survival \| creative | no | `survival` | Game mode. Survival by default, creative redirects the inventory screen. |
 | `--flat` | boolean | no | `true` | Superflat world. |

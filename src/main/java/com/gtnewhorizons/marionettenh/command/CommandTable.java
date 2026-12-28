@@ -576,7 +576,6 @@ public final class CommandTable {
                 .arg(string("log", "Wait for a new log line matching this regex."))
                 .arg(bool("log-from-start", "With log, also search what is already in the log.").def(Boolean.FALSE))
                 .arg(integer("slot", "Container slot index for item."))
-                .arg(integer("since", "Event cursor for event. Default is the current cursor."))
                 .arg(
                     string(
                         "peek",
@@ -646,7 +645,8 @@ public final class CommandTable {
                 .arg(
                     number(
                         "since",
-                        "With file: a copy written since this time, in epoch milliseconds, counts as if the wait had"
+                        "With event: the event cursor to look from. Default is the current cursor. With file: a copy"
+                            + " written since this time, in epoch milliseconds, counts as if the wait had"
                             + " started then. still_waiting's next command sets it, to pick a file wait back up."))
                 .arg(
                     integer("from-byte", "With file and matches: read on from this byte. still_waiting sets it too.")
@@ -1007,7 +1007,9 @@ public final class CommandTable {
                 .example("marionette chat --text \"/give @p minecraft:stone 64\"")
                 .build(),
             CommandSpec.of("world", ACT, "Create or load a singleplayer world from the main menu.")
-                .arg(string("name", "Save folder name. Letters, digits, dash and underscore.").def("marionette-test"))
+                .arg(
+                    string("name", "Save folder name. Letters, digits, spaces, dash and underscore.")
+                        .def("marionette-test"))
                 .arg(integer("seed", "World seed.").def(1L))
                 .arg(
                     choice(

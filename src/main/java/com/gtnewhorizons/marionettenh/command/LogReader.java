@@ -258,6 +258,15 @@ public final class LogReader {
         }
     }
 
+    /** What a Windows dev launch writes its logs in when it isn't UTF-8. */
+    static final Charset FALLBACK = Charset.isSupported("windows-1252") ? Charset.forName("windows-1252")
+        : StandardCharsets.ISO_8859_1;
+
+    /** A log's bytes as text, in whichever charset it was written. */
+    public static String text(byte[] bytes) {
+        return decode(bytes).text;
+    }
+
     static final class Decoded {
 
         final String text;
@@ -284,9 +293,7 @@ public final class LogReader {
                 .toString();
             return new Decoded(text, "UTF-8");
         } catch (CharacterCodingException e) {
-            Charset fallback = Charset.isSupported("windows-1252") ? Charset.forName("windows-1252")
-                : StandardCharsets.ISO_8859_1;
-            return new Decoded(new String(bytes, fallback), fallback.name());
+            return new Decoded(new String(bytes, FALLBACK), FALLBACK.name());
         }
     }
 }

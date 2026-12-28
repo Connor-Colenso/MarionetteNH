@@ -2,8 +2,6 @@ package com.gtnewhorizons.marionettenh.command;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -36,21 +34,22 @@ public final class WaitGuard {
 
     private static final class Noise {
 
-        long offset;
-        String partial = "";
+        final LineFollower log;
         final Map<String, Long> counts = new HashMap<>();
+
+        Noise(File file) {
+            log = new LineFollower(file, 0);
+        }
     }
 
     private static final class Followed {
 
-        final File file;
-        long offset;
-        String partial = "";
+        final LineFollower log;
+        /** The lines a problem could still grow from, see trim. */
         final List<String> lines = new ArrayList<>();
 
         Followed(File file) {
-            this.file = file;
-            offset = file.length();
+            log = new LineFollower(file, file.length());
         }
     }
 
@@ -93,7 +92,7 @@ public final class WaitGuard {
         for (Followed followed : files) {
             int before = followed.lines.size();
             try {
-                read(followed);
+                followed.lines.addAll(followed.log.read(1 << 20));
             } catch (IOException e) {
                 // A log rotates at startup and can be briefly missing. The next poll tries again.
                 continue;
@@ -106,7 +105,10 @@ public final class WaitGuard {
                         .find()) {
                         Map<String, Object> out = new LinkedHashMap<>();
                         out.put("code", "fail_log");
-                        out.put("file", followed.file.getName());
+                        out.put(
+                            "file",
+                            followed.log.file()
+                                .getName());
                         out.put("line", line);
                         return out;
                     }
@@ -117,11 +119,15 @@ public final class WaitGuard {
                 if (problem != null) {
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("code", "problem_logged");
-                    out.put("file", followed.file.getName());
+                    out.put(
+                        "file",
+                        followed.log.file()
+                            .getName());
                     out.put("problem", problem);
                     return out;
                 }
             }
+            trim(followed.lines);
         }
         return null;
     }
@@ -157,7 +163,7 @@ public final class WaitGuard {
                 List<?> frames = (List<?>) stack;
                 out.put("stack", new ArrayList<Object>(frames.subList(0, Math.min(MAX_STACK, frames.size()))));
             }
-            if (reported.add(keys.get(i))) uncount(followed.file, keys.get(i));
+            if (reported.add(keys.get(i))) uncount(followed.log.file(), keys.get(i));
             return out;
         }
         return null;
@@ -173,28 +179,14 @@ public final class WaitGuard {
         return stack instanceof List && !((List<?>) stack).isEmpty();
     }
 
-    private void read(Followed followed) throws IOException {
-        if (!followed.file.isFile()) return;
-        try (RandomAccessFile in = new RandomAccessFile(followed.file, "r")) {
-            long length = in.length();
-            if (length < followed.offset) {
-                followed.offset = 0;
-                followed.partial = "";
-            }
-            if (length == followed.offset) return;
-            int size = (int) Math.min(1 << 20, length - followed.offset);
-            byte[] bytes = new byte[size];
-            in.seek(followed.offset);
-            in.readFully(bytes);
-            followed.offset += size;
-            String[] split = (followed.partial + new String(bytes, StandardCharsets.ISO_8859_1)).split("\r?\n", -1);
-            followed.partial = split[split.length - 1];
-            for (int i = 0; i < split.length - 1; i++) followed.lines.add(split[i]);
-            if (followed.lines.size() > MAX_LINES) {
-                followed.lines.subList(0, followed.lines.size() - MAX_LINES)
-                    .clear();
-            }
-        }
+    /**
+     * Forgets the lines that hold no problem and never will, or a wait next to a chatty mod reads tens of thousands of
+     * them again several times a second on the game's own thread. The last logged line stays with all that follows it,
+     * since its stack trace may still be on the way.
+     */
+    private static void trim(List<String> lines) {
+        lines.subList(0, Math.max(LogProblems.lastEntry(lines), lines.size() - MAX_LINES))
+            .clear();
     }
 
     /** Keys of the problems that keep repeating in this log, read up to now. */
@@ -205,29 +197,13 @@ public final class WaitGuard {
         synchronized (NOISE) {
             Noise noise = NOISE.get(key);
             long length = log.length();
-            // Starting mid file, the first line read is the end of one cut in half.
-            boolean skipFirst = false;
-            if (noise == null || length < noise.offset) {
-                noise = new Noise();
-                noise.offset = Math.max(0, length - PRIME_BYTES);
-                skipFirst = noise.offset > 0;
+            if (noise == null || length < noise.log.offset()) {
+                noise = new Noise(log);
                 NOISE.put(key, noise);
             }
-            try (RandomAccessFile in = new RandomAccessFile(log, "r")) {
-                long start = noise.offset;
-                if (length - start > PRIME_BYTES) {
-                    start = length - PRIME_BYTES;
-                    noise.partial = "";
-                    skipFirst = true;
-                }
-                byte[] bytes = new byte[(int) (length - start)];
-                in.seek(start);
-                in.readFully(bytes);
-                noise.offset = length;
-                String[] split = (noise.partial + new String(bytes, StandardCharsets.ISO_8859_1)).split("\r?\n", -1);
-                noise.partial = split[split.length - 1];
-                List<String> lines = new ArrayList<>();
-                for (int i = skipFirst ? 1 : 0; i < split.length - 1; i++) lines.add(split[i]);
+            if (length - noise.log.offset() > PRIME_BYTES) noise.log.skipTo(length - PRIME_BYTES);
+            try {
+                List<String> lines = noise.log.read((int) PRIME_BYTES);
                 List<String> keys = new ArrayList<>();
                 Map<String, Object> found = LogProblems
                     .find(lines, 1, false, null, Integer.MAX_VALUE, Collections.<String>emptySet(), keys);

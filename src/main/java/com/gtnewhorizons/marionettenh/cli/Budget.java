@@ -130,7 +130,12 @@ final class Budget {
     static String quote(String text) {
         // Backslashes too, which a shell would eat from a Windows path
         if (!text.isEmpty() && text.matches("[\\w@.,:/+=-]+")) return text;
-        return '"' + text.replace("\"", "\\\"") + '"';
+        // Inside double quotes a shell still reads $ and backticks, and a backslash before one of them, another
+        // backslash or the closing quote. Single quotes keep all of it, a regex like \\$ included
+        boolean special = text.matches("(?s).*([$`\"]|\\\\\\\\|\\\\$).*");
+        if (!special) return '"' + text + '"';
+        if (text.indexOf('\'') < 0) return "'" + text + "'";
+        return '"' + text.replaceAll("[$`\"\\\\]", "\\\\$0") + '"';
     }
 
     /** The reply for a wait that ran out of this run's time rather than its own, with what runs next. */

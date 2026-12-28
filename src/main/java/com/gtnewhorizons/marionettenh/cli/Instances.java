@@ -21,7 +21,12 @@ final class Instances {
     private Instances() {}
 
     static Map<String, Object> run(Map<String, Object> args, File gameDir) throws IOException {
-        File base = baseOf(gameDir);
+        // From inside the game folder it's just ".", which has no name or neighbours
+        File base = baseOf(
+            gameDir.toPath()
+                .toAbsolutePath()
+                .normalize()
+                .toFile());
         String remove = (String) args.get("remove");
         if (remove != null) return remove(base, remove, Boolean.TRUE.equals(args.get("force")));
         List<Object> rows = new ArrayList<>();
@@ -86,6 +91,20 @@ final class Instances {
                 refused.add(row);
                 continue;
             }
+            // Jars its last launch swapped out are the base's own, and would go with the folder
+            SharedMods.Restored restored = SharedMods.restore(folder);
+            if (!restored.waiting.isEmpty()) {
+                row.put(
+                    "reason",
+                    folder + " still holds jars launch took out of the shared mods/ ("
+                        + String.join(", ", restored.waiting)
+                        + "), which can't go back while "
+                        + restored.inUseBy
+                        + " loads from it. Stop that game first");
+                refused.add(row);
+                continue;
+            }
+            restored.report(row);
             row.put("freedBytes", ownBytes(folder.toPath()));
             delete(folder.toPath());
             removed.add(row);
@@ -139,14 +158,7 @@ final class Instances {
     }
 
     private static Map<String, Object> live(File folder) {
-        Owners.Owner owner = Owners.read(folder);
-        com.gtnewhorizons.marionettenh.command.ControlFile control = Targets.readControl(folder);
-        boolean live = owner != null ? Owners.active(folder, owner) : control != null && Owners.listening(control.port);
-        if (!live) return null;
-        Map<String, Object> out = new LinkedHashMap<>();
-        long pid = control != null ? control.pid : owner.gamePid;
-        out.put("pid", pid > 0 ? pid : null);
-        return out;
+        return SharedMods.liveGame(folder);
     }
 
     /**

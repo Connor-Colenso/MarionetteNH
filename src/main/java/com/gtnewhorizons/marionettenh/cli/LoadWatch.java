@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+
+import com.gtnewhorizons.marionettenh.command.LineFollower;
 
 /**
  * Reads a launching game's output for the lines that say Marionette will never answer, so launch can say so instead of
@@ -41,17 +42,13 @@ final class LoadWatch {
     private static final long START_SLACK_MS = 2_000;
     private static final long READ_EVERY_MS = 1_000;
     private static final int MAX_READ = 4 << 20;
-    private static final int MAX_CARRY = 4096;
     private static final boolean WINDOWS = System.getProperty("os.name", "")
         .toLowerCase(Locale.ROOT)
         .contains("win");
 
-    private final File log;
+    private final LineFollower log;
     /** When the launch started, so only a game it started counts as its own. */
     private final long since;
-    private long offset;
-    /** The unfinished last line of what was read so far. */
-    private String carry = "";
     private long nextRead;
     private long loadedAt = -1;
     private String loadedLine;
@@ -61,7 +58,7 @@ final class LoadWatch {
     private boolean noSocket;
 
     LoadWatch(File log, long since) {
-        this.log = log;
+        this.log = new LineFollower(log, 0);
         this.since = since;
     }
 
@@ -69,31 +66,15 @@ final class LoadWatch {
     void poll(long now) {
         if (now < nextRead) return;
         nextRead = now + READ_EVERY_MS;
-        try (RandomAccessFile in = new RandomAccessFile(log, "r")) {
-            long length = in.length();
-            if (length < offset) {
-                offset = 0;
-                carry = "";
-            }
-            if (length == offset) return;
-            byte[] bytes = new byte[(int) Math.min(MAX_READ, length - offset)];
-            in.seek(offset);
-            in.readFully(bytes);
-            offset += bytes.length;
-            scan(carry + new String(bytes, StandardCharsets.ISO_8859_1), now);
+        try {
+            scan(log.read(MAX_READ), now);
         } catch (IOException e) {
             // Not there yet
         }
     }
 
-    /** Looks at the whole lines in text and keeps the last, unfinished one for next time. */
-    void scan(String text, long now) {
-        int end = text.lastIndexOf('\n');
-        String rest = text.substring(end + 1);
-        carry = rest.length() > MAX_CARRY ? rest.substring(rest.length() - MAX_CARRY) : rest;
-        if (end < 0) return;
-        for (String line : text.substring(0, end)
-            .split("\n")) {
+    void scan(List<String> lines, long now) {
+        for (String line : lines) {
             if (line.contains(DISABLED)) disabled = true;
             if (line.contains(NO_SOCKET)) noSocket = true;
             if (line.contains(HALTED)) halted = true;

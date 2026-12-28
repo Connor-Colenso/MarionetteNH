@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.lang.management.ManagementFactory;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -47,7 +48,7 @@ final class Owners {
     static final class Owner {
 
         final String session;
-        /** The CLI doing the launch, only looked at while launching is true. */
+        /** The CLI doing the launch, or what it started once it's gone. Only looked at while launching is true. */
         final long launcherPid;
         final boolean launching;
         /** The game it launched. A different game in the folder later on isn't theirs. */
@@ -128,9 +129,14 @@ final class Owners {
     }
 
     static void write(File gameDir, String session, boolean launching, long gamePid) throws IOException {
+        write(gameDir, session, launching, gamePid, currentPid());
+    }
+
+    private static void write(File gameDir, String session, boolean launching, long gamePid, long launcherPid)
+        throws IOException {
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("session", session);
-        json.put("launcherPid", currentPid());
+        json.put("launcherPid", launcherPid);
         json.put("launching", launching);
         json.put("gamePid", gamePid);
         json.put("since", System.currentTimeMillis());
@@ -144,7 +150,7 @@ final class Owners {
     static boolean active(File gameDir, Owner owner) {
         if (owner.gamePid > 0) {
             ControlFile control = Targets.readControl(gameDir);
-            if (control != null && control.pid == owner.gamePid && listening(control.port)) return true;
+            if (control != null && control.pid == owner.gamePid && listening(control)) return true;
         }
         if (!owner.launching) return false;
         try {
@@ -162,14 +168,35 @@ final class Owners {
      * Whether something accepts on the game's control port. A game that's up, even a hung one, does, and one that has
      * crashed doesn't. Far quicker than asking the OS about the pid, which matters since every command looks.
      */
-    static boolean listening(int port) {
-        if (port <= 0) return false;
+    static boolean listening(ControlFile control) {
+        if (control == null || control.port <= 0) return false;
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 500);
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), control.port), 500);
             return true;
-        } catch (IOException e) {
+        } catch (ConnectException refused) {
             return false;
+        } catch (IOException e) {
+            // A hung game stops taking connections once enough are queued up. Then they time out, or on a Mac get
+            // reset, but they're never refused. Windows can be slow to refuse a dead port too, so the pid settles it
+            try {
+                return Launcher.isJavaProcess(control.pid);
+            } catch (IOException unknown) {
+                return true;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread()
+                    .interrupt();
+                return true;
+            }
         }
+    }
+
+    /**
+     * Whether a game is on its way up in that folder: a launch is at it now, or ran out of time and left it to load.
+     */
+    static boolean loading(File gameDir) {
+        if (launching(gameDir)) return true;
+        Owner owner = read(gameDir);
+        return owner != null && owner.launching && active(gameDir, owner);
     }
 
     /** Whether a session other than the caller has a live claim on this folder. Never for a caller with no session. */
@@ -268,11 +295,6 @@ final class Owners {
         }
     }
 
-    /**
-     * A launch's hold on its folder. Taken before anything is stopped or started, so a second session launching into
-     * the same folder is told no instead of starting a game over this one. If the game never comes up the folder goes
-     * back to how it was.
-     */
     /** Whether a launch is starting a game in that folder right now: something holds its launch lock. */
     static boolean launching(File gameDir) {
         File lockFile = new File(location(gameDir).getParentFile(), "launch.lock");
@@ -289,6 +311,11 @@ final class Owners {
         }
     }
 
+    /**
+     * A launch's hold on its folder. Taken before anything is stopped or started, so a second session launching into
+     * the same folder is told no instead of starting a game over this one. If the game never comes up the folder goes
+     * back to how it was.
+     */
     static final class Claim implements Closeable {
 
         private final String caller;
@@ -340,6 +367,22 @@ final class Owners {
                 }
                 ControlFile control = Targets.readControl(gameDir);
                 write(gameDir, caller, false, control == null ? -1 : control.pid);
+            } catch (IOException ignored) {
+                // The launching flag dies with this CLI anyway
+            }
+        }
+
+        /**
+         * This launch is out of time but the game isn't up yet. It's still the caller's, and still loading as long as
+         * the process the launch started runs, so nobody changes its mods/ or launches over it. The game writes the
+         * owner again itself once its socket is open.
+         */
+        void stillLoading(File gameDir, long pid) {
+            launched = true;
+            try {
+                if (caller == null) Files.deleteIfExists(location(gameDir).toPath());
+                else if (Targets.readControl(gameDir) != null || pid <= 0) launched(gameDir);
+                else write(gameDir, caller, true, -1, pid);
             } catch (IOException ignored) {
                 // The launching flag dies with this CLI anyway
             }

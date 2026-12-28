@@ -140,6 +140,20 @@ final class ModJars {
         return move(jars, mods, asideDir(gameDir));
     }
 
+    /** The jars restore would put back or take out, empty when nothing is swapped. */
+    static List<String> waiting(File gameDir) throws IOException {
+        List<String> out = new ArrayList<>();
+        File list = swapList(gameDir);
+        if (list.isFile()) {
+            for (String name : Files.readAllLines(list.toPath(), StandardCharsets.UTF_8)) {
+                if (!name.trim()
+                    .isEmpty()) out.add(name);
+            }
+        }
+        for (File jar : files(asideDir(gameDir))) out.add(jar.getName());
+        return out;
+    }
+
     /** Puts back whatever is waiting. A jar already back in mods/ (the pack task copied it) wins. */
     static List<String> restore(File gameDir) throws IOException {
         // The stand-ins first, so the pack never has both of a mod's jars
@@ -149,6 +163,12 @@ final class ModJars {
         if (!aside.isDirectory()) return restored;
         File mods = new File(gameDir, "mods");
         for (File jar : files(aside)) {
+            // Another instance's stand-in, set aside when both swapped the same mod. It was never the pack's
+            if (jar.getName()
+                .startsWith(SWAPPED)) {
+                Files.delete(jar.toPath());
+                continue;
+            }
             String relative = aside.toPath()
                 .relativize(jar.toPath())
                 .toString();
@@ -158,7 +178,8 @@ final class ModJars {
             if (dest.exists()) {
                 Files.delete(jar.toPath());
             } else {
-                Files.move(jar.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                // Not atomic, which fails when a linked mods/ is on another drive
+                Files.move(jar.toPath(), dest.toPath());
             }
             restored.add(relative.replace('\\', '/'));
         }

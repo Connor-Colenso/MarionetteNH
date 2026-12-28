@@ -23,6 +23,7 @@ import com.gtnewhorizons.marionettenh.command.LaunchRecord;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.OwnerFile;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
+import com.gtnewhorizons.marionettenh.command.WorldNames;
 
 /** Commands the CLI answers itself, because the game isn't there yet or is about to go away. */
 final class Launcher {
@@ -104,6 +105,11 @@ final class Launcher {
                         + ". Launch that game once with Marionette in it first, it writes how it was started every time");
             }
         }
+        // The game would refuse it too, but only once the whole pack had loaded
+        Object worldName = args.get("world");
+        if (worldName != null && !WorldNames.valid((String) worldName)) {
+            return failure("bad_args", "--world: " + WorldNames.RULE);
+        }
         // Looked up before anything is stopped, so a missing JVM doesn't cost the running game.
         File java = null;
         if (replay) {
@@ -178,12 +184,14 @@ final class Launcher {
             }
             Map<String, Object> stopArgs = new LinkedHashMap<>();
             stopArgs.put("timeout", 30L);
-            Map<String, Object> stopped = stop(stopArgs, gameDir);
+            // Not stop: that waits for the launch holding this folder, which is this one, and a hung game never
+            // comes up in time. The jars it had swapped go back below
+            Map<String, Object> stopped = stopGame(stopArgs, gameDir, false);
             if (!Boolean.TRUE.equals(stopped.get("ok"))) return stopped;
         }
         if (isServerTask(task)) acceptEula(gameDir);
         // Whatever an earlier run left aside goes back first, so the pack starts out whole.
-        List<String> leftOver = ModJars.restore(gameDir);
+        SharedMods.Restored leftOver = SharedMods.restore(gameDir);
         List<String> withoutIds = splitIds((String) args.get("without-mod"));
         List<String> setAside = new ArrayList<>();
         if (!withoutIds.isEmpty()) {
@@ -295,6 +303,8 @@ final class Launcher {
         // Under Claude Code the CLI is killed with its Bash call, so it stops waiting first and says what's left.
         boolean cut = Budget.roomMs() < limitMs;
         long deadline = started + Math.min(limitMs, Math.max(0, Budget.roomMs()));
+        // So a wait-for --ready that carries on from this launch knows which crash reports are this load's
+        Files.write(startedFile(gameDir).toPath(), new byte[0]);
         Process process = builder.start();
         String startedFrom = replay ? "replay" : command;
 
@@ -314,7 +324,7 @@ final class Launcher {
                 }
             }
         };
-        Map<String, Object> ready = waitReady(gameDir, deadline, process, sweep, new LoadWatch(log, started));
+        Map<String, Object> ready = waitReady(gameDir, deadline, process, sweep, new LoadWatch(log, started), started);
         if (!Boolean.TRUE.equals(ready.get("ok"))) {
             closeUndrivable(ready, process);
             Map<String, Object> failed = describeFailure(ready, process, log, gameDir);
@@ -324,7 +334,7 @@ final class Launcher {
             // Out of time before the game opened its socket reads as not running, though it's only still loading
             if (cut && process.isAlive()
                 && ("timeout".equals(error.get("code")) || "not_running".equals(error.get("code")))) {
-                claim.launched(gameDir);
+                claim.stillLoading(gameDir, pidOf(process));
                 return outOfTime(error, gameDir, args, started, limitMs, false);
             }
             if (installed != null) error.put("installed", installed);
@@ -339,7 +349,7 @@ final class Launcher {
         WaitHistory.record(gameDir, historyKey, readyMs);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", Boolean.TRUE);
-        if (!leftOver.isEmpty()) result.put("restoredMods", leftOver);
+        leftOver.report(result);
         if (!withoutIds.isEmpty()) {
             result.put("withoutMods", setAside);
             List<String> loaded = loadedMods(gameDir, withoutIds);
@@ -490,18 +500,18 @@ final class Launcher {
      */
     private static Map<String, Object> outOfTime(Map<String, Object> error, File gameDir, Map<String, Object> args,
         long started, long limitMs, boolean ready) {
-        String at = "marionette --dir \"" + gameDir.getPath() + "\" ";
+        String at = "marionette --dir " + Budget.quote(gameDir.getPath()) + " ";
         long left = Math.max(30, (limitMs - (System.currentTimeMillis() - started)) / 1000);
         List<String> next = new ArrayList<>();
         if (!ready) next.add(at + "wait-for --ready --timeout " + left);
         Object world = args.get("world");
         if (world != null) {
-            next.add(at + "world --name " + world);
+            next.add(at + "world --name " + Budget.quote((String) world));
             next.add(at + "wait-for --world --timeout " + left);
             if (!Boolean.FALSE.equals(args.get("safe"))) next.add(at + "safe");
         }
         Object server = args.get("server");
-        if (server != null) next.add(at + "connect --address " + server + " --timeout " + left);
+        if (server != null) next.add(at + "connect --address " + Budget.quote((String) server) + " --timeout " + left);
         Map<String, Object> detail = new LinkedHashMap<>(error);
         detail.remove("code");
         detail.remove("message");
@@ -642,7 +652,7 @@ final class Launcher {
 
     private static void restoreQuietly(File gameDir) {
         try {
-            ModJars.restore(gameDir);
+            SharedMods.restore(gameDir);
         } catch (IOException e) {
             // The next launch or stop tries again.
         }
@@ -712,10 +722,10 @@ final class Launcher {
         Map<String, Object> error = (Map<String, Object>) reply.get("error");
         if (error == null || !Boolean.FALSE.equals(error.get("processAlive"))) return reply;
         try {
-            List<String> restored = ModJars.restore(gameDir);
-            if (!restored.isEmpty() && error != null) error.put("restoredMods", restored);
+            SharedMods.restore(gameDir)
+                .report(error);
         } catch (IOException e) {
-            if (error != null) error.put("restoreFailed", e.toString());
+            error.put("restoreFailed", e.toString());
         }
         return reply;
     }
@@ -873,11 +883,10 @@ final class Launcher {
     /** Gradle 9 needs Java 17 or newer and PATH often has something older. Null means leave JAVA_HOME alone. */
     static File jdkForGradle(String javaHome) {
         if (javaHome != null && majorVersion(new File(javaHome)) >= 17) return null;
-        File[] installed = new File(System.getProperty("user.home"), ".gradle/jdks").listFiles(File::isDirectory);
-        if (installed == null) return null;
         File best = null;
         int bestMajor = 0;
-        for (File jdk : installed) {
+        for (Jdks.Installed installed : Jdks.installed(Jdks.folder())) {
+            File jdk = installed.home;
             int major = majorVersion(jdk);
             // 21 is what this workspace's Gradle runs on, anything else 17+ is only a fallback.
             if (major == 21) return jdk;
@@ -911,13 +920,15 @@ final class Launcher {
 
     /** Blocks until the game says it has loaded. A dead process fails right away instead of running out the clock. */
     static Map<String, Object> waitReady(File gameDir, long deadline, Process process) throws InterruptedException {
-        return waitReady(gameDir, deadline, process, null, null);
+        return waitReady(gameDir, deadline, process, null, null, System.currentTimeMillis());
     }
 
-    /** watch, when there is one, ends the wait once the game's log says it loaded and still nothing answers. */
+    /**
+     * watch, when there is one, ends the wait once the game's log says it loaded and still nothing answers. A crash
+     * report from after since is this load's.
+     */
     static Map<String, Object> waitReady(File gameDir, long deadline, Process process, Runnable eachPoll,
-        LoadWatch watch) throws InterruptedException {
-        long since = System.currentTimeMillis();
+        LoadWatch watch, long since) throws InterruptedException {
         String why = "no control file in " + gameDir;
         while (System.currentTimeMillis() < deadline) {
             Map<String, Object> stopped = loadStopped(gameDir, process, since);
@@ -1030,7 +1041,16 @@ final class Launcher {
      */
     static Map<String, Object> waitForLoad(File gameDir, Map<String, Object> args) throws InterruptedException {
         long timeoutMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
-        Map<String, Object> ready = waitReady(gameDir, System.currentTimeMillis() + timeoutMs, null);
+        long now = System.currentTimeMillis();
+        // From when that launch started, or a game that crashed between the two commands would never be noticed
+        long launched = startedFile(gameDir).lastModified();
+        Map<String, Object> ready = waitReady(
+            gameDir,
+            now + timeoutMs,
+            null,
+            null,
+            null,
+            launched > 0 ? Math.min(now, launched) : now);
         Object error = ready.get("error");
         if (error instanceof Map && "not_running".equals(((Map<?, ?>) error).get("code")) && loading(gameDir)) {
             return failure(
@@ -1038,6 +1058,20 @@ final class Launcher {
                 "the game was still loading when the timeout ran out, it hasn't opened its control socket yet");
         }
         return ready;
+    }
+
+    private static File startedFile(File gameDir) {
+        return new File(gameDir, "marionette/launch.started");
+    }
+
+    /** The process's pid, or -1 on Java 8, which has no way to ask. */
+    private static long pidOf(Process process) {
+        try {
+            return ((Number) Process.class.getMethod("pid")
+                .invoke(process)).longValue();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return -1;
+        }
     }
 
     /** A launch is under way here: its log was written in the last two minutes. */
@@ -1099,7 +1133,9 @@ final class Launcher {
 
     private static List<String> tail(File log) {
         try {
-            List<String> lines = Files.readAllLines(log.toPath(), StandardCharsets.ISO_8859_1);
+            List<String> lines = Arrays.asList(
+                LogReader.text(Files.readAllBytes(log.toPath()))
+                    .split("\r?\n"));
             return new ArrayList<>(lines.subList(Math.max(0, lines.size() - LOG_TAIL_LINES), lines.size()));
         } catch (IOException e) {
             return Collections.emptyList();
@@ -1121,17 +1157,17 @@ final class Launcher {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> stop(Map<String, Object> args, File gameDir)
         throws IOException, InterruptedException {
-        Map<String, Object> reply = stopGame(args, gameDir);
+        Map<String, Object> reply = stopGame(args, gameDir, true);
         // Jars set aside by launch --without-mod go back once the game is gone, and only then.
         Object result = reply.get("result");
         if (Boolean.TRUE.equals(reply.get("ok")) && result instanceof Map) {
-            List<String> restored = ModJars.restore(gameDir);
-            if (!restored.isEmpty()) ((Map<String, Object>) result).put("restoredMods", restored);
+            SharedMods.restore(gameDir)
+                .report((Map<String, Object>) result);
         }
         return reply;
     }
 
-    private static Map<String, Object> stopGame(Map<String, Object> args, File gameDir)
+    private static Map<String, Object> stopGame(Map<String, Object> args, File gameDir, boolean waitForLaunch)
         throws IOException, InterruptedException {
         long limitMs = (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -1139,7 +1175,7 @@ final class Launcher {
         long started = System.currentTimeMillis();
         // A launch still starting one: stop said nothing was there and left it to finish loading. Wait for it to come
         // up, within the timeout, and stop it as usual.
-        while (!isUp(gameDir) && Owners.launching(gameDir)) {
+        while (waitForLaunch && !isUp(gameDir) && Owners.loading(gameDir)) {
             if (System.currentTimeMillis() - started > limitMs) {
                 return failure(
                     "still_launching",
@@ -1153,7 +1189,8 @@ final class Launcher {
         if (!isUp(gameDir)) {
             // Not answering but still there, so hung. Give it the timeout in case it's only slow
             long hungPid = recordedPid(gameDir);
-            if (!isJavaProcess(hungPid)) {
+            // The port too: a killed game's pid can be another JVM's by now, and that one must be left alone
+            if (!portTaken(gameDir) || !isJavaProcess(hungPid)) {
                 result.put("stopped", Boolean.FALSE);
                 String idle = IdleClosed.describe(gameDir);
                 result.put("reason", "nothing is listening in that folder" + (idle == null ? "" : ", " + idle));
@@ -1215,16 +1252,7 @@ final class Launcher {
 
     /** Whether something still takes connections on the game's control port, answering or not. */
     static boolean portTaken(File gameDir) {
-        File file = ControlFile.location(gameDir);
-        if (!file.isFile()) return false;
-        try (java.net.Socket socket = new java.net.Socket()) {
-            socket.connect(
-                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), ControlFile.read(file).port),
-                1000);
-            return true;
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
+        return Owners.listening(Targets.readControl(gameDir));
     }
 
     private static long recordedPid(File gameDir) {

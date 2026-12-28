@@ -2,8 +2,6 @@ package com.gtnewhorizons.marionettenh.cli;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -17,6 +15,7 @@ import java.util.regex.PatternSyntaxException;
 
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.IdleClosed;
+import com.gtnewhorizons.marionettenh.command.LineFollower;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 
 /**
@@ -69,8 +68,7 @@ final class Monitor {
     private boolean saidClosing;
     private long cursor = -1;
     private long crashSeen;
-    private long logOffset = -1;
-    private String logPartial = "";
+    private LineFollower logLines;
 
     private Monitor(File gameDir, Map<String, Object> args, Consumer<Map<String, Object>> sink) {
         this.gameDir = gameDir;
@@ -81,6 +79,10 @@ final class Monitor {
         logPattern = log == null ? null : Pattern.compile(log);
         File newest = LogReader.newestCrashReport(gameDir);
         crashSeen = newest == null ? 0 : newest.lastModified();
+        // From now on only
+        File fmlLog = LogReader.liveLogs(gameDir)
+            .get(0);
+        logLines = new LineFollower(fmlLog, fmlLog.length());
     }
 
     /**
@@ -159,8 +161,8 @@ final class Monitor {
                 emit(found);
                 // Loaded already: only what happens from now on. Still loading: everything once it is up.
                 if (Launcher.gameThreadRunning(state)) {
-                    running = true;
                     cursor = eventCursor();
+                    running = true;
                 }
             }
             boolean nowRunning = Launcher.gameThreadRunning(state);
@@ -213,7 +215,8 @@ final class Monitor {
     private long eventCursor() throws IOException {
         Map<String, Object> args = new LinkedHashMap<>();
         Map<String, Object> reply = connection.call("state", args, 5_000);
-        if (!Boolean.TRUE.equals(reply.get("ok"))) return 0;
+        // Tried again on the next poll, as starting from 0 would pass on everything that happened before
+        if (!Boolean.TRUE.equals(reply.get("ok"))) throw new IOException("state failed: " + reply.get("error"));
         Object cursor = ((Map<?, ?>) reply.get("result")).get("eventCursor");
         return cursor instanceof Number ? ((Number) cursor).longValue() : 0;
     }
@@ -293,27 +296,17 @@ final class Monitor {
         File log = LogReader.liveLogs(gameDir)
             .get(0);
         if (!log.isFile()) return;
-        try (RandomAccessFile in = new RandomAccessFile(log, "r")) {
-            long length = in.length();
-            // From now on only, and from the top again when the game starts a fresh log
-            if (logOffset < 0 || length < logOffset) {
-                logOffset = logOffset < 0 ? length : 0;
-                logPartial = "";
-            }
-            if (length == logOffset) return;
-            int size = (int) Math.min(LOG_READ_LIMIT, length - logOffset);
-            byte[] bytes = new byte[size];
-            in.seek(logOffset);
-            in.readFully(bytes);
-            logOffset += size;
-            String[] split = (logPartial + new String(bytes, StandardCharsets.ISO_8859_1)).split("\r?\n", -1);
-            logPartial = split[split.length - 1];
-            for (int i = 0; i < split.length - 1 && stoppedBy == null; i++) {
-                if (!logPattern.matcher(split[i])
+        try {
+            // The client's name until a server that has never run here makes its own
+            if (!logLines.file()
+                .equals(log)) logLines = new LineFollower(log, 0);
+            for (String text : logLines.read(LOG_READ_LIMIT)) {
+                if (!logPattern.matcher(text)
                     .find()) continue;
                 Map<String, Object> matched = line("log");
-                matched.put("line", split[i]);
+                matched.put("line", text);
                 emit(matched);
+                if (stoppedBy != null) return;
             }
         } catch (IOException e) {
             // Rotating at startup, the next poll reads it.

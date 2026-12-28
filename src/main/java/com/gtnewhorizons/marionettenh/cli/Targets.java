@@ -168,6 +168,12 @@ final class Targets implements Closeable {
                     : Budget.tooLong(spec.name, own, room);
             }
         }
+        return run(target, spec, args);
+    }
+
+    /** The command itself, with whatever timeout it has. */
+    private Map<String, Object> run(String target, CommandSpec spec, Map<String, Object> args)
+        throws InterruptedException {
         // About this CLI, no game needed
         if ("version".equals(spec.name)) return Release.version();
         // About every game on the machine, not the one in some folder
@@ -429,7 +435,8 @@ final class Targets implements Closeable {
         Map<String, Object> cut = new LinkedHashMap<>(args);
         cut.put("timeout", Math.max(1.0, Math.floor(room / 1000.0)));
         long started = System.currentTimeMillis();
-        Map<String, Object> reply = call(target, spec, cut);
+        // Not through call, which would find a last second still too long and cut it again without end
+        Map<String, Object> reply = run(target, spec, cut);
         Object error = reply.get("error");
         if (Boolean.TRUE.equals(reply.get("ok")) || !(error instanceof Map)
             || !"timeout".equals(((Map<?, ?>) error).get("code"))) return reply;
@@ -473,7 +480,14 @@ final class Targets implements Closeable {
                 } catch (ConnectException e) {
                     return offlineOrFail(spec, args, gameDir, "the game is not listening on port " + control.port);
                 } catch (IOException e) {
-                    return offlineOrFail(spec, args, gameDir, String.valueOf(e));
+                    if (spec.offline || !Owners.listening(control)) {
+                        return offlineOrFail(spec, args, gameDir, String.valueOf(e));
+                    }
+                    return Launcher.failure(
+                        "not_answering",
+                        "the game in " + gameDir
+                            + " takes no more connections, so its whole process is paused or hung. marionette stop"
+                            + " kills it");
                 }
                 connections.put(key, connection);
             }

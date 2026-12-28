@@ -11,6 +11,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -106,7 +107,10 @@ class MissingMarionetteTest {
     @Test
     void aDedicatedServerCountsAsLoadedToo() {
         LoadWatch watch = new LoadWatch(new File(temp.toFile(), "launch.log"), 0);
-        watch.scan("[12:00:01] [Server thread/INFO]: Done (0.330s)! For help, type \"help\" or \"?\"\n", 0);
+        watch.scan(
+            Arrays.asList(
+                ("[12:00:01] [Server thread/INFO]: Done (0.330s)! For help, type \"help\" or \"?\"\n").split("\n")),
+            0);
         assertNotNull(watch.failure(LoadWatch.GRACE_MS, new File(temp.toFile(), "nowhere")));
     }
 
@@ -143,10 +147,11 @@ class MissingMarionetteTest {
     void fmlStoppingBeforePreInitFailsAtOnce() {
         LoadWatch watch = new LoadWatch(new File(temp.toFile(), "launch.log"), 0);
         watch.scan(
-            "[01:03:26] [Client thread/ERROR] [FML]: Found a duplicate mod marionettenh at [C:\\run\\client\\mods\\"
-                + "marionettenh-1.0-dev.jar, C:\\run\\client\\mods\\marionette-dev.jar]\n"
-                + "[01:03:26] [Client thread/WARN] [FML]: There were errors previously. Not beginning mod initialization"
-                + " phase\n",
+            Arrays.asList(
+                ("[01:03:26] [Client thread/ERROR] [FML]: Found a duplicate mod marionettenh at [C:\\run\\client\\mods\\"
+                    + "marionettenh-1.0-dev.jar, C:\\run\\client\\mods\\marionette-dev.jar]\n"
+                    + "[01:03:26] [Client thread/WARN] [FML]: There were errors previously. Not beginning mod initialization"
+                    + " phase\n").split("\n")),
             1_000);
         Map<String, Object> failed = watch.failure(1_000, new File(temp.toFile(), "nowhere"));
         assertNotNull(failed, "no grace, preInit is never coming");
@@ -164,9 +169,10 @@ class MissingMarionetteTest {
     void aMissingDependencySaysWhich() {
         LoadWatch watch = new LoadWatch(new File(temp.toFile(), "launch.log"), 0);
         watch.scan(
-            "[10:00:00] [Client thread/ERROR] [FML]: The mod tempora (Tempora) requires mods [gtnhlib] to be available\n"
-                + "[10:00:00] [Client thread/WARN] [FML]: There were errors previously. Not beginning mod initialization"
-                + " phase\n",
+            Arrays.asList(
+                ("[10:00:00] [Client thread/ERROR] [FML]: The mod tempora (Tempora) requires mods [gtnhlib] to be available\n"
+                    + "[10:00:00] [Client thread/WARN] [FML]: There were errors previously. Not beginning mod initialization"
+                    + " phase\n").split("\n")),
             0);
         Map<?, ?> error = (Map<?, ?>) watch.failure(0, new File(temp.toFile(), "nowhere"))
             .get("error");
