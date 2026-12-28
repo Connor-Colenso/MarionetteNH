@@ -114,6 +114,7 @@ public final class GameCommands extends ClientCommands {
         h.put("block", server::block);
         h.put("safe", server::safe);
         h.put("packets", server::packets);
+        h.put("net-lag", server::netLag);
         h.put("peek", server::peek);
         h.put("poke", server::poke);
         h.put("tp", server::teleport);

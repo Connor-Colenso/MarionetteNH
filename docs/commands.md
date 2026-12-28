@@ -1155,11 +1155,38 @@ Also works on a dedicated server.
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--player` | string | no |  | Player name. Default is the only player on. |
+| `--how` | close \| reset \| silence | no | `close` | close ends it cleanly. reset breaks it off, so the client gets a connection error. silence is a pulled cable: nothing gets through any more and neither end is told, until each times out by itself after about 20 seconds. Those two need a dedicated server. |
 
-Returns: player, window (the container class they had open) and closed. In singleplayer the world stops straight after, so load it again with world.
+Returns: player, how, window (the container class they had open) and closed, false after silence. In singleplayer the world stops straight after, so load it again with world.
 
 ```bash
 marionette drop-connection
+marionette @server drop-connection --player Developer --how silence
+```
+
+### `net-lag`
+
+Give a connection the lag of a real one, singleplayer included, for the bugs that need a slow answer: double clicks, windows that close too late, ghost blocks and items. Every packet waits, and they stay in order. With no arguments it says what's set. It lasts until off or the player leaves.
+
+MCP tool: `net_lag`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ms` | integer | no |  | How long each packet waits. Both ways wait by default, so an answer takes twice this longer. |
+| `--jitter` | integer | no |  | Up to this many ms more, different for every packet. They then arrive in bunches. |
+| `--way` | both \| received \| sent | no | `both` | Lag only what this side has received, or sent. |
+| `--off` | boolean | no | `false` | Take the lag away. Whatever is still waiting goes through at once. |
+| `--side` | client \| server | no |  | Which end does the waiting. client is this client's own connection, server is every player's, or the one player's. Default is client in a client, and server with player. |
+| `--player` | string | no |  | On the server, only this player's connection. |
+
+Returns: side, and connections with player, ms and jitter, and while there's lag way and held (packets waiting right now).
+
+```bash
+marionette net-lag --ms 150 --jitter 50
+marionette @server net-lag --player Developer --ms 300 --way sent
+marionette net-lag --off
 ```
 
 ### `hurt`

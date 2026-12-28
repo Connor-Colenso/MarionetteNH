@@ -111,14 +111,8 @@ public final class Packets implements Deferred {
     }
 
     private void install(NetworkManager connection) {
-        Channel channel;
-        try {
-            channel = channel(connection);
-        } catch (IllegalAccessException | RuntimeException e) {
-            throw new CommandException("internal", "can't reach the connection's channel: " + e);
-        }
-        ChannelPipeline pipeline = channel.pipeline();
-        String anchor = pipeline.get("fml:packet_handler") != null ? "fml:packet_handler" : "packet_handler";
+        ChannelPipeline pipeline = NetLag.pipeline(connection);
+        String anchor = NetLag.anchor(pipeline);
         // The frame taps hang off the decoder and the prepender, so all of those have to be there
         boolean framed = pipeline.get("decoder") != null && pipeline.get("encoder") != null
             && pipeline.get("prepender") != null;

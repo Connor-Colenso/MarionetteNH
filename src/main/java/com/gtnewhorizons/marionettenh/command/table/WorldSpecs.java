@@ -108,11 +108,54 @@ public final class WorldSpecs {
                 + " have open left open. The server then runs its normal log out code. world --leave doesn't in"
                 + " singleplayer, it stops the server instead, so use this to test what a log out saves.")
             .arg(string("player", "Player name. Default is the only player on."))
+            .arg(
+                choice(
+                    "how",
+                    "close ends it cleanly. reset breaks it off, so the client gets a connection error. silence is a"
+                        + " pulled cable: nothing gets through any more and neither end is told, until each times out"
+                        + " by itself after about 20 seconds. Those two need a dedicated server.",
+                    "close",
+                    "reset",
+                    "silence").def("close"))
             .returns(
-                "player, window (the container class they had open) and closed. In singleplayer the world stops"
-                    + " straight after, so load it again with world.")
+                "player, how, window (the container class they had open) and closed, false after silence. In"
+                    + " singleplayer the world stops straight after, so load it again with world.")
             .onDedicated()
             .example("marionette drop-connection")
+            .example("marionette @server drop-connection --player Developer --how silence")
+            .build(),
+        CommandSpec.of(
+            "net-lag",
+            CommandTable.WORLD,
+            "Give a connection the lag of a real one, singleplayer included, for the bugs that need a slow answer:"
+                + " double clicks, windows that close too late, ghost blocks and items. Every packet waits, and they"
+                + " stay in order. With no arguments it says what's set. It lasts until off or the player leaves.")
+            .arg(
+                integer(
+                    "ms",
+                    "How long each packet waits. Both ways wait by default, so an answer takes twice this longer.")
+                        .range(0, 10_000))
+            .arg(
+                integer("jitter", "Up to this many ms more, different for every packet. They then arrive in bunches.")
+                    .range(0, 10_000))
+            .arg(
+                choice("way", "Lag only what this side has received, or sent.", "both", "received", "sent").def("both"))
+            .arg(bool("off", "Take the lag away. Whatever is still waiting goes through at once.").def(Boolean.FALSE))
+            .arg(
+                choice(
+                    "side",
+                    "Which end does the waiting. client is this client's own connection, server is every player's, or"
+                        + " the one player's. Default is client in a client, and server with player.",
+                    "client",
+                    "server"))
+            .arg(string("player", "On the server, only this player's connection."))
+            .returns(
+                "side, and connections with player, ms and jitter, and while there's lag way and held (packets waiting"
+                    + " right now).")
+            .onDedicated()
+            .example("marionette net-lag --ms 150 --jitter 50")
+            .example("marionette @server net-lag --player Developer --ms 300 --way sent")
+            .example("marionette net-lag --off")
             .build(),
         CommandSpec.of(
             "hurt",

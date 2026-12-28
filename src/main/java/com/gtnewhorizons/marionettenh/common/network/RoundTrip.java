@@ -6,8 +6,6 @@ import java.util.function.Predicate;
 
 import net.minecraft.network.NetworkManager;
 
-import com.gtnewhorizons.marionettenh.network.CommandException;
-
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
@@ -26,14 +24,8 @@ public final class RoundTrip {
     private volatile int answers;
 
     public RoundTrip(NetworkManager connection, Predicate<Object> isAnswer) {
-        try {
-            pipeline = Packets.channel(connection)
-                .pipeline();
-        } catch (IllegalAccessException | RuntimeException e) {
-            throw new CommandException("internal", "can't reach the connection's channel: " + e);
-        }
-        String anchor = pipeline.get("fml:packet_handler") != null ? "fml:packet_handler" : "packet_handler";
-        pipeline.addBefore(anchor, id, new ChannelInboundHandlerAdapter() {
+        pipeline = NetLag.pipeline(connection);
+        pipeline.addBefore(NetLag.anchor(pipeline), id, new ChannelInboundHandlerAdapter() {
 
             @Override
             public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {

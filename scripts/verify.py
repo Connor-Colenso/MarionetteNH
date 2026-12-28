@@ -262,6 +262,7 @@ def main():
     verify_added()
     verify_alerts()
     verify_responsive()
+    verify_lag()
     if args.gt:
         verify_gregtech_machine()
         verify_multiblock()
@@ -1055,6 +1056,22 @@ def verify_limits():
     stats = must("perf", "--seconds", 1).get("server", {})
     must("tick-unfreeze")
     check(stats.get("ticksSampled") == 0, f"perf has no ticks from a frozen server ({stats})")
+
+
+def verify_lag():
+    """net-lag, on the connection singleplayer has to its own server."""
+    try:
+        before = must("sync").get("ms", 0)
+        lag = must("net-lag", "--ms", 300)
+        check((lag.get("connections") or [{}])[0].get("ms") == 300, f"net-lag says what it set ({lag})")
+        slow = must("sync").get("ms", 0)
+        check(slow >= 600, f"net-lag makes an answer take longer ({before}ms, then {slow}ms)")
+    finally:
+        must("net-lag", "--off")
+    after = must("sync").get("ms", 9999)
+    check(after < 600, f"net-lag --off takes it away ({after}ms)")
+    refused = mar("drop-connection", "--how", "reset")
+    check(code_of(refused) == "singleplayer", f"drop-connection --how reset needs a dedicated server ({code_of(refused)})")
 
 
 def has_mod(mod):

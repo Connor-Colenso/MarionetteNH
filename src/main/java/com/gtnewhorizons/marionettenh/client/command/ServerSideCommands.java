@@ -15,6 +15,7 @@ import com.gtnewhorizons.marionettenh.client.ClientRuntime;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.common.command.ServerCommands;
 import com.gtnewhorizons.marionettenh.common.inspect.Peek;
+import com.gtnewhorizons.marionettenh.common.network.NetLag;
 import com.gtnewhorizons.marionettenh.common.world.Weather;
 import com.gtnewhorizons.marionettenh.network.CommandException;
 import com.gtnewhorizons.marionettenh.network.Dispatcher.Deferred;
@@ -98,6 +99,26 @@ final class ServerSideCommands extends ClientCommands {
         if (handler == null) throw new CommandException("no_connection", "not connected to a world or server");
         return com.gtnewhorizons.marionettenh.common.network.Packets
             .watch(Collections.singletonList(handler.getNetworkManager()), "client", args);
+    }
+
+    Object netLag(Map<String, Object> args) {
+        // Naming a player means their connection, and only the server has everybody's
+        if ("server".equals(args.get("side")) || args.get("side") == null && args.get("player") != null) {
+            return server("net-lag", args);
+        }
+        if (args.get("player") != null) {
+            throw new CommandException(
+                "bad_args",
+                "player goes with side server, a client only has its own connection");
+        }
+        net.minecraft.client.network.NetHandlerPlayClient handler = mc.getNetHandler();
+        if (handler == null || mc.thePlayer == null) {
+            throw new CommandException("no_connection", "not connected to a world or server");
+        }
+        return NetLag.run(
+            Collections.singletonMap(mc.thePlayer.getCommandSenderName(), handler.getNetworkManager()),
+            "client",
+            args);
     }
 
     /** The server's view plus the client's, which is what tells you whether something synced. */

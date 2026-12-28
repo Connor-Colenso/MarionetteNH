@@ -180,6 +180,12 @@ When a key does nothing, `key` says what the game made of it: `actions` it took 
 those on the same key that another one beat. `bind --filter "CONTROL\+D"` finds who has a key. In a pack with Controlling
 a combo wins over the plain key, in the world too unless its `context` says otherwise.
 
+## Lag and lost connections
+
+- `net-lag --ms 150 --jitter 50` makes every packet wait, in singleplayer too. `--off` takes it away.
+- `drop-connection --how reset` breaks a player's connection off, `--how silence` is a pulled cable that both ends only
+  notice after about 20 seconds. Both need a dedicated server.
+
 ## Recording video and sound
 
 ```bash

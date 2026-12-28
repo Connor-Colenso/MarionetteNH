@@ -37,6 +37,7 @@ import com.gtnewhorizons.marionettenh.common.inspect.Pokes;
 import com.gtnewhorizons.marionettenh.common.inspect.TickRecorder;
 import com.gtnewhorizons.marionettenh.common.inspect.Watch;
 import com.gtnewhorizons.marionettenh.common.network.DropConnection;
+import com.gtnewhorizons.marionettenh.common.network.NetLag;
 import com.gtnewhorizons.marionettenh.common.network.PacketParts;
 import com.gtnewhorizons.marionettenh.common.network.Packets;
 import com.gtnewhorizons.marionettenh.common.world.ChunkLoading;
@@ -113,6 +114,7 @@ public final class ServerCommands {
         h.put("restore", Snapshots::restore);
         h.put("gt-ores", GtOres::run);
         h.put("packets", Packets::server);
+        h.put("net-lag", NetLag::server);
         h.put("push-packet", PacketParts::push);
         h.putAll(QuestCommands.handlers());
         return h;
