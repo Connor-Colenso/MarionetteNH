@@ -263,6 +263,7 @@ def main():
     verify_alerts()
     verify_responsive()
     verify_lag()
+    verify_hold()
     if has_mod("OpenComputers"):
         verify_opencomputers()
     if args.gt:
@@ -1074,6 +1075,27 @@ def verify_lag():
     check(after < 600, f"net-lag --off takes it away ({after}ms)")
     refused = mar("drop-connection", "--how", "reset")
     check(code_of(refused) == "singleplayer", f"drop-connection --how reset needs a dedicated server ({code_of(refused)})")
+
+
+def verify_hold():
+    """hold, on a game started with launch --debugger. On any other it only has to say so."""
+    dev = must("hello").get("deobf")
+    tick = ["--class", "net.minecraft.server.MinecraftServer", "--method", "tick" if dev else "func_71217_p"]
+    held = mar("hold", *tick, "--for", 20, "--timeout", 10)
+    if code_of(held) == "needs_debugger":
+        check(True, "hold says it needs launch --debugger")
+        return
+    try:
+        row = (held.get("result", {}).get("holds") or [{}])[0]
+        check(row.get("state") == "held" and row.get("thread") == "Server thread",
+              f"hold stops the server thread ({row.get('state')}, {row.get('thread')})")
+        stuck = mar("sync", "--timeout", 1)
+        check(not stuck.get("ok") and must("state").get("fps", 0) > 0, "the server stands still while the client runs")
+    finally:
+        must("hold", "--release")
+    check(must("sync").get("synced") is True, "hold --release lets it go on")
+    wrong = mar("hold", "--class", tick[1], "--method", "noSuchMethod")
+    check(code_of(wrong) == "not_found", f"hold says when there's no such method ({code_of(wrong)})")
 
 
 def verify_opencomputers():

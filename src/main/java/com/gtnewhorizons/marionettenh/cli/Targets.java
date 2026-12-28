@@ -228,6 +228,7 @@ public final class Targets implements Closeable {
                 return Launcher.waitReady(gameDir, System.currentTimeMillis() + limit, null);
             }
             if ("hotswap".equals(spec.name)) return hotswap(gameDir, spec, args);
+            if ("hold".equals(spec.name)) return hold(gameDir, spec, args);
             Map<String, Object> reply = callGame(gameDir, spec, args);
             ServerForward forward = ServerForward.take(reply);
             if (forward != null) {
@@ -337,6 +338,21 @@ public final class Targets implements Closeable {
     private static Object rounded(Object value, int steps) {
         if (!(value instanceof Number)) return value;
         return Math.round(((Number) value).doubleValue() * steps) / (double) steps;
+    }
+
+    /** Only something outside the game can ask its JVM which port the debugger is on, and it changes each time. */
+    private Map<String, Object> hold(File gameDir, CommandSpec spec, Map<String, Object> args)
+        throws IOException, InterruptedException {
+        Map<String, Object> reply = callGame(gameDir, spec, args);
+        if (!(reply.get("error") instanceof Map<?, ?>error) || !"needs_debugger_port".equals(error.get("code"))) {
+            return reply;
+        }
+        ControlFile control = readControl(gameDir);
+        Integer port = control == null ? null : Attach.debuggerPort(control.pid);
+        if (port == null) return reply;
+        Map<String, Object> sent = new LinkedHashMap<>(args);
+        sent.put("port", port.longValue());
+        return callGame(gameDir, spec, sent);
     }
 
     /**

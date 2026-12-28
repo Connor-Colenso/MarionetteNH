@@ -180,11 +180,28 @@ When a key does nothing, `key` says what the game made of it: `actions` it took 
 those on the same key that another one beat. `bind --filter "CONTROL\+D"` finds who has a key. In a pack with Controlling
 a combo wins over the plain key, in the world too unless its `context` says otherwise.
 
-## Lag and lost connections
+## Races, lag and lost connections
+
+A bug that needs bad timing can be made to happen every time.
 
 - `net-lag --ms 150 --jitter 50` makes every packet wait, in singleplayer too. `--off` takes it away.
 - `drop-connection --how reset` breaks a player's connection off, `--how silence` is a pulled cable that both ends only
   notice after about 20 seconds. Both need a dedicated server.
+- `hold` stops the next thread that gets to a method, and only that thread, while the rest of the game runs. The game
+  has to be started for it, with `launch --replay --debugger`:
+
+```bash
+marionette launch --replay --debugger --world test
+marionette hold --class com.example.Cache --method rebuild --thread "Server thread" --for 20
+# do what makes the server call rebuild
+marionette hold --timeout 10
+# now do what the other thread should do meanwhile
+marionette hold --release
+```
+
+  A held thread answers nothing, so commands that need it time out until it goes on, which it does by itself after
+  `--for` seconds. `hold` and `threads` always answer. In a full pack vanilla methods have SRG names. The JVM takes one
+  debugger at a time, so an IDE has to disconnect first.
 
 ## OpenComputers
 

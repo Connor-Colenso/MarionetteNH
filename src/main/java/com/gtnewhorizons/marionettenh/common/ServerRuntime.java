@@ -19,6 +19,7 @@ import com.gtnewhorizons.marionettenh.Tags;
 import com.gtnewhorizons.marionettenh.command.Durations;
 import com.gtnewhorizons.marionettenh.common.command.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.command.ServerCommands;
+import com.gtnewhorizons.marionettenh.common.debug.Holds;
 import com.gtnewhorizons.marionettenh.common.hotswap.Hotswap;
 import com.gtnewhorizons.marionettenh.common.inspect.PeekWait;
 import com.gtnewhorizons.marionettenh.common.world.Freeze;
@@ -69,6 +70,8 @@ public final class ServerRuntime {
         dispatcher = new Dispatcher(handlers());
         server = new ControlServer(dispatcher, this::hello, gameDir);
         server.setIdleTimer(idle);
+        server.setOffThread("hold", Holds::run);
+        server.setStuck(Holds::held);
     }
 
     /** Everything a dedicated server answers. The table's onDedicated flags are tested against this. */

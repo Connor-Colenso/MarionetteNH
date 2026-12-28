@@ -63,6 +63,7 @@ Answered by the CLI itself, no running game needed.
 | `--label` | string | no |  | Put this in the window's title bar from the moment the mod loads, so you can tell whose game it is. Under an agent session it is the agent and the session's name when left out, with the instance or username after it. See window-title. |
 | `--install` | boolean | no | `false` | Put the Marionette jar that goes with this CLI in the game's mods/ first (its release's for bin/marionette, the newest in build/libs for bin/marionette-dev), -dev for a dev run and reobfuscated for a full pack, and take any other Marionette jar out of mods/ and mods/1.7.10/, whatever it's called, so two can't load as duplicates. Leaves an identical jar alone, and is refused when it would change mods/ while another game loads from it. Needed the first time in another repo's dev run, which launch refuses with no_marionette without it. |
 | `--structural` | boolean | no | `false` | Start the JVM so hotswap takes more than method bodies: new private methods on Java 13+, and any change at all on a JetBrains Runtime (see java). Harmless on Java 8, which takes new private static methods anyway. |
+| `--debugger` | boolean | no | `false` | With replay: start the JVM with its debugger listening, on this machine only, which hold needs and can't be added to a running game. An IDE can attach to it too, the port is in launch.log. |
 | `--replay` | boolean | no | `false` | Start the game from the command it recorded on its last launch, skipping Gradle and any build. The newest record among the folder and its --instance and --username folders, with any jar from a project's build/libs swapped for the newest build of the same mod there. |
 | `--username` | string | no |  | Start a second player under this name: the recorded command, as them, in a game folder of their own next to this one that shares its mods and config. Aim at it with @client:<name>. |
 | `--instance` | string | no |  | Start another game in a folder of its own next to the usual one, sharing its mods and config, so two sessions can each drive a game. Built and started through Gradle like a plain launch, or from the recorded command with replay. Aim at it with the target in the reply, @client:<name> for a client. |
@@ -2377,6 +2378,36 @@ Returns: columns, rows (each a list in column order), count, truncated and the d
 
 ```bash
 marionette sqlite --file World/logs.db --query "select name from sqlite_master"
+```
+
+### `hold`
+
+Stop the next thread that gets to a method and keep it there for a few seconds while the rest of the game runs, so a race between two threads happens every time instead of once in a hundred. Set it, do what leads there, wait for it with --timeout, do what the other thread should do meanwhile, then let go with --release. Needs a game started with launch --replay --debugger. It changes no code.
+
+MCP tool: `hold`
+
+Answered on the socket thread, it never touches game state.
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--class` | string | no |  | The class with the method, by its full name. An inner class has a $ in it. |
+| `--method` | string | no |  | Stop where this method starts. <init> is a constructor. With several of the name, any of them. In a full pack vanilla's have SRG names. |
+| `--line` | integer | no |  | Stop at this line of the source instead, in the method if one is given. |
+| `--thread` | string | no |  | Only a thread whose name matches this regex, such as "Server thread". |
+| `--skip` | integer | no | `0` | Let this many go by first. |
+| `--for` | number | no | `10` | Let the thread go by itself after this many seconds, 300 at most. |
+| `--timeout` | number | no |  | Wait up to this many seconds for a thread to be held. Left out, the reply comes at once. |
+| `--release` | boolean | no | `false` | Let every held thread go on, and drop the holds nothing got to. |
+| `--port` | integer | no |  | The JVM's debugger port. The CLI finds it by itself. |
+
+Returns: holds, the one just set or without class the last 20: id, at, state (waiting, held, released or dropped), and once a thread got there thread, heldMs and its stack. Each holds one thread, once. A command that needs the held thread gets no answer until it goes on, threads and hold itself always do. Fails with needs_debugger, debugger_busy when an IDE is attached, not_found, or timeout.
+
+```bash
+marionette hold --class net.minecraft.network.NetworkManager --method channelRead0 --thread Netty
+marionette hold --timeout 5
+marionette hold --release
 ```
 
 ## Profile

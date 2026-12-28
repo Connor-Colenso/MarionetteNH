@@ -30,6 +30,7 @@ import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.Durations;
 import com.gtnewhorizons.marionettenh.common.ServerRuntime;
 import com.gtnewhorizons.marionettenh.common.command.ServerCommands;
+import com.gtnewhorizons.marionettenh.common.debug.Holds;
 import com.gtnewhorizons.marionettenh.common.hotswap.Hotswap;
 import com.gtnewhorizons.marionettenh.network.ControlServer;
 import com.gtnewhorizons.marionettenh.network.Dispatcher;
@@ -85,6 +86,8 @@ public final class ClientRuntime {
         server = new ControlServer(dispatcher, this::hello, mc.mcDataDir);
         dispatcher.setWatchdog(trouble);
         server.setIdleTimer(idle);
+        server.setOffThread("hold", Holds::run);
+        server.setStuck(Holds::held);
         server.setAlerts(trouble::drain);
         server.setOpenTrouble(() -> trouble.open);
     }

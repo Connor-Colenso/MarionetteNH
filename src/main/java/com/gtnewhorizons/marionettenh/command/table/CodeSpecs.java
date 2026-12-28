@@ -3,6 +3,7 @@ package com.gtnewhorizons.marionettenh.command.table;
 import static com.gtnewhorizons.marionettenh.command.ArgSpec.bool;
 import static com.gtnewhorizons.marionettenh.command.ArgSpec.choice;
 import static com.gtnewhorizons.marionettenh.command.ArgSpec.integer;
+import static com.gtnewhorizons.marionettenh.command.ArgSpec.number;
 import static com.gtnewhorizons.marionettenh.command.ArgSpec.string;
 
 import java.util.Arrays;
@@ -195,5 +196,45 @@ public final class CodeSpecs {
             .returns("columns, rows (each a list in column order), count, truncated and the driver it used.")
             .onDedicated()
             .example("marionette sqlite --file World/logs.db --query \"select name from sqlite_master\"")
+            .build(),
+        CommandSpec.of(
+            "hold",
+            CommandTable.CODE,
+            "Stop the next thread that gets to a method and keep it there for a few seconds while the rest of the game"
+                + " runs, so a race between two threads happens every time instead of once in a hundred. Set it, do what"
+                + " leads there, wait for it with --timeout, do what the other thread should do meanwhile, then let go"
+                + " with --release. Needs a game started with launch --replay --debugger. It changes no code.")
+            .arg(string("class", "The class with the method, by its full name. An inner class has a $ in it."))
+            .arg(
+                string(
+                    "method",
+                    "Stop where this method starts. <init> is a constructor. With several of the name, any of them."
+                        + " In a full pack vanilla's have SRG names."))
+            .arg(
+                integer("line", "Stop at this line of the source instead, in the method if one is given.")
+                    .range(1, 1_000_000))
+            .arg(string("thread", "Only a thread whose name matches this regex, such as \"Server thread\"."))
+            .arg(
+                integer("skip", "Let this many go by first.").def(0L)
+                    .range(0, 1_000_000))
+            .arg(number("for", "Let the thread go by itself after this many seconds, 300 at most.").def(10L))
+            .arg(
+                number(
+                    "timeout",
+                    "Wait up to this many seconds for a thread to be held. Left out, the reply comes at once."))
+            .arg(bool("release", "Let every held thread go on, and drop the holds nothing got to.").def(Boolean.FALSE))
+            .arg(integer("port", "The JVM's debugger port. The CLI finds it by itself.").range(1, 65535))
+            .returns(
+                "holds, the one just set or without class the last 20: id, at, state (waiting, held, released or"
+                    + " dropped), and once a thread got there thread, heldMs and its stack. Each holds one thread, once."
+                    + " A command that needs the held thread gets no answer until it goes on, threads and hold itself"
+                    + " always do. Fails with needs_debugger, debugger_busy when an IDE is attached, not_found, or"
+                    + " timeout.")
+            .socketThread()
+            .onDedicated()
+            .example(
+                "marionette hold --class net.minecraft.network.NetworkManager --method channelRead0 --thread Netty")
+            .example("marionette hold --timeout 5")
+            .example("marionette hold --release")
             .build());
 }

@@ -74,6 +74,13 @@ public final class Launcher {
         String instance = (String) args.get("instance");
         boolean replay = Boolean.TRUE.equals(args.get("replay")) || username != null || args.get("java") != null;
         boolean structural = Boolean.TRUE.equals(args.get("structural"));
+        boolean debugger = Boolean.TRUE.equals(args.get("debugger"));
+        if (debugger && !replay) {
+            return failure(
+                "bad_args",
+                "--debugger goes with --replay, or Gradle would run under a debugger as well. After one ordinary launch"
+                    + " the game can be replayed");
+        }
         if (args.containsKey("keep")) {
             // Before anything is stopped or started, since the game would only ignore one it can't read
             try {
@@ -256,6 +263,7 @@ public final class Launcher {
                 structuralResult = STRUCTURAL_FLAGS;
             }
         }
+        if (debugger) moreJvm.add(DEBUGGER_FLAG);
         if (args.containsKey("jvm")) moreJvm.addAll(words((String) args.get("jvm")));
         ProcessBuilder builder;
         File selfJar = null;
@@ -569,6 +577,11 @@ public final class Launcher {
      * it to, and once a game took that signal and never began: hotswap and jcmd both gave up on it after ten seconds.
      */
     static final String ATTACH_FLAG = "-XX:+StartAttachListener";
+
+    /**
+     * What launch --debugger adds, for hold or an IDE. Only this machine can reach it, on a port of the JVM's choosing.
+     */
+    static final String DEBUGGER_FLAG = "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:0";
 
     /**
      * What launch --structural adds on Java 9+. The first makes a JVM that lacks one of the others ignore it rather

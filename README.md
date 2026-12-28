@@ -61,7 +61,7 @@ what to do next. `marionette help` lists them all.
 | GregTech | `gt-place`, `gt-build` a multiblock, `gt-feed` it a recipe, `gt-machine --check` why it won't run |
 | ME networks | `ae-network` what's stored and what a crafting CPU waits for, `ae-pattern`, `ae-craft --wait` |
 | OpenComputers | `oc-run` a Lua script on a real computer and get its output back, `oc-screen` to read, type and touch |
-| Lag | `net-lag` on any connection, `drop-connection` |
+| Races and lag | `hold` a thread at a method while the rest runs, `net-lag`, `drop-connection` |
 | Time | freeze, step, or run a test area at many times the speed |
 | Code | `hotswap` a changed method in seconds, `side-check` for client code on a server, `link-scan` jars before a launch, `perf` and `profile` |
 | Wait | `wait-for` a screen, log line, value or file, `sync` with the server, `monitor` for crashes and hangs |

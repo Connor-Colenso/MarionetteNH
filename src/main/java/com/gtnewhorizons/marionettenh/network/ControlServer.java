@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +73,21 @@ public final class ControlServer {
     /** Before start. */
     public void setIdleTimer(IdleTimer idle) {
         this.idle = idle;
+    }
+
+    /** Commands answered on the socket thread because one of the game's may be stuck. */
+    private final Map<String, Dispatcher.Handler> offThread = new HashMap<>();
+    /** Why the game may not be answering, or null. */
+    private volatile Supplier<String> stuck;
+
+    /** Before start. */
+    public void setOffThread(String command, Dispatcher.Handler handler) {
+        offThread.put(command, handler);
+    }
+
+    /** Before start. */
+    public void setStuck(Supplier<String> stuck) {
+        this.stuck = stuck;
     }
 
     /** Before start. */
@@ -264,6 +280,8 @@ public final class ControlServer {
         }
         if (spec.socketThread) {
             if ("threads".equals(spec.name)) return new Reply(threads(id, args), false);
+            Dispatcher.Handler handler = offThread.get(spec.name);
+            if (handler != null) return new Reply(offThread(id, handler, args), false);
             return new Reply(ok(id, hello.get()), false);
         }
         // "alerts":false leaves them for whoever drives the game, for a watcher such as monitor
@@ -304,6 +322,18 @@ public final class ControlServer {
         }
     }
 
+    private Map<String, Object> offThread(Object id, Dispatcher.Handler handler, Map<String, Object> args) {
+        IdleTimer timer = idle;
+        if (timer != null) timer.commandStarted();
+        try {
+            return ok(id, handler.run(args));
+        } catch (Throwable t) {
+            return failure(id, Dispatcher.plain(t));
+        } finally {
+            if (timer != null) timer.commandEnded();
+        }
+    }
+
     /** How often a waiting request looks to see whether its caller is still there. */
     private static final long HANGUP_CHECK_MS = 250;
 
@@ -333,10 +363,16 @@ public final class ControlServer {
         } catch (TimeoutException e) {
             future.cancel(true);
             long stale = System.currentTimeMillis() - dispatcher.lastPumpMs();
+            Supplier<String> source = stuck;
+            String why = source == null ? null : source.get();
             return error(
                 id,
                 "timeout",
-                "no answer after " + timeout + "ms. The client thread last ran " + stale + "ms ago.");
+                "no answer after " + timeout
+                    + "ms. The client thread last ran "
+                    + stale
+                    + "ms ago."
+                    + (why == null ? "" : " " + why));
         } catch (ExecutionException e) {
             return failure(id, e.getCause());
         } catch (InterruptedException e) {

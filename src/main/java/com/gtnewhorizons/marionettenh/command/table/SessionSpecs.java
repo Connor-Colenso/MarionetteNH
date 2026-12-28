@@ -133,6 +133,12 @@ public final class SessionSpecs {
                         + " static methods anyway.").def(Boolean.FALSE))
             .arg(
                 bool(
+                    "debugger",
+                    "With replay: start the JVM with its debugger listening, on this machine only, which hold needs and"
+                        + " can't be added to a running game. An IDE can attach to it too, the port is in launch.log.")
+                            .def(Boolean.FALSE))
+            .arg(
+                bool(
                     "replay",
                     "Start the game from the command it recorded on its last launch, skipping Gradle and any build."
                         + " The newest record among the folder and its --instance and --username folders, with any"

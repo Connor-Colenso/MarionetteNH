@@ -309,6 +309,16 @@ def main():
     if must("mods", "--filter", "^appliedenergistics2$").get("mods"):
         test_ae2(sx + 40, sz)
 
+    held = mar("hold", "--class", "net.minecraft.server.MinecraftServer", "--method",
+               "tick" if must("hello").get("deobf") else "func_71217_p", "--for", 20, "--timeout", 10)
+    if (held.get("error") or {}).get("code") == "needs_debugger":
+        check(True, "hold says it needs launch --debugger")
+    else:
+        row = (held.get("result", {}).get("holds") or [{}])[0]
+        check(row.get("state") == "held" and row.get("thread") == "Server thread", f"hold stops the server thread ({row.get('state')})")
+        must("hold", "--release")
+        check(must("state") != {}, "hold --release lets it go on")
+
     if args.quit:
         must("quit")
     print(f"\n{len(failures)} failed")

@@ -162,7 +162,7 @@ public final class Dispatcher {
     }
 
     /** What the caller got wrong, rather than an internal error with a stack trace. */
-    private static Throwable plain(Throwable t) {
+    static Throwable plain(Throwable t) {
         if (t instanceof ArgException) return new CommandException("bad_args", t.getMessage());
         if (t instanceof PatternSyntaxException e) {
             return new CommandException("bad_args", "bad regex " + e.getPattern() + ": " + e.getDescription());
