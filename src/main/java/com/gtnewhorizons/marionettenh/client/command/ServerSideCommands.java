@@ -227,6 +227,9 @@ final class ServerSideCommands extends ClientCommands {
                 return ServerCommands.staticsRoot(args);
             case "tile": {
                 Map<String, Object> target = withTarget("peek", args);
+                if (!(target.containsKey("x") && target.containsKey("y") && target.containsKey("z"))) {
+                    throw new CommandException("bad_args", "x, y and z go together");
+                }
                 TileEntity tile = mc.theWorld == null ? null
                     : mc.theWorld.getTileEntity(intArg(target, "x"), intArg(target, "y"), intArg(target, "z"));
                 if (tile == null) throw new CommandException("not_found", "no tile entity there on the client");

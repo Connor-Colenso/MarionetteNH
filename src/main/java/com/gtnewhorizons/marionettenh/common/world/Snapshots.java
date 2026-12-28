@@ -144,6 +144,11 @@ public final class Snapshots {
         int y0 = args.containsKey("y") ? Inventories.coordinate(args, "y") : origin[1];
         int z0 = args.containsKey("z") ? Inventories.coordinate(args, "z") : origin[2];
         int sx = size[0], sy = size[1], sz = size[2];
+        if (y0 >= world.getHeight() || y0 + sy <= 0) {
+            throw new CommandException(
+                "bad_args",
+                "none of it fits in the world, it would go from y " + y0 + " to " + (y0 + sy - 1));
+        }
         Chunks.load(world, x0, z0, x0 + sx - 1, z0 + sz - 1);
         NBTTagList names = root.getTagList("palette", 8);
         Block[] palette = new Block[names.tagCount()];
@@ -229,7 +234,7 @@ public final class Snapshots {
         out.put("dim", (long) world.provider.dimensionId);
         out.put("from", coords(x0, y0, z0));
         out.put("to", coords(x0 + sx - 1, y0 + sy - 1, z0 + sz - 1));
-        out.put("blocksChanged", changed);
+        out.put("blocksChanged", Math.max(0, changed - notPlaced));
         out.put("tilesRestored", restored);
         if (!failed.isEmpty()) out.put("tilesFailed", failed);
         if (!missing.isEmpty()) out.put("missingBlocks", missing);

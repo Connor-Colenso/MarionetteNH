@@ -147,8 +147,11 @@ public final class CommonCommands {
         List<Object> mods = new ArrayList<>();
         for (ModContainer mod : Loader.instance()
             .getModList()) {
-            if (filter != null && !filter.matcher(mod.getModId() + " " + mod.getName())
-                .find()) continue;
+            if (filter != null && !filter.matcher(mod.getModId())
+                .find()
+                && !filter.matcher(String.valueOf(mod.getName()))
+                    .find())
+                continue;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("modid", mod.getModId());
             row.put("name", mod.getName());
@@ -171,7 +174,9 @@ public final class CommonCommands {
         Class<?> type;
         try {
             type = Class.forName(name, false, CommonCommands.class.getClassLoader());
-        } catch (ClassNotFoundException | LinkageError e) {
+        } catch (ClassNotFoundException e) {
+            throw new CommandException("not_found", "there is no class called " + name + " in this game");
+        } catch (LinkageError e) {
             throw new CommandException("not_found", "could not load " + name + ": " + e);
         }
         Pattern member = pattern(args, "member", 0);

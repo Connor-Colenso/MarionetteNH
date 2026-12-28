@@ -23,7 +23,7 @@ public final class ProfileSpecs {
             "Measure the running game for a few seconds: frame times, server tick times, GC, allocation and what's loaded.")
             .arg(number("seconds", "How long to measure.").def(5L))
             .returns(
-                "frames with fps and percentile ms, server mspt and tps, gc, allocation rate, heap, and the top entity and tile entity classes.")
+                "frames with fps and percentile ms, server mspt and tps over the ticks meanwhile (the last 100 at most), gc, allocation rate, heap, and the top entity and tile entity classes.")
             .onDedicated()
             .example("marionette perf --seconds 10")
             .build(),

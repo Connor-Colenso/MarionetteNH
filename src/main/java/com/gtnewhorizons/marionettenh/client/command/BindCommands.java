@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
@@ -90,15 +91,20 @@ final class BindCommands extends ClientCommands {
             undone.add(describe(entry.getKey()));
         }
         before.clear();
+        // Whatever saved the options since then saved the test's keys with them
+        if (!undone.isEmpty()) mc.gameSettings.saveOptions();
         return map("undone", undone);
     }
 
     private Object list(Pattern filter) {
         List<Object> rows = new ArrayList<>();
         for (KeyBinding binding : mc.gameSettings.keyBindings) {
-            String text = binding.getKeyDescription() + " " + label(binding) + " " + combo(binding);
-            if (filter == null || filter.matcher(text)
-                .find()) rows.add(describe(binding));
+            // One by one, or ^ and $ would only fit the ends of all three together
+            if (filter == null || Stream.of(binding.getKeyDescription(), label(binding), combo(binding))
+                .anyMatch(
+                    text -> filter.matcher(String.valueOf(text))
+                        .find()))
+                rows.add(describe(binding));
         }
         Map<String, Object> out = map("count", (long) rows.size());
         out.put("bindings", rows);
@@ -176,6 +182,12 @@ final class BindCommands extends ClientCommands {
             .toUpperCase(Locale.ROOT);
         if ("NONE".equals(name)) return Keyboard.KEY_NONE;
         if (name.matches("BUTTON\\d{1,2}")) return MOUSE + Integer.parseInt(name.substring("BUTTON".length()));
+        if ("ESCAPE".equals(name)) {
+            throw new CommandException(
+                "bad_args",
+                "nothing can be on Escape, it always opens the menu. The game's own controls screen unbinds with it,"
+                    + " which is NONE here");
+        }
         int code = KeyNames.code(name);
         if (code == Keyboard.KEY_NONE) {
             throw new CommandException(

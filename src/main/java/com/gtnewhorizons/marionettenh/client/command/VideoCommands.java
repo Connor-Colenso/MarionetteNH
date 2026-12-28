@@ -1,6 +1,7 @@
 package com.gtnewhorizons.marionettenh.client.command;
 
 import java.io.File;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.gtnewhorizons.marionettenh.client.ClientRuntime;
@@ -22,8 +23,12 @@ final class VideoCommands extends ClientCommands {
         VideoRecorder current = runtime.video;
         if (Boolean.TRUE.equals(args.get("stop"))) {
             if (current == null) throw new CommandException("not_recording", "nothing has been recorded");
+            boolean ended = !current.running() && current.state() != VideoRecorder.State.FINISHING;
             current.stop();
-            return whenDone(current);
+            if (!ended) return whenDone(current);
+            Map<String, Object> last = new LinkedHashMap<>(current.result());
+            last.put("note", "nothing was recording any more, this is the last one");
+            return last;
         }
         boolean start = Boolean.TRUE.equals(args.get("start"));
         Number seconds = (Number) args.get("seconds");

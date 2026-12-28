@@ -97,7 +97,7 @@ public final class WorldSpecs {
                         .def(Boolean.TRUE))
             .returns(
                 "player, gameMode, flying, onGround, health, difficulty, mobSpawning, killed (the mobs it removed), dimension,"
-                    + " x, y, z, airBelow and overVoid, and warnings when there is no ground under the player.")
+                    + " x, y, z, airBelow and overVoid, and warnings when there is no ground under the player. Fails with dead when they have to respawn first.")
             .onDedicated()
             .example("marionette safe")
             .build(),

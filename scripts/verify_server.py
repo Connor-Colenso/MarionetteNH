@@ -234,8 +234,9 @@ def main():
     test_tools(sx, sz)
 
     if args.gt:
-        # The world survives between runs, so each run builds somewhere the last one didn't.
-        y = 100 + int(time.time()) % 30 * 5
+        # The world survives between runs, so each run builds somewhere the last one didn't. Below y 200, which is
+        # where the checks above want nothing else around.
+        y = 100 + int(time.time()) % 15 * 5
         placed = must("gt-place", "--id", 1000, "--x", sx, "--y", y, "--z", sz, "--facing", 2)
         check(placed.get("placed") is True, "gt-place works on a server")
         built = must("gt-build", "--x", sx, "--y", y, "--z", sz)

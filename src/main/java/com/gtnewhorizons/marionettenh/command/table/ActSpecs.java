@@ -368,7 +368,7 @@ public final class ActSpecs {
                     "CONTROL, SHIFT or ALT to bind the key together with, where the game has Controlling. Left out, the"
                         + " key counts alone."))
             .arg(string("filter", "Only list actions whose id, name or key, such as CONTROL+D, matches this regex."))
-            .arg(bool("undo", "Put back every binding this changed.").def(Boolean.FALSE))
+            .arg(bool("undo", "Put back every binding this changed since the game started.").def(Boolean.FALSE))
             .returns(
                 "bindings with action, label, category, key, with for a combo, default when it isn't on that, and with"
                     + " Controlling context, where it counts. After binding also before, and alsoOn when other actions"

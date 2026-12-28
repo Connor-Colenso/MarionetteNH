@@ -862,7 +862,7 @@ MCP tool: `bind`
 | `--key` | string | no |  | What to bind it to: an LWJGL key name such as F or LCONTROL, BUTTON0 for the left mouse button, BUTTON1 for the right, or NONE. |
 | `--with` | string | no |  | CONTROL, SHIFT or ALT to bind the key together with, where the game has Controlling. Left out, the key counts alone. |
 | `--filter` | string | no |  | Only list actions whose id, name or key, such as CONTROL+D, matches this regex. |
-| `--undo` | boolean | no | `false` | Put back every binding this changed. |
+| `--undo` | boolean | no | `false` | Put back every binding this changed since the game started. |
 
 Returns: bindings with action, label, category, key, with for a combo, default when it isn't on that, and with Controlling context, where it counts. After binding also before, and alsoOn when other actions have the same key. undone with undo.
 
@@ -1138,7 +1138,7 @@ Also works on a dedicated server.
 | `--radius` | integer | no | `64` | Kill hostile mobs this many blocks round the player. |
 | `--fly` | boolean | no | `true` | Turn flying on when the player is in the air. On the ground the game turns it off by itself. |
 
-Returns: player, gameMode, flying, onGround, health, difficulty, mobSpawning, killed (the mobs it removed), dimension, x, y, z, airBelow and overVoid, and warnings when there is no ground under the player.
+Returns: player, gameMode, flying, onGround, health, difficulty, mobSpawning, killed (the mobs it removed), dimension, x, y, z, airBelow and overVoid, and warnings when there is no ground under the player. Fails with dead when they have to respawn first.
 
 ```bash
 marionette safe
@@ -2222,7 +2222,7 @@ Also works on a dedicated server.
 | --- | --- | --- | --- | --- |
 | `--seconds` | number | no | `5` | How long to measure. |
 
-Returns: frames with fps and percentile ms, server mspt and tps, gc, allocation rate, heap, and the top entity and tile entity classes.
+Returns: frames with fps and percentile ms, server mspt and tps over the ticks meanwhile (the last 100 at most), gc, allocation rate, heap, and the top entity and tile entity classes.
 
 ```bash
 marionette perf --seconds 10

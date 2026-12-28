@@ -31,13 +31,18 @@ final class ChatCommands extends ClientCommands {
         super(runtime);
     }
 
+    private static String rootMessage(Throwable t) {
+        while (t.getCause() != null) t = t.getCause();
+        return t.getMessage() == null ? String.valueOf(t) : t.getMessage();
+    }
+
     Object chatPrint(Map<String, Object> args) {
         if (mc.thePlayer == null) throw new CommandException("no_player", "not in a world");
         IChatComponent component;
         try {
             component = IChatComponent.Serializer.func_150699_a((String) args.get("json"));
         } catch (RuntimeException e) {
-            throw new CommandException("bad_args", "could not read the component: " + e);
+            throw new CommandException("bad_args", "json isn't a chat component: " + rootMessage(e));
         }
         if (component == null) throw new CommandException("bad_args", "the JSON made no component");
         Map<String, Object> out = map();

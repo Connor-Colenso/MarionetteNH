@@ -148,6 +148,11 @@ public final class PlayScript {
             case "turn":
                 step = new Step(words[0].equals("look") ? Verb.LOOK : Verb.TURN, text);
                 aim(step, words, 2, "yaw and pitch");
+                for (double by : step.numbers) {
+                    // The game brings the yaw back in range a turn at a time, for ever when it's far out
+                    if (step.verb == Verb.TURN && Math.abs(by) > MAX_TURN)
+                        throw new BadStep(text, "turn goes " + MAX_TURN + " degrees at most");
+                }
                 return step;
             case "look-at":
                 step = new Step(Verb.LOOK_AT, text);
@@ -162,8 +167,10 @@ public final class PlayScript {
             case "slot":
                 step = new Step(Verb.SLOT, text);
                 atMost(step, words, 2);
-                step.count = words.length < 2 ? -1 : (int) number(step, words[1]);
-                if (step.count < 0 || step.count > 8) throw new BadStep(text, "hotbar slots are 0 to 8");
+                double slot = words.length < 2 ? -1 : number(step, words[1]);
+                step.count = (int) slot;
+                if (slot != step.count || step.count < 0 || step.count > 8)
+                    throw new BadStep(text, "hotbar slots are 0 to 8");
                 return step;
             case "go":
                 step = new Step(Verb.GO, text);
@@ -258,6 +265,9 @@ public final class PlayScript {
         }
         throw new BadStep(step.text, word + " is not a number");
     }
+
+    /** Ten times round. */
+    private static final int MAX_TURN = 3600;
 
     private static int ticks(Step step, String word) {
         double value = number(step, word);

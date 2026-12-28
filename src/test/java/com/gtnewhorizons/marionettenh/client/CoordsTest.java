@@ -36,4 +36,12 @@ class CoordsTest {
             }
         }
     }
+
+    @Test
+    void farOffTheScreenIsItsEdge() {
+        assertEquals(0, guiXFromRaw(Coords.rawX(-5, 427, 1708), 427, 1708));
+        assertEquals(426, guiXFromRaw(Coords.rawX(600_000_000, 427, 1708), 427, 1708));
+        assertEquals(426, guiXFromRaw(Coords.rawX(Integer.MAX_VALUE, 427, 1708), 427, 1708));
+        assertEquals(0, guiXFromRaw(Coords.rawX(Integer.MIN_VALUE, 427, 1708), 427, 1708));
+    }
 }

@@ -27,6 +27,7 @@ import com.gtnewhorizons.marionettenh.client.input.KeyNames;
 import com.gtnewhorizons.marionettenh.client.input.PlayScript;
 import com.gtnewhorizons.marionettenh.client.input.PlayScript.Condition;
 import com.gtnewhorizons.marionettenh.client.input.PlayScript.Step;
+import com.gtnewhorizons.marionettenh.common.world.Coordinates;
 import com.gtnewhorizons.marionettenh.network.CommandException;
 import com.gtnewhorizons.marionettenh.network.Dispatcher.Deferred;
 import com.gtnewhorizons.marionettenh.network.Dispatcher.Phase;
@@ -201,6 +202,9 @@ final class PlayCommands extends ClientCommands {
             if (!started && !runtime.input.acquire(this)) return null;
             EntityClientPlayerMP player = mc.thePlayer;
             if (player == null) throw stopped("no_player", "the world was left");
+            if (runtime.ticks.frozen()) {
+                throw stopped("frozen", "the game was frozen, tick-unfreeze starts it again");
+            }
             if (mc.isGamePaused()) throw stopped("game_paused", screenName() + " paused the game");
             if (System.currentTimeMillis() > deadline) throw stopped("timeout", "out of time");
             if (!started) {
@@ -319,7 +323,7 @@ final class PlayCommands extends ClientCommands {
                 case LOOK:
                     turnBy(
                         player,
-                        MathHelper.wrapAngleTo180_float((float) step.numbers[0] - player.rotationYaw),
+                        MathHelper.wrapAngleTo180_float(Coordinates.yaw(step.numbers[0]) - player.rotationYaw),
                         (float) step.numbers[1] - player.rotationPitch);
                     break;
                 case TURN:

@@ -32,6 +32,10 @@ public final class Perf implements Deferred {
     private final long gcCountBefore = gcCount();
     private final long gcMsBefore = gcMillis();
     private final long allocatedBefore = allocated();
+    /** Ticks the server had done by the start, less than zero when there was none. */
+    private final int ticksBefore = MinecraftServer.getServer() == null ? -1
+        : MinecraftServer.getServer()
+            .getTickCounter();
     private long last;
 
     public Perf(double seconds, Phase framePhase, World world) {
@@ -97,18 +101,27 @@ public final class Perf implements Deferred {
         return out;
     }
 
-    private static Map<String, Object> serverStats(MinecraftServer server) {
+    /** Only the ticks that ran meanwhile. The game keeps the last 100, so a longer measurement has the end of it. */
+    private Map<String, Object> serverStats(MinecraftServer server) {
         long total = 0;
         long max = 0;
         int count = 0;
-        for (long tick : server.tickTimeArray) {
+        // The latest one can still be running, and its time in there is from a hundred ticks ago
+        int end = server.getTickCounter() - 1;
+        boolean same = ticksBefore >= 0 && ticksBefore <= server.getTickCounter();
+        int start = Math.max(same ? ticksBefore : 0, end - server.tickTimeArray.length);
+        for (int i = start + 1; i <= end; i++) {
+            long tick = server.tickTimeArray[i % server.tickTimeArray.length];
             if (tick <= 0) continue;
             total += tick;
             max = Math.max(max, tick);
             count++;
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        if (count > 0) {
+        if (count == 0) {
+            out.put("ticksSampled", 0L);
+            out.put("tps", 0.0);
+        } else {
             double mspt = total / 1e6 / count;
             out.put("ticksSampled", (long) count);
             out.put("msptAvg", mspt);

@@ -33,7 +33,7 @@ final class GuiLists {
     /** getSize and isSelected are protected, and SRG named in a pack. */
     static Object callSlot(GuiSlot slot, Object[] args, String... names) {
         for (String name : names) {
-            java.lang.reflect.Method method = Reflect.method(slot, name, args.length);
+            java.lang.reflect.Method method = Reflect.methodTaking(slot, name, args);
             if (method == null) continue;
             try {
                 return method.invoke(slot, args);

@@ -104,20 +104,7 @@ final class MouseCommands extends ClientCommands {
             }
             x = intArg(args, "x");
             y = intArg(args, "y");
-            GuiScreen screen = mc.currentScreen;
-            if (screen != null && (x < 0 || y < 0 || x >= screen.width || y >= screen.height)) {
-                // A real mouse can't be there, and in a container a click outside it drops the held stack
-                throw new CommandException(
-                    "bad_args",
-                    "x " + x
-                        + ", y "
-                        + y
-                        + " is off the screen, which is "
-                        + screen.width
-                        + " by "
-                        + screen.height
-                        + " GUI pixels");
-            }
+            if (mc.currentScreen != null) requireOnScreen(mc.currentScreen, x, y);
         }
         return expectScreen(
             new ClickTask(
@@ -185,6 +172,21 @@ final class MouseCommands extends ClientCommands {
         return button;
     }
 
+    /** A real mouse can't be off it, and in a container a click outside it drops the held stack. */
+    private static void requireOnScreen(GuiScreen screen, int x, int y) {
+        if (x >= 0 && y >= 0 && x < screen.width && y < screen.height) return;
+        throw new CommandException(
+            "bad_args",
+            "x " + x
+                + ", y "
+                + y
+                + " is off the screen, which is "
+                + screen.width
+                + " by "
+                + screen.height
+                + " GUI pixels");
+    }
+
     Object drag(Map<String, Object> args) {
         GuiScreen screen = mc.currentScreen;
         if (screen == null) throw new CommandException("no_screen", "drag needs an open screen");
@@ -192,6 +194,8 @@ final class MouseCommands extends ClientCommands {
         int fromY = intArg(args, "y");
         int toX = intArg(args, "x2");
         int toY = intArg(args, "y2");
+        requireOnScreen(screen, fromX, fromY);
+        requireOnScreen(screen, toX, toY);
         int button = mouseButton((String) args.get("button"));
         int steps = intArg(args, "steps");
         int settleTicks = intArg(args, "settle-ticks");
@@ -241,8 +245,8 @@ final class MouseCommands extends ClientCommands {
                         // One step a frame, the way a hand moves the mouse. Screens that follow it per frame or per
                         // tick both see it go the whole way.
                         step++;
-                        int x = fromX + (toX - fromX) * step / steps;
-                        int y = fromY + (toY - fromY) * step / steps;
+                        int x = fromX + (int) ((long) (toX - fromX) * step / steps);
+                        int y = fromY + (int) ((long) (toY - fromY) * step / steps);
                         runtime.input.pin(rawX(x), rawY(y));
                         if (step < steps) return null;
                         waitUntilTick = tick + 1;
@@ -351,6 +355,7 @@ final class MouseCommands extends ClientCommands {
         if (screen == null && mc.thePlayer == null) throw new CommandException("no_screen", "nothing to scroll");
         int guiX = at ? intArg(args, "x") : 0;
         int guiY = at ? intArg(args, "y") : 0;
+        if (at) requireOnScreen(screen, guiX, guiY);
         int settleTicks = intArg(args, "settle-ticks");
         List<GuiSlot> lists = screen == null ? new ArrayList<>() : GuiLists.guiSlots(screen);
         List<String> withNames = new ArrayList<>();

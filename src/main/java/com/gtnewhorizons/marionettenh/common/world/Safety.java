@@ -17,6 +17,8 @@ import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.WorldEvent;
 
+import com.gtnewhorizons.marionettenh.network.CommandException;
+
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -74,6 +76,13 @@ public final class Safety {
 
     public static Object run(Map<String, Object> args) {
         EntityPlayerMP player = WorldTools.player(args);
+        // Health alone brings them back only on the server, and the client stays a corpse that can't move
+        if (!player.isEntityAlive()) {
+            throw new CommandException(
+                "dead",
+                player.getCommandSenderName()
+                    + " is dead and has to respawn first: marionette click-at --text Respawn, then safe again");
+        }
         MinecraftServer server = MinecraftServer.getServer();
         int radius = ((Long) args.get("radius")).intValue();
         boolean fly = !Boolean.FALSE.equals(args.get("fly"));

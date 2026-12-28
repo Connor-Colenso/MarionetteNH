@@ -103,6 +103,9 @@ class PlayScriptTest {
         assertEquals(Arrays.asList("sprint"), one("go 10 -5 sprint").keys);
         assertTrue(one("release").keys.isEmpty());
         bad("slot 9", "0 to 8");
+        bad("slot 2.7", "0 to 8");
+        bad("turn 1e10 0", "3600");
+        bad("turn 0 1e39", "3600");
         bad("wait 1.5", "whole number");
         bad("wait -1", "whole number");
         bad("go 1 2 fast", "sprint or sneak");

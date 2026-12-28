@@ -331,6 +331,7 @@ def verify_world_tools():
 
     mods = must("mods", "--filter", "marionettenh")
     check(mods.get("count") == 1 and mods["mods"][0]["version"], "mods lists this mod")
+    check(must("mods", "--filter", "^marionettenh$").get("count") == 1, "and its filter can match the whole id")
     info = must("class-info", "--name", "com.gtnewhorizons.marionettenh.MarionetteNH", "--member", "preInit")
     check(info.get("jar") and any("preInit" in m for m in info.get("methods", [])), "class-info reads a loaded class")
     found = must("items", "--search", "^Stick$")
@@ -929,6 +930,7 @@ def verify_responsive():
     verify_bind()
     verify_restore_place()
     verify_hurt()
+    verify_limits()
     verify_targeted_clicks()
     verify_play()
 
@@ -1037,6 +1039,20 @@ def verify_hurt():
     hit = must("hurt", "--amount", 2)
     check(hit.get("taken") and hit["healthBefore"] - hit["health"] == 2, f"hurt takes health off ({hit})")
     must("safe")
+
+
+def verify_limits():
+    """Things that used to hang the client for good, or leave it broken."""
+    far = mar("play", "--steps", "turn 1e10 0")
+    check(code_of(far) == "bad_args", f"play refuses to turn for ever ({code_of(far)})")
+    must("key", "--key", "E", "--sync")
+    off = mar("drag", "--x", 600000000, "--y", 100, "--x2", 200, "--y2", 100)
+    check(code_of(off) == "bad_args", f"drag refuses a point far off the screen ({code_of(off)})")
+    must("close")
+    must("tick-freeze")
+    stats = must("perf", "--seconds", 1).get("server", {})
+    must("tick-unfreeze")
+    check(stats.get("ticksSampled") == 0, f"perf has no ticks from a frozen server ({stats})")
 
 
 def verify_targeted_clicks():

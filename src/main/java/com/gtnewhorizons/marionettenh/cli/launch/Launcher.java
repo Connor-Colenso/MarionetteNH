@@ -1003,6 +1003,8 @@ public final class Launcher {
     public static Map<String, Object> waitReady(File gameDir, long deadline, Process process, Runnable eachPoll,
         LoadWatch watch, long since) throws InterruptedException {
         String why = "no control file in " + gameDir;
+        // Always asks once, or --timeout 0 calls a game that's up not running
+        deadline = Math.max(deadline, System.currentTimeMillis() + 1000);
         while (System.currentTimeMillis() < deadline) {
             Map<String, Object> stopped = loadStopped(gameDir, process, since);
             if (stopped != null) return stopped;

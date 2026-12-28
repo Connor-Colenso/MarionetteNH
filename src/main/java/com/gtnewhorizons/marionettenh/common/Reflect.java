@@ -1,5 +1,6 @@
 package com.gtnewhorizons.marionettenh.common;
 
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -58,6 +59,34 @@ public final class Reflect {
             }
         }
         return null;
+    }
+
+    /** The first method with this name that takes these arguments. The same name can mean others in a subclass. */
+    public static Method methodTaking(Object target, String name, Object... arguments) {
+        for (Method method : methods(target.getClass())) {
+            if (!method.getName()
+                .equals(name) || !takes(method.getParameterTypes(), arguments)) continue;
+            try {
+                method.setAccessible(true);
+                return method;
+            } catch (RuntimeException e) {
+                // as above
+            }
+        }
+        return null;
+    }
+
+    private static boolean takes(Class<?>[] types, Object[] arguments) {
+        if (types.length != arguments.length) return false;
+        for (int i = 0; i < types.length; i++) {
+            if (arguments[i] == null ? types[i].isPrimitive()
+                : !MethodType.methodType(types[i])
+                    .wrap()
+                    .returnType()
+                    .isInstance(arguments[i]))
+                return false;
+        }
+        return true;
     }
 
     public static Field field(Class<?> owner, String... names) {
