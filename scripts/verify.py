@@ -931,6 +931,8 @@ def verify_responsive():
     verify_restore_place()
     verify_hurt()
     verify_limits()
+    if has_mod("appliedenergistics2"):
+        verify_ae2()
     verify_targeted_clicks()
     verify_play()
 
@@ -1053,6 +1055,46 @@ def verify_limits():
     stats = must("perf", "--seconds", 1).get("server", {})
     must("tick-unfreeze")
     check(stats.get("ticksSampled") == 0, f"perf has no ticks from a frozen server ({stats})")
+
+
+def has_mod(mod):
+    return bool(must("mods", "--filter", f"^{mod}$").get("mods"))
+
+
+def verify_ae2():
+    """ae-network, ae-pattern and ae-craft, on a network of five blocks in the air."""
+    me = must("state").get("player") or {}
+    x, y, z = math.floor(me["x"]) + 3, 225, math.floor(me["z"])
+    blocks = {(0, 0, 0): "CreativeEnergyCell", (1, 0, 0): "Drive", (0, 1, 0): "Interface",
+              (0, 2, 0): "MolecularAssembler", (0, 0, 1): "CraftingStorage@1"}
+
+    def at(dx, dy, dz):
+        return ["--x", x + dx, "--y", y + dy, "--z", z + dz]
+
+    def place(dx, dy, dz, block):
+        must("fill", *at(dx, dy, dz), "--x2", x + dx, "--y2", y + dy, "--z2", z + dz, "--block", block)
+
+    try:
+        for spot, block in blocks.items():
+            place(*spot, "appliedenergistics2:tile.Block" + block)
+        must("inv-set", *at(1, 0, 0), "--slot", 0, "--item", "appliedenergistics2:item.ItemBasicStorageCell.4k")
+        must("wait-for", "--ticks", 20)
+        put = must("ae-network", *at(1, 0, 0), "--insert", "minecraft:log", "--count", 40)
+        check(put.get("inserted", {}).get("count") == 40 and put.get("nodes") == 5,
+              f"ae-network sees the network and puts items in ({put.get('nodes')} nodes, {put.get('inserted')})")
+        none = mar("ae-craft", *at(1, 0, 0), "--item", "minecraft:planks", "--count", 8)
+        check(code_of(none) == "no_pattern", f"ae-craft says when nothing makes it ({code_of(none)})")
+        must("ae-pattern", *at(0, 1, 0), "--in", "minecraft:log", "--out", "minecraft:planks", "--crafting")
+        must("wait-for", "--ticks", 20)
+        made = mar("ae-craft", *at(1, 0, 0), "--item", "minecraft:planks", "--count", 8, "--wait")
+        stored = must("ae-network", *at(1, 0, 0), "--filter", "planks")["items"]["stored"]
+        check(made.get("ok") and stored and stored[0]["count"] >= 8, f"ae-craft --wait has it crafted ({stored})")
+        short = mar("ae-craft", *at(1, 0, 0), "--item", "minecraft:planks", "--count", 4000)
+        check(code_of(short) == "missing_items", f"and says what's missing ({code_of(short)})")
+    finally:
+        for spot in blocks:
+            place(*spot, "minecraft:air")
+        must("entities", "--kill", "--class", "EntityItem")
 
 
 def verify_targeted_clicks():

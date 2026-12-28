@@ -1864,6 +1864,92 @@ Returns: material, small, placed, skipped, the block and meta at x, y, z, and na
 marionette gt-ores --material Copper --x 0 --y 10 --z 0 --x2 15 --y2 20 --z2 15
 ```
 
+## Applied Energistics 2
+
+### `ae-network`
+
+An ME network from any block on it, without opening a terminal: machines, power, what's stored, patterns and crafting CPUs with what each job still waits for. Can put items in and take them out too.
+
+MCP tool: `ae_network`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x of anything on the network. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--side` | down \| up \| north \| south \| west \| east | no |  | The part on this side of a cable, when it's on another network than the cable. |
+| `--filter` | string | no |  | Only list stored things and patterns whose id@meta matches this regex. |
+| `--limit` | integer | no | `20` | The most to list of each. |
+| `--insert` | string | no |  | First put count of this item in, modid:name@meta, as a machine on it would. |
+| `--extract` | string | no |  | First take count of this item out. It's gone, not handed to anybody. |
+| `--count` | integer | no | `1` | How many to insert or extract. |
+
+Give at most one of `insert`, `extract`.
+
+Returns: nodes, machines by class with how many are active, booting, controller, power, items and fluids (types and stored), patterns (count and list with in and out) and cpus. A busy CPU has making, remaining, active (what it waits for from machines), pending (what it hasn't sent out yet) and storage. inserted or extracted says how many went.
+
+```bash
+marionette ae-network --x 10 --y 4 --z 10 --filter iron
+```
+
+### `ae-pattern`
+
+Encode a pattern and put it in an ME interface, with no pattern terminal and no blank patterns.
+
+MCP tool: `ae_pattern`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x of anything on the network. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--side` | down \| up \| north \| south \| west \| east | no |  | The part on this side of a cable, when it's on another network than the cable. |
+| `--in` | string | no |  | What goes in, comma separated as modid:name@meta*count. With crafting the grid row by row, - for an empty slot. |
+| `--out` | string | no |  | What comes out, the same way. The main output first. |
+| `--crafting` | boolean | no | `false` | A crafting table recipe for a molecular assembler, not a processing one. |
+| `--substitute` | boolean | no | `false` | Allow ore dictionary substitutes. |
+| `--clear` | boolean | no | `false` | Take every pattern out of the interface instead. |
+
+Returns: slot, in and out as AE2 read them. Fails with bad_pattern when no recipe matches, and full when there is no free slot. cleared with clear.
+
+```bash
+marionette ae-pattern --x 10 --y 4 --z 10 --in minecraft:log --out minecraft:planks*4 --crafting
+```
+
+### `ae-craft`
+
+Order something from an ME network's autocrafting, as a terminal would, and optionally wait for it.
+
+MCP tool: `ae_craft`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--x` | integer | no |  | Block x of anything on the network. Default is what the crosshair is on. |
+| `--y` | integer | no |  | Block y. |
+| `--z` | integer | no |  | Block z. |
+| `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--side` | down \| up \| north \| south \| west \| east | no |  | The part on this side of a cable, when it's on another network than the cable. |
+| `--item` | string | yes |  | What to craft, modid:name@meta. Some pattern on the network has to make it. |
+| `--count` | integer | no | `1` | How many. |
+| `--cpu` | string | no |  | The name of the crafting CPU to use. Default is whichever AE2 picks. |
+| `--plan` | boolean | no | `false` | Only work the plan out, don't start it. |
+| `--wait` | boolean | no | `false` | Wait until it's done. |
+| `--timeout` | number | no | `60` | Give up waiting after this many seconds. The job goes on. |
+
+Returns: making, bytes, plan (each item with fromStorage and toCraft), then enough with plan, or started, done and ms. Fails with no_pattern, missing_items, no_cpu, cancelled, cpu_gone, or timeout with the busy cpus and what they wait for.
+
+```bash
+marionette ae-craft --x 10 --y 4 --z 10 --item minecraft:piston --count 16 --wait
+```
+
 ## Quests
 
 ### `quests`

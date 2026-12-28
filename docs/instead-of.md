@@ -8,6 +8,8 @@ The usual way of doing something in a GTNH dev setup, and the command that does 
 | `setBlock` loops to build a test multiblock | `gt-place`, `gt-build`, `gt-machine` |
 | reading a save's NBT to see why a machine stopped | `gt-machine --check` in the loaded world |
 | powering and filling a machine by hand to test a recipe | `gt-feed --item ... --fluid ... --fix --run` |
+| clicking through an ME terminal to see what's stored or order a craft | `ae-network`, `ae-craft --item ... --wait` |
+| encoding patterns in a pattern terminal | `ae-pattern --in ... --out ... --crafting` |
 | `javap` on pack jars | `class-info`, mixins included |
 | a six minute launch that dies with NoSuchFieldError because a branch jar is newer or older than the pack | `link-scan --inject <jars>` first, a few seconds |
 | singleplayer tests to show server code never calls client only code, which they can't (singleplayer strips nothing) | `side-check` in the mod's repo, offline in seconds, `--diff origin/master...` for a review |

@@ -53,6 +53,7 @@ import com.gtnewhorizons.marionettenh.common.world.TickWarp;
 import com.gtnewhorizons.marionettenh.common.world.UseItem;
 import com.gtnewhorizons.marionettenh.common.world.Weather;
 import com.gtnewhorizons.marionettenh.common.world.WorldTools;
+import com.gtnewhorizons.marionettenh.compat.ae2.AeNetworks;
 import com.gtnewhorizons.marionettenh.compat.betterquesting.QuestCommands;
 import com.gtnewhorizons.marionettenh.compat.forgemultipart.Multiparts;
 import com.gtnewhorizons.marionettenh.compat.gregtech.GtFeed;
@@ -100,6 +101,9 @@ public final class ServerCommands {
         h.put("gt-feed", this::gtFeed);
         h.put("oc-analyze", this::ocAnalyze);
         h.put("oc-call", this::ocCall);
+        h.put("ae-network", args -> AeNetworks.network(Chunks.tile(args), args));
+        h.put("ae-pattern", args -> AeNetworks.pattern(Chunks.tile(args), args));
+        h.put("ae-craft", args -> AeNetworks.craft(Chunks.tile(args), args));
         h.put("redstone", Redstone::run);
         h.put("inv", asLoaded(Inventories::list));
         h.put("inv-set", Inventories::set);

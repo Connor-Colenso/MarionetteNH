@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.gtnewhorizons.marionettenh.command.table.ActSpecs;
+import com.gtnewhorizons.marionettenh.command.table.Ae2Specs;
 import com.gtnewhorizons.marionettenh.command.table.CodeSpecs;
 import com.gtnewhorizons.marionettenh.command.table.DumpSpecs;
 import com.gtnewhorizons.marionettenh.command.table.GregTechSpecs;
@@ -31,6 +32,7 @@ public final class CommandTable {
     public static final String TIME = "Time";
     public static final String WORLD = "World";
     public static final String GREGTECH = "GregTech";
+    public static final String AE2 = "Applied Energistics 2";
     public static final String CODE = "Code";
     public static final String PROFILE = "Profile";
     public static final String DUMP = "Dump";
@@ -60,6 +62,7 @@ public final class CommandTable {
         all.addAll(TimeSpecs.ALL);
         all.addAll(WorldSpecs.ALL);
         all.addAll(GregTechSpecs.ALL);
+        all.addAll(Ae2Specs.ALL);
         all.addAll(QuestSpecs.ALL);
         all.addAll(CodeSpecs.ALL);
         all.addAll(ProfileSpecs.ALL);

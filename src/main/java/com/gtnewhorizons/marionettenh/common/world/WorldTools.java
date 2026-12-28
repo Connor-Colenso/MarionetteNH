@@ -381,7 +381,7 @@ public final class WorldTools {
 
     // ---- give ----
 
-    static ItemStack stack(String key, int count, String nbt) {
+    public static ItemStack stack(String key, int count, String nbt) {
         int at = key.lastIndexOf('@');
         String name = at < 0 ? key : key.substring(0, at);
         int meta = 0;

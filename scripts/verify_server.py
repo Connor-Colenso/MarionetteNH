@@ -132,6 +132,43 @@ def test_tools(sx, sz):
     clear()
 
 
+def test_ae2(x, z):
+    """A processing pattern into a chest, with what a machine would make handed back by ae-network."""
+    y = 200
+    blocks = {(0, 0, 0): "appliedenergistics2:tile.BlockCreativeEnergyCell", (1, 0, 0): "appliedenergistics2:tile.BlockDrive",
+              (0, 1, 0): "appliedenergistics2:tile.BlockInterface", (0, 0, 1): "appliedenergistics2:tile.BlockCraftingStorage@1",
+              (0, 2, 0): "minecraft:chest"}
+    at = lambda dx, dy, dz: ["--x", x + dx, "--y", y + dy, "--z", z + dz]
+    place = lambda dx, dy, dz, block: must("fill", *at(dx, dy, dz), "--x2", x + dx, "--y2", y + dy, "--z2", z + dz, "--block", block)
+    # Nobody is on, and a network with no ticks never comes up
+    must("chunk-load", "--x", x, "--z", z, "--radius", 1)
+    try:
+        for spot, block in blocks.items():
+            place(*spot, block)
+        must("inv-set", *at(1, 0, 0), "--slot", 0, "--item", "appliedenergistics2:item.ItemBasicStorageCell.4k")
+        must("ae-pattern", *at(0, 1, 0), "--in", "minecraft:cobblestone*10", "--out", "minecraft:stone*10")
+        must("wait-for", "--ticks", 20, "--timeout", 30)
+        must("ae-network", *at(1, 0, 0), "--insert", "minecraft:cobblestone", "--count", 20)
+        made = []
+        order = threading.Thread(target=lambda: made.append(
+            mar("ae-craft", *at(1, 0, 0), "--item", "minecraft:stone", "--count", 20, "--wait", "--timeout", 30)))
+        order.start()
+        until = time.time() + 20
+        while time.time() < until and sum((s["item"] or {}).get("count", 0) for s in must("inv", *at(0, 2, 0)).get("slots", [])) < 20:
+            pass
+        busy = (must("ae-network", *at(1, 0, 0)).get("cpus") or [{}])[0]
+        check(busy.get("busy") is True and busy.get("active") == [{"item": "minecraft:stone@0", "count": 20}],
+              f"ae-network says what a crafting CPU waits for ({busy.get('active')})")
+        must("ae-network", *at(1, 0, 0), "--insert", "minecraft:stone", "--count", 20)
+        order.join()
+        check(made and made[0].get("ok") and made[0]["result"].get("done"), f"ae-craft --wait ends when it comes back ({json.dumps(made)[:300]})")
+    finally:
+        for spot in blocks:
+            place(*spot, "minecraft:air")
+        must("chunk-load", "--x", x, "--z", z, "--radius", 1, "--release")
+        must("entities", "--kill", "--class", "EntityItem", *at(0, 0, 0))
+
+
 def main():
     global args
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -252,6 +289,9 @@ def main():
         must("wait-for", "--ticks", 10, "--timeout", 30)
         ran = must("gt-feed", "--x", mx, "--y", y, "--z", sz, "--item", "minecraft:cobblestone", "--run", "--timeout", 30)
         check(ran.get("run", {}).get("finished") is True, f"a whole recipe runs on a server ({ran.get('run')})")
+
+    if must("mods", "--filter", "^appliedenergistics2$").get("mods"):
+        test_ae2(sx + 40, sz)
 
     if args.quit:
         must("quit")
