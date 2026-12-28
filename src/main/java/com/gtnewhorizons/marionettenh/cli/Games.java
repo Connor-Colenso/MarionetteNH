@@ -217,6 +217,17 @@ final class Games {
         }
     }
 
+    /** The folder of the dedicated server on this machine that players join on that port, or null. */
+    static File serverOn(long port) {
+        for (GameRegistry.Entry entry : GameRegistry.list()) {
+            Map<?, ?> hello = hello(entry.gameDir);
+            if (hello != null && hello.get("serverPort") instanceof Number number && number.longValue() == port) {
+                return entry.gameDir;
+            }
+        }
+        return null;
+    }
+
     private static String key(File folder) {
         try {
             return folder.getCanonicalPath();

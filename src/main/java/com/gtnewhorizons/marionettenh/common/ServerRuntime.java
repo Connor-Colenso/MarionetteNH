@@ -142,6 +142,9 @@ public final class ServerRuntime {
         Clock.stamp(out);
         out.put("idle", idle.describe());
         out.put("players", (long) players);
+        MinecraftServer server = MinecraftServer.getServer();
+        // How a client's CLI finds the server that client is on
+        if (server != null) out.put("serverPort", (long) server.getPort());
         long lastPump = dispatcher.lastPumpMs();
         out.put("serverThreadRunning", lastPump != 0);
         long age = lastPump == 0 ? -1 : System.currentTimeMillis() - lastPump;

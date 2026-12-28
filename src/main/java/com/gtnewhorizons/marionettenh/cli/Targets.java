@@ -17,6 +17,7 @@ import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.IdleClosed;
 import com.gtnewhorizons.marionettenh.command.LogReader;
+import com.gtnewhorizons.marionettenh.command.ServerForward;
 
 /**
  * Which game a command goes to, and one open connection per game. A command can be aimed with @client, @server or
@@ -225,11 +226,41 @@ final class Targets implements Closeable {
             }
             if ("hotswap".equals(spec.name)) return hotswap(gameDir, spec, args);
             Map<String, Object> reply = callGame(gameDir, spec, args);
+            ServerForward forward = ServerForward.take(reply);
+            if (forward != null) {
+                Map<String, Object> fromServer = onItsServer(spec, forward, reply);
+                if (fromServer != null) return fromServer;
+            }
             if (wantsContext(spec.name, reply)) addContext(gameDir, reply);
             return reply;
         } catch (IOException e) {
             return Launcher.failure("internal", String.valueOf(e));
         }
+    }
+
+    /**
+     * Runs a client's command on the dedicated server it's playing on, when that one has Marionette too. Null when
+     * there's no such server, and a refusal when it's another session's.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> onItsServer(CommandSpec spec, ServerForward forward, Map<String, Object> clientReply)
+        throws IOException, InterruptedException {
+        if (!spec.onDedicated) return null;
+        File serverDir = Games.serverOn(forward.port);
+        if (serverDir == null) {
+            Map<String, Object> error = (Map<String, Object>) clientReply.get("error");
+            error.put(
+                "message",
+                error.get("message") + ". This client is on a server on port "
+                    + forward.port
+                    + ", but no Marionette answers for that one");
+            return null;
+        }
+        Map<String, Object> refused = Owners.check(serverDir, caller, takeOver, spec.name);
+        if (refused != null) return refused;
+        Map<String, Object> reply = callGame(serverDir, spec, forward.args);
+        reply.put("ranOn", serverDir.getPath());
+        return reply;
     }
 
     /** Failures that say nothing about where the player is, or come from a game that can't answer anyway. */

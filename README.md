@@ -191,7 +191,9 @@ bin/marionette state --fields screen,player.target.block
 
 `@client`, `@server` or `@<game folder>` in front of a command picks the game, so a server and its client can be driven
 side by side without juggling `--dir`. In a session it goes at the start of a line, and `use @server` changes where
-lines without one go. MCP tools take it as `target`.
+lines without one go. MCP tools take it as `target`. A client playing on a server on the
+same machine passes on what only a server can do (`tp`, `give`, `fill`, `peek` and so on) by itself, and the reply says
+`ranOn`.
 
 ```bash
 bin/marionette @server launch --task runServer

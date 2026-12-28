@@ -2,6 +2,10 @@ package com.gtnewhorizons.marionettenh.client;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketAddress;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -61,6 +65,7 @@ import com.gtnewhorizons.marionettenh.command.Json;
 import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.LogTail;
 import com.gtnewhorizons.marionettenh.command.PixelCount;
+import com.gtnewhorizons.marionettenh.command.ServerForward;
 import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.command.WorldNames;
@@ -222,9 +227,33 @@ public final class GameCommands {
     /** How long a pause may last under a command waiting on the server before it counts as stuck, not a blip. */
     private static final long PAUSE_GRACE_MS = 2_000;
 
+    /**
+     * On a server on this same machine, what the CLI needs to run the command there instead: its port, and the
+     * arguments with this player and what they're looking at filled in. Null anywhere else.
+     */
+    private Map<String, Object> forServer(Map<String, Object> args) {
+        if (mc.theWorld == null || mc.getNetHandler() == null) return null;
+        SocketAddress address = mc.getNetHandler()
+            .getNetworkManager()
+            .getSocketAddress();
+        if (!(address instanceof InetSocketAddress inet) || inet.getAddress() == null) return null;
+        try {
+            if (!inet.getAddress()
+                .isLoopbackAddress() && NetworkInterface.getByInetAddress(inet.getAddress()) == null) return null;
+        } catch (SocketException e) {
+            return null;
+        }
+        Map<String, Object> forward = map("port", (long) inet.getPort());
+        forward.put("args", args);
+        return map(ServerForward.KEY, forward);
+    }
+
     private Deferred server(String name, Map<String, Object> args) {
         if (!mc.isSingleplayer() || MinecraftServer.getServer() == null || mc.theWorld == null) {
-            throw new CommandException("no_server", name + " needs a singleplayer world or a dedicated server");
+            throw new CommandException(
+                "no_server",
+                name + " needs a singleplayer world or a dedicated server",
+                forServer(args));
         }
         if (mc.isGamePaused()) {
             throw new CommandException(
