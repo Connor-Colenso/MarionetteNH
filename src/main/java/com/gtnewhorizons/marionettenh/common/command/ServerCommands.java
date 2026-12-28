@@ -43,6 +43,7 @@ import com.gtnewhorizons.marionettenh.common.world.ChunkLoading;
 import com.gtnewhorizons.marionettenh.common.world.ChunkTools;
 import com.gtnewhorizons.marionettenh.common.world.Chunks;
 import com.gtnewhorizons.marionettenh.common.world.Coordinates;
+import com.gtnewhorizons.marionettenh.common.world.Hurt;
 import com.gtnewhorizons.marionettenh.common.world.Inventories;
 import com.gtnewhorizons.marionettenh.common.world.PlayerInfo;
 import com.gtnewhorizons.marionettenh.common.world.Redstone;
@@ -82,6 +83,7 @@ public final class ServerCommands {
         h.put("safe", Safety::run);
         h.put("player", PlayerInfo::run);
         h.put("drop-connection", DropConnection::run);
+        h.put("hurt", Hurt::run);
         h.put("tick-warp", TickWarp::run);
         h.put("use-item", UseItem::run);
         h.put("block", asLoaded(this::block));

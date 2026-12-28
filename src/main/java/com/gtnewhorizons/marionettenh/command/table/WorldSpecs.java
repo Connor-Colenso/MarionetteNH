@@ -115,6 +115,34 @@ public final class WorldSpecs {
             .example("marionette drop-connection")
             .build(),
         CommandSpec.of(
+            "hurt",
+            CommandTable.WORLD,
+            "Damage or kill a player through the game's own damage code, armour, charms, graves and all. For death and"
+                + " respawn bugs. The game's /kill only works on whoever sends it, and only for an operator.")
+            .arg(string("player", "Player name. Default is the only player on."))
+            .arg(number("amount", "Half hearts, before armour. Left out, enough to kill."))
+            .arg(
+                choice(
+                    "source",
+                    "What did it. Creative players only take outOfWorld, the void, which nothing protects from.",
+                    "outOfWorld",
+                    "generic",
+                    "fall",
+                    "lava",
+                    "onFire",
+                    "drown",
+                    "starve",
+                    "magic",
+                    "wither",
+                    "cactus").def("outOfWorld"))
+            .returns(
+                "player, source, taken, healthBefore, health and dead. taken is false when something cancelled it, as the"
+                    + " game does for 3 seconds after joining or respawning, except for fall and outOfWorld. A dead"
+                    + " player's client opens the death screen, click-at --text Respawn leaves it.")
+            .onDedicated()
+            .example("marionette hurt --source fall --amount 5")
+            .build(),
+        CommandSpec.of(
             "chunk-load",
             CommandTable.WORLD,
             "Hold chunks loaded with a Forge chunk ticket, so machines keep running on a server with nobody online."

@@ -25,6 +25,7 @@ The usual way of doing something in a GTNH dev setup, and the command that does 
 | a hand rolled PNG decoder to check a colour is on screen | `screenshot --count x0,y0,x1,y1 --rgb-min r,g,b --rgb-max r,g,b` |
 | rain or nightfall spoiling a batch of screenshots | `weather --set clear --time 6000` (holds by default) |
 | a player logged in so machines on a server keep ticking (an empty dimension stops a minute after it empties) | `chunk-load --x .. --z .. --radius 1`, `--release` when done |
+| `/kill` as an operator, a cliff or lava to test a death or a respawn | `hurt`, `hurt --source fall --amount 5` |
 | flying off and waiting to see what a chunk unload does | `chunk --x .. --z .. --unload`, it says what loaded the chunk again, with the stack |
 | relogging to see what a chunk resend does to multiparts | `chunk --resend` |
 | changing the controls by hand to reproduce someone's bug | `bind --action attack --key F`, `bind --undo` |

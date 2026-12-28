@@ -928,6 +928,7 @@ def verify_responsive():
     verify_chunk()
     verify_bind()
     verify_restore_place()
+    verify_hurt()
     verify_targeted_clicks()
     verify_play()
 
@@ -1027,6 +1028,15 @@ def verify_restore_place():
     back = must("restore", "--name", "verify_place")
     check(back.get("from") == [x + 2, 230, z], f"restore goes back to its own place ({back.get('from')})")
     must("fill", *box, "--block", "air")
+
+
+def verify_hurt():
+    """hurt, without dying, on a player safe has made creative."""
+    refused = mar("hurt", "--source", "fall", "--amount", 2)
+    check(code_of(refused) == "creative", f"hurt says creative players don't take a fall ({code_of(refused)})")
+    hit = must("hurt", "--amount", 2)
+    check(hit.get("taken") and hit["healthBefore"] - hit["health"] == 2, f"hurt takes health off ({hit})")
+    must("safe")
 
 
 def verify_targeted_clicks():

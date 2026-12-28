@@ -1162,6 +1162,26 @@ Returns: player, window (the container class they had open) and closed. In singl
 marionette drop-connection
 ```
 
+### `hurt`
+
+Damage or kill a player through the game's own damage code, armour, charms, graves and all. For death and respawn bugs. The game's /kill only works on whoever sends it, and only for an operator.
+
+MCP tool: `hurt`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--player` | string | no |  | Player name. Default is the only player on. |
+| `--amount` | number | no |  | Half hearts, before armour. Left out, enough to kill. |
+| `--source` | outOfWorld \| generic \| fall \| lava \| onFire \| drown \| starve \| magic \| wither \| cactus | no | `outOfWorld` | What did it. Creative players only take outOfWorld, the void, which nothing protects from. |
+
+Returns: player, source, taken, healthBefore, health and dead. taken is false when something cancelled it, as the game does for 3 seconds after joining or respawning, except for fall and outOfWorld. A dead player's client opens the death screen, click-at --text Respawn leaves it.
+
+```bash
+marionette hurt --source fall --amount 5
+```
+
 ### `chunk-load`
 
 Hold chunks loaded with a Forge chunk ticket, so machines keep running on a server with nobody online. A dimension with no players and no tickets stops ticking entities and tile entities a minute after it empties, and one ticket keeps every loaded chunk in that dimension ticking. Tickets are saved with the world and come back after a restart, until released.

@@ -1,5 +1,6 @@
 package com.gtnewhorizons.marionettenh.client.command;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -8,6 +9,8 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 import com.gtnewhorizons.marionettenh.client.ClientRuntime;
+import com.gtnewhorizons.marionettenh.command.ArgSpec;
+import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.common.command.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.inspect.PeekWait;
 import com.gtnewhorizons.marionettenh.log.LogReader;
@@ -53,7 +56,7 @@ final class WaitCommands extends ClientCommands {
         long stuckMs = CommonCommands.stuckMs(args);
         long deadline = System.currentTimeMillis() + (long) (((Number) args.get("timeout")).doubleValue() * 1000);
         long started = System.currentTimeMillis();
-        String description = Json.write(args);
+        String description = asked(args);
         return (Deferred) phase -> {
             if (phase != Phase.RENDER_START && phase != Phase.CLIENT_END) return null;
             if (condition.holds()) {
@@ -80,6 +83,15 @@ final class WaitCommands extends ClientCommands {
             }
             return null;
         };
+    }
+
+    /** The arguments that were given, without the defaults filled in for the rest. */
+    private static String asked(Map<String, Object> args) {
+        Map<String, Object> given = new LinkedHashMap<>(args);
+        for (ArgSpec arg : CommandTable.get("wait-for").args) {
+            if (arg.defaultValue != null && arg.defaultValue.equals(given.get(arg.name))) given.remove(arg.name);
+        }
+        return Json.write(given);
     }
 
     Condition condition(Map<String, Object> args) {
