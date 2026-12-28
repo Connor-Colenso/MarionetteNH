@@ -1,9 +1,12 @@
 package com.gtnewhorizons.marionettenh.compat.opencomputers;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +17,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizons.marionettenh.network.CommandException;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.Event;
@@ -64,9 +68,12 @@ public final class OcCommands {
     }
 
     /** Calls a callback on the environment OpenComputers would give a computer for this block face. */
-    public static Map<String, Object> call(World world, int x, int y, int z, ForgeDirection side, String name)
-        throws ReflectiveOperationException {
+    public static Map<String, Object> call(World world, int x, int y, int z, ForgeDirection side, String name,
+        String json) throws ReflectiveOperationException {
         requireOc();
+        Object arguments = arguments(json);
+        List<Object> signals = new ArrayList<>();
+        Object context = context(signals);
         Class<?> driverApi = Class.forName("li.cil.oc.api.Driver");
         Object driver = driverApi
             .getMethod("driverFor", World.class, int.class, int.class, int.class, ForgeDirection.class)
@@ -94,15 +101,98 @@ public final class OcCommands {
                     "environment",
                     candidate.getClass()
                         .getName());
-                // Context and arguments are left null, so only callbacks that ignore them can be called this way.
-                out.put("result", plain(method.invoke(candidate, null, null)));
+                try {
+                    out.put("result", plain(asLua(method.invoke(candidate, context, arguments))));
+                } catch (InvocationTargetException e) {
+                    // What a script on a computer would get as its error
+                    Throwable thrown = e.getCause();
+                    throw new CommandException(
+                        "callback_error",
+                        name + " threw " + (thrown.getMessage() == null ? thrown : thrown.getMessage()),
+                        Collections.singletonMap("exception", String.valueOf(thrown)));
+                }
             }
         }
         if (!out.containsKey("result")) {
             throw new CommandException("not_found", "no callback " + name + ", the block has " + callbacks);
         }
+        if (!signals.isEmpty()) out.put("signals", signals);
         out.put("callbacks", callbacks);
         return out;
+    }
+
+    /** The JSON list as a computer would pass it. */
+    private static Object arguments(String json) throws ReflectiveOperationException {
+        Object parsed;
+        try {
+            parsed = json == null ? new ArrayList<>() : Json.parse(json);
+        } catch (RuntimeException e) {
+            throw new CommandException("bad_args", "args isn't JSON: " + e.getMessage());
+        }
+        if (!(parsed instanceof List<?>list)) {
+            throw new CommandException("bad_args", "args is a JSON list, such as '[1, \"minecraft:stone\"]'");
+        }
+        Object[] values = new Object[list.size()];
+        for (int i = 0; i < values.length; i++) values[i] = table(list.get(i));
+        // Its constructor takes a Scala sequence
+        Class<?> predef = Class.forName("scala.Predef$");
+        Object seq = predef.getMethod("wrapRefArray", Object[].class)
+            .invoke(
+                predef.getField("MODULE$")
+                    .get(null),
+                (Object) values);
+        return Class.forName("li.cil.oc.server.machine.ArgumentsImpl")
+            .getConstructor(Class.forName("scala.collection.Seq"))
+            .newInstance(seq);
+    }
+
+    /** Lua has only tables, and a list in one counts from 1. */
+    private static Object table(Object value) {
+        if (value instanceof List<?>list) {
+            Map<Object, Object> out = new LinkedHashMap<>();
+            for (int i = 0; i < list.size(); i++) out.put((double) (i + 1), table(list.get(i)));
+            return out;
+        }
+        if (value instanceof Map<?, ?>map) {
+            Map<Object, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) out.put(entry.getKey(), table(entry.getValue()));
+            return out;
+        }
+        return value;
+    }
+
+    /** A computer that's running, belongs to nobody and is on no network. */
+    private static Object context(List<Object> signals) throws ClassNotFoundException {
+        Class<?> type = Class.forName("li.cil.oc.api.machine.Context");
+        return Proxy.newProxyInstance(
+            type.getClassLoader(),
+            new Class<?>[] { type },
+            (proxy, method, arguments) -> switch (method.getName()) {
+            case "canInteract", "isRunning" -> true;
+            case "isPaused", "start", "pause", "stop" -> false;
+            case "signal" -> {
+            List<Object> signal = new ArrayList<>();
+            signal.add(arguments[0]);
+            if (arguments[1] != null) signal.addAll((List<Object>) plain(arguments[1]));
+            signals.add(signal);
+            yield true;
+            }
+            case "hashCode" -> System.identityHashCode(proxy);
+            case "equals" -> proxy == arguments[0];
+            case "toString" -> "MarionetteComputer";
+            default -> null;
+            });
+    }
+
+    /** What a script gets: OpenComputers turns item stacks and others into tables. */
+    private static Object asLua(Object result) throws ReflectiveOperationException {
+        if (!(result instanceof Object[]values)) return result;
+        Class<?> registry = Class.forName("li.cil.oc.server.driver.Registry$");
+        return registry.getMethod("convert", Object[].class)
+            .invoke(
+                registry.getField("MODULE$")
+                    .get(null),
+                (Object) values);
     }
 
     private static boolean isCallback(Method method) {
@@ -147,6 +237,8 @@ public final class OcCommands {
         if (value == null || value instanceof Number || value instanceof Boolean || value instanceof String) {
             return value;
         }
+        // Lua strings are bytes
+        if (value instanceof byte[]bytes) return new String(bytes, StandardCharsets.UTF_8);
         if (value.getClass()
             .isArray()) {
             List<Object> list = new ArrayList<>();

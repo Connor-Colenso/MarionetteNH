@@ -290,6 +290,16 @@ def main():
         ran = must("gt-feed", "--x", mx, "--y", y, "--z", sz, "--item", "minecraft:cobblestone", "--run", "--timeout", 30)
         check(ran.get("run", {}).get("finished") is True, f"a whole recipe runs on a server ({ran.get('run')})")
 
+    if must("mods", "--filter", "^OpenComputers$").get("mods"):
+        note = ["--x", sx, "--y", 200, "--z", sz]
+        must("fill", *note, "--x2", sx, "--y2", 200, "--z2", sz, "--block", "minecraft:noteblock")
+        must("oc-call", *note, "--method", "setPitch", "--args", "[7]")
+        pitch = must("oc-call", *note, "--method", "getPitch").get("result")
+        check(pitch == [7], f"oc-call passes arguments ({pitch})")
+        wrong = mar("oc-call", *note, "--method", "setPitch", "--args", '["high"]')
+        check(not wrong.get("ok") and wrong["error"]["code"] == "callback_error", f"and says what the callback threw ({wrong.get('error')})")
+        must("fill", *note, "--x2", sx, "--y2", 200, "--z2", sz, "--block", "minecraft:air")
+
     if must("mods", "--filter", "^appliedenergistics2$").get("mods"):
         test_ae2(sx + 40, sz)
 

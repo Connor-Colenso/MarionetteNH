@@ -554,7 +554,8 @@ public final class ServerCommands {
             coordinate(args, "y"),
             coordinate(args, "z"),
             side,
-            (String) args.get("method"));
+            (String) args.get("method"),
+            (String) args.get("args"));
     }
 
     private Object gtBuild(Map<String, Object> args) throws ReflectiveOperationException {

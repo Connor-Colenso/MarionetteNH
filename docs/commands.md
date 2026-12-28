@@ -1717,7 +1717,7 @@ marionette oc-analyze --x 10 --y 4 --z 10
 
 ### `oc-call`
 
-Call a callback on the component OpenComputers gives a computer for a block face, such as getSensorInformation on a GT machine. The callback gets no context or arguments, so only ones that ignore them work.
+Call a callback on the component OpenComputers gives a computer for a block face, such as getSensorInformation on a GT machine. It runs as for a computer that is on no network, so one that needs its neighbours on it won't work.
 
 MCP tool: `oc_call`
 
@@ -1731,11 +1731,13 @@ Also works on a dedicated server.
 | `--dim` | integer | no |  | Dimension. Default is the overworld. |
 | `--side` | down \| up \| north \| south \| west \| east | no | `up` | Face the computer touches. |
 | `--method` | string | yes |  | Callback name. |
+| `--args` | string | no |  | What to pass it, a JSON list. Objects and lists in it become tables. |
 
-Returns: environment (the class that answered), result, and the callbacks the block has.
+Returns: environment (the class that answered), result as a script would see it, signals it sent the computer, and the callbacks the block has. Fails with callback_error and what it threw.
 
 ```bash
 marionette oc-call --x 10 --y 4 --z 10 --method getSensorInformation
+marionette oc-call --x 10 --y 4 --z 10 --method getStackInSlot --args '[1]'
 ```
 
 ## GregTech
