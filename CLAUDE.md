@@ -35,9 +35,11 @@ README.md explains how it works and `docs/commands.md` is the full command refer
 ## Working on Marionette itself
 
 - Java 17+ for Gradle (`JAVA_HOME`), the mod and CLI target Java 8. `./gradlew build` builds and runs the unit tests.
-- Every command is a row in `command/CommandTable.java` plus a handler (`client/GameCommands.java`, or
-  `common/ServerCommands.java` for server-thread commands). After changing the table run `./gradlew generateDocs`; a test
-  fails when `docs/commands.md` is stale.
+- Every command is a row in its group's class in `command/table/` plus a handler, listed in `client/command/GameCommands`
+  or, for server-thread commands, `common/command/ServerCommands`. After changing a row run `./gradlew generateDocs`. A
+  test fails when `docs/commands.md` is stale.
+- Code that needs another mod goes in `compat/<mod>`. The CLI jar's packages use no game classes and server code uses no
+  client ones (`PackagesTest`). README's "How it works" has the package map.
 - `./gradlew spotlessApply` before committing.
 - Game-side code must never throw out of a tick, render or FML event: a control tool must not take the game down.
   Anything that waits across frames is a `Deferred` with a deadline, and releases what it holds in `cancel()`.

@@ -19,7 +19,7 @@ import net.minecraft.client.gui.GuiMemoryErrorScreen;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.server.integrated.IntegratedServer;
 
-import com.gtnewhorizons.marionettenh.client.command.GameCommands;
+import com.gtnewhorizons.marionettenh.client.command.WorldCommands;
 import com.gtnewhorizons.marionettenh.network.CommandException;
 import com.gtnewhorizons.marionettenh.network.Dispatcher;
 
@@ -95,7 +95,7 @@ public final class Trouble implements Dispatcher.Watchdog {
         lastScreen = screen;
         String kind = kind(screen);
         // connect tries again after this one, so it isn't trouble, and stopping connect over it would end the retry
-        if (connecting && GameCommands.stillStarting(screen)) kind = null;
+        if (connecting && WorldCommands.stillStarting(screen)) kind = null;
         if (kind == null) {
             // A stalled join isn't a screen, so another screen opening doesn't end it.
             if (!isJoinStall(open)) open = null;
@@ -156,7 +156,7 @@ public final class Trouble implements Dispatcher.Watchdog {
             "screen",
             screen.getClass()
                 .getName());
-        String text = GameCommands.screenText(screen);
+        String text = WorldCommands.screenText(screen);
         if (text.length() > TEXT_LIMIT) text = text.substring(0, TEXT_LIMIT) + "...";
         // screenText falls back to the class name, which screen already says
         boolean hasText = !text.equals(

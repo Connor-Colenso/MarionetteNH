@@ -325,7 +325,7 @@ Run `safe` again after a respawn, a dimension change or a long teleport. It runs
 same in a dev run, a full pack and on a dedicated server, with no field names to get right.
 
 `python scripts/verify.py --dir run/client` runs through every command against a live game and checks the answers.
-Use it after changing anything in `client/` or `common/`, with `--gt` when GregTech is there.
+Use it after changing anything on the game's side, with `--gt` when GregTech is there.
 
 ### When it goes wrong
 
@@ -468,23 +468,33 @@ bin/marionette monitor --log "Exception|ERROR.*gregtech" --timeout 600
 
 ## How it works
 
-- `command/` is plain Java shared by the game and the CLI. `CommandTable` is the only list of commands. The CLI's help,
-  both sides' argument checks, `docs/commands.md` and the MCP tools all come from it, and a test fails when the docs go
-  stale. To add a command, add a row and a handler in `GameCommands`.
-- `server/` is the socket. It binds to loopback only and wants the token on every request. The port and token are in
-  `<game>/marionette/control.json`, written fresh each launch and removed on exit.
-- `client/` is the game side. Handlers run on the client thread, pumped from the tick and render events. Anything that
-  spans frames (a click, a hover, a wait) is a `Deferred` polled each frame. Only `hello` is answered on the socket
-  thread, so you can tell a hung client from a dead one.
-- `mixins/` is a coremod with early mixins (UniMixins, already in every GTNH pack). Right now that's one inject on
-  `TileEntityRendererDispatcher` for `render-list`, which costs a static boolean read per draw when nothing is recording,
-  and one on `MouseHelper` so `input-lock` can stop the game grabbing or warping the cursor.
-  The coremod also loads RenderDoc before the window opens when `launch --renderdoc` asks for it.
-- `agent/` is the Java agent `hotswap` loads into the game. All it does is keep the `Instrumentation` it is handed. It
-  ships in the CLI jar, which is also the agent jar.
-- `common/` is what also runs on a dedicated server. Commands that touch the world run on the server thread, pumped
-  between ticks, and from a client they go to the integrated server's thread the same way. They still answer while the
-  world is frozen.
+Everything is under `src/main/java/com/gtnewhorizons/marionettenh`:
+
+| Package | What's in it |
+| --- | --- |
+| `command` | The commands' names, arguments and help, one class per group in `command/table`. The CLI's help, both sides' argument checks, `docs/commands.md` and the MCP tools all come from it |
+| `cli` | `bin/marionette`: targets, sessions, `mcp`, `monitor`. Starting games is in `cli/launch`, `side-check` and `link-scan` in `cli/analysis` |
+| `network` | The control socket. It binds to loopback only and wants the token on every request. The port and token are in `<game>/marionette/control.json`, written fresh each launch and removed on exit |
+| `client` | The game side. `client/command` has a class per kind of command, listed in `GameCommands`. `client/input` feeds and locks the mouse and keyboard, `client/render` is RenderDoc and `render-list` |
+| `common` | What also runs on a dedicated server: `command` (listed in `ServerCommands`), `world`, `inspect` (peek, poke, watch, record), `network` (packets), `profiling`, `hotswap` and `data` (dumps, SQLite) |
+| `compat` | Everything that needs another mod, a package each. All of it is optional and checks the mod is there first |
+| `session`, `log`, `util` | Plain Java the CLI and the game share: the files that say which game is running, log reading, JSON |
+| `mixins` | A coremod with early mixins (UniMixins, already in every GTNH pack), see below |
+| `agent` | The Java agent `hotswap` loads into the game. All it does is keep the `Instrumentation` it is handed. It ships in the CLI jar, which is also the agent jar |
+
+- To add a command, add a row in its group's class in `command/table` and a handler in `GameCommands` or
+  `ServerCommands`, then run `./gradlew generateDocs`. A test fails when the docs go stale.
+- Client handlers run on the client thread, pumped from the tick and render events. Anything that spans frames (a click,
+  a hover, a wait) is a `Deferred` polled each frame. Only `hello` is answered on the socket thread, so you can tell a
+  hung client from a dead one.
+- Commands that touch the world run on the server thread, pumped between ticks, and from a client they go to the
+  integrated server's thread the same way. They still answer while the world is frozen.
+- `agent`, `cli`, `command`, `log`, `session` and `util` make up the CLI jar, so they use no game classes, and `common`
+  and `network` use nothing from `client`. `PackagesTest` checks both.
+- The mixins are an inject on `TileEntityRendererDispatcher` for `render-list`, which costs a static boolean read per draw
+  when nothing is recording, one on `MouseHelper` so `input-lock` can stop the game grabbing or warping the cursor, and
+  one on `NetworkSystem` that fixes a vanilla race which now and then left a singleplayer world loading for ever. The coremod also loads RenderDoc before the window opens when
+  `launch --renderdoc` asks for it.
 
 ### Real input
 
