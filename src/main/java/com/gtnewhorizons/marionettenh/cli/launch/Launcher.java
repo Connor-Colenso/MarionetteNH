@@ -104,6 +104,7 @@ public final class Launcher {
         if (replay) {
             File recordDir = Replay.newestRecordFolder(baseDir);
             record = recordDir == null ? null : LaunchRecord.read(recordDir);
+            if (record != null && username == null) record = Replay.asPlayerOf(baseDir, recordDir, record);
             if (record != null) {
                 replayed = new LinkedHashMap<>();
                 replayed.put(
@@ -245,7 +246,7 @@ public final class Launcher {
             java.getAbsoluteFile()
                 .getParentFile()
                 .getParentFile())
-            : record != null ? record.javaMajor : gameJavaMajor(baseDir, task);
+            : record != null ? record.javaMajor : gameJavaMajor(baseDir, command != null ? null : task);
         Object structuralResult = null;
         if (structural) {
             if (gameJava <= 8) {
@@ -335,6 +336,10 @@ public final class Launcher {
         long deadline = started + Math.min(limitMs, Math.max(0, Budget.roomMs()));
         // So a wait-for --ready that carries on from this launch knows which crash reports are this load's
         Files.write(startedFile(gameDir).toPath(), new byte[0]);
+        // One left by a game that was killed would pass for the new one's until that writes its own
+        Files.deleteIfExists(
+            ControlFile.location(gameDir)
+                .toPath());
         Process process = builder.start();
         String startedFrom = replay ? "replay" : command;
 
@@ -576,20 +581,22 @@ public final class Launcher {
         "-XX:+AllowEnhancedClassRedefinition");
 
     /**
-     * The Java version a game folder runs on: what it recorded last time, or failing that what the task's name says.
+     * The Java version a game folder runs on: what the task's name says, or failing that what it recorded last time.
      * The full pack server runs on 21, other full pack and plain run tasks on 8 unless their name has a version.
      */
     static int gameJavaMajor(File gameDir, String task) {
+        String name = task == null ? "" : task.toLowerCase();
+        java.util.regex.Matcher version = java.util.regex.Pattern.compile("(\\d{2})$")
+            .matcher(name);
+        if (version.find()) return Integer.parseInt(version.group(1));
+        // runClient21 records into the same folder, so the record may be another task's
+        if ("runclient".equals(name) || "runserver".equals(name)) return 8;
         try {
             LaunchRecord record = LaunchRecord.read(gameDir);
             if (record != null) return record.javaMajor;
         } catch (IOException e) {
             // fall back to the task name
         }
-        String name = task == null ? "" : task.toLowerCase();
-        java.util.regex.Matcher version = java.util.regex.Pattern.compile("(\\d{2})$")
-            .matcher(name);
-        if (version.find()) return Integer.parseInt(version.group(1));
         if (name.contains("fullpack") && name.contains("server")) return 21;
         return 8;
     }
@@ -1110,13 +1117,25 @@ public final class Launcher {
         long now = System.currentTimeMillis();
         // From when that launch started, or a game that crashed between the two commands would never be noticed
         long launched = startedFile(gameDir).lastModified();
-        Map<String, Object> ready = waitReady(
-            gameDir,
-            now + timeoutMs,
-            null,
-            null,
-            null,
-            launched > 0 ? Math.min(now, launched) : now);
+        long since = launched > 0 ? Math.min(now, launched) : now;
+        File log = new File(gameDir, "marionette/launch.log");
+        long[] gone = { 0 };
+        boolean[] died = { false };
+        Map<String, Object> ready = waitReady(gameDir, now + timeoutMs, null, null, new LoadWatch(log, since) {
+
+            @Override
+            Map<String, Object> failure(long at, File dir) {
+                Map<String, Object> failed = super.failure(at, dir);
+                if (failed != null || at - gone[0] < 1000) return failed;
+                // Twice in a row, as the game's own claim takes over from the launch's as it comes up
+                boolean loading = Owners.read(dir) == null || Owners.loading(dir) || portTaken(dir);
+                gone[0] = at;
+                if (loading) died[0] = false;
+                else if (died[0]) return exitedWhileLoading(log);
+                else died[0] = true;
+                return null;
+            }
+        }, since);
         Object error = ready.get("error");
         if (error instanceof Map && "not_running".equals(((Map<?, ?>) error).get("code")) && loading(gameDir)) {
             return failure(
@@ -1126,17 +1145,35 @@ public final class Launcher {
         return ready;
     }
 
+    private static Map<String, Object> exitedWhileLoading(File log) {
+        Map<String, Object> failed = failure("exited", "the launch ended before the game was up");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> error = (Map<String, Object>) failed.get("error");
+        if (log.isFile()) {
+            error.put("log", log.getPath());
+            error.put("logTail", tail(log));
+        }
+        return failed;
+    }
+
     private static File startedFile(File gameDir) {
         return new File(gameDir, "marionette/launch.started");
     }
 
-    /** The process's pid, or -1 on Java 8, which has no way to ask. */
+    /** The process's pid, or -1 on Java 8 on Windows, which has no way to ask. */
     private static long pidOf(Process process) {
         try {
             return ((Number) Process.class.getMethod("pid")
                 .invoke(process)).longValue();
         } catch (ReflectiveOperationException | RuntimeException e) {
-            return -1;
+            try {
+                java.lang.reflect.Field pid = process.getClass()
+                    .getDeclaredField("pid");
+                pid.setAccessible(true);
+                return ((Number) pid.get(process)).longValue();
+            } catch (ReflectiveOperationException | RuntimeException none) {
+                return -1;
+            }
         }
     }
 
@@ -1348,7 +1385,20 @@ public final class Launcher {
 
     // A stale control file's pid can belong to something else by now, so only ever touch a JVM
     public static boolean isJavaProcess(long pid) throws IOException, InterruptedException {
-        if (pid <= 0) return false;
+        return processName(pid).contains("java");
+    }
+
+    /** A launch's own process: this CLI, Gradle, or the shell that gradlew.bat or --command runs in. */
+    public static boolean isLauncherProcess(long pid) throws IOException, InterruptedException {
+        String name = processName(pid);
+        return name.contains("java") || name.contains("cmd.exe")
+            || name.trim()
+                .matches("(.*/)?-?(ba|z|da)?sh");
+    }
+
+    /** In lower case and empty when there's none. On Windows the whole line tasklist has for it. */
+    private static String processName(long pid) throws IOException, InterruptedException {
+        if (pid <= 0) return "";
         ProcessBuilder builder = WINDOWS ? new ProcessBuilder("tasklist", "/FI", "PID eq " + pid, "/NH")
             : new ProcessBuilder("ps", "-p", Long.toString(pid), "-o", "comm=");
         Process list = builder.redirectErrorStream(true)
@@ -1361,8 +1411,7 @@ public final class Launcher {
         }
         list.waitFor();
         return text.toString()
-            .toLowerCase()
-            .contains("java");
+            .toLowerCase();
     }
 
     public static boolean processAlive(long pid) throws IOException, InterruptedException {

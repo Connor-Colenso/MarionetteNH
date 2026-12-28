@@ -249,6 +249,24 @@ final class Replay {
             .replace("-", "");
     }
 
+    /**
+     * A record from the folder of a --username player starts that player, so in the base game it gets the name and
+     * uuid from the base's own record back.
+     */
+    static LaunchRecord asPlayerOf(File base, File recordDir, LaunchRecord record) throws IOException {
+        if (recordDir.getCanonicalFile()
+            .equals(base.getCanonicalFile())) return record;
+        LaunchRecord own = LaunchRecord.read(base);
+        if (own == null) return record;
+        List<String> player = new ArrayList<>();
+        for (String option : new String[] { "--username", "--uuid" }) {
+            int at = own.args.indexOf(option);
+            if (at < 0 || at + 1 >= own.args.size() || !record.args.contains(option)) continue;
+            player.addAll(Arrays.asList(option, own.args.get(at + 1)));
+        }
+        return record.withArgs(player);
+    }
+
     /** The recorded launch, as another player, in another folder, on another JVM, with more JVM arguments last. */
     static ProcessBuilder builder(LaunchRecord record, File gameDir, String username, File java, List<String> moreJvm)
         throws IOException {

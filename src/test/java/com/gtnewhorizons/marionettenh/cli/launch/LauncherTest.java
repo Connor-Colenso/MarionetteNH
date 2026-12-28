@@ -17,6 +17,20 @@ import com.gtnewhorizons.marionettenh.command.CommandTable;
 class LauncherTest {
 
     @Test
+    void theTasksOwnJavaWinsOverWhatRanThereLast(@org.junit.jupiter.api.io.TempDir java.io.File dir) throws Exception {
+        java.io.File record = com.gtnewhorizons.marionettenh.session.LaunchRecord.location(dir);
+        record.getParentFile()
+            .mkdirs();
+        java.nio.file.Files.write(record.toPath(), Collections.singletonList("{\"javaMajor\":21,\"args\":[]}"));
+        assertEquals(8, Launcher.gameJavaMajor(dir, "runClient"));
+        assertEquals(17, Launcher.gameJavaMajor(dir, "runClient17"));
+        assertEquals(21, Launcher.gameJavaMajor(dir, null));
+        // Cut off halfway by a kill
+        java.nio.file.Files.write(record.toPath(), Collections.singletonList("{\"javaMajor\":21,\"ar"));
+        assertEquals(8, Launcher.gameJavaMajor(dir, null));
+    }
+
+    @Test
     void blankJvmOrGradleArgsAddNoEmptyWord() {
         assertEquals(Collections.emptyList(), Launcher.words("   "));
         assertEquals(Collections.emptyList(), Launcher.words(""));

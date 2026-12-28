@@ -226,6 +226,23 @@ class StallTest {
     }
 
     @Test
+    void aBusyGameDoesntOutlastTheRun() throws Exception {
+        try (FakeGame game = new FakeGame(socket -> Thread.sleep(60_000))) {
+            game.lastFrameMsAgo = 0;
+            Budget.set(5_000L, System.currentTimeMillis());
+            long started = System.currentTimeMillis();
+            try (Connection connection = new Connection(game.control())) {
+                Map<String, Object> reply = connection.call("state", new LinkedHashMap<>(), 30_000);
+                assertEquals("timeout", ((Map<?, ?>) reply.get("error")).get("code"));
+                assertTrue(connection.stuck(), "the next command can't use this connection");
+            } finally {
+                Budget.set(null, 0);
+            }
+            assertTrue(System.currentTimeMillis() - started < 5_000);
+        }
+    }
+
+    @Test
     void aSlowReplyFromAHealthyGameIsWaitedFor() throws Exception {
         try (FakeGame game = new FakeGame(socket -> {
             new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)).readLine();

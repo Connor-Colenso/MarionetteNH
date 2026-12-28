@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -92,10 +94,13 @@ public final class LaunchRecord {
             File file = location(gameDir);
             file.getParentFile()
                 .mkdirs();
+            Path temp = file.toPath()
+                .resolveSibling(file.getName() + ".tmp");
             Files.write(
-                file.toPath(),
+                temp,
                 Json.write(out)
                     .getBytes(StandardCharsets.UTF_8));
+            Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException | RuntimeException e) {
             // Only needed for a second player or another JVM, never worth failing the game over.
         }
@@ -158,7 +163,13 @@ public final class LaunchRecord {
     public static LaunchRecord read(File gameDir) throws IOException {
         File file = location(gameDir);
         if (!file.isFile()) return null;
-        Object parsed = Json.parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        Object parsed;
+        try {
+            parsed = Json.parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        } catch (RuntimeException broken) {
+            // Cut off by a kill or a full disk. The next launch through Gradle writes it again
+            return null;
+        }
         if (!(parsed instanceof Map)) return null;
         Map<String, Object> map = (Map<String, Object>) parsed;
         return new LaunchRecord(

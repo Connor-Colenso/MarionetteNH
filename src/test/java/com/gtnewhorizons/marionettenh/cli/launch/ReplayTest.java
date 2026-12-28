@@ -84,6 +84,26 @@ class ReplayTest {
     }
 
     @Test
+    void theBaseGameKeepsItsOwnPlayer() throws Exception {
+        File base = new File(temp.toFile(), "Client");
+        File bob = new File(temp.toFile(), "Client-Bob");
+        write(base, "Developer", "11");
+        write(bob, "Bob", "22");
+        LaunchRecord asBase = Replay.asPlayerOf(base, bob, LaunchRecord.read(bob));
+        assertEquals(Arrays.asList("--username", "Developer", "--uuid", "11"), asBase.args);
+    }
+
+    private static void write(File dir, String name, String uuid) throws Exception {
+        File file = LaunchRecord.location(dir);
+        file.getParentFile()
+            .mkdirs();
+        Files.write(
+            file.toPath(),
+            Collections.singletonList(
+                "{\"javaMajor\":21,\"args\":[\"--username\",\"" + name + "\",\"--uuid\",\"" + uuid + "\"]}"));
+    }
+
+    @Test
     void aStaleBuildIsSwappedForTheNewestOfTheSameMod() throws Exception {
         File libs = new File(temp.toFile(), "mymod/build/libs");
         File old = jar(libs, "mymod-1.0-dev.jar", "mymod");

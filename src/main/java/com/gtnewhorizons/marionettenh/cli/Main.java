@@ -256,7 +256,7 @@ public final class Main {
                     .startsWith("#")) continue;
                 List<String> tokens = tokenize(line);
                 if (tokens.isEmpty()) continue;
-                if (Budget.roomMs() <= 0) return outOfTime(number, line, stdin);
+                if (Budget.roomMs() <= 0) return outOfTime(number, line, current, stdin);
                 commands++;
                 String target = Targets.isTarget(tokens.get(0)) ? tokens.remove(0) : current;
                 int failed;
@@ -381,14 +381,19 @@ public final class Main {
      * A session that has used all the time a Bash call gets stops before the next line, rather than be killed in the
      * middle of one. The lines it didn't run come back in rest, as far as they are already there to read.
      */
-    private int outOfTime(int number, String line, BufferedReader stdin) throws IOException {
+    private int outOfTime(int number, String line, String current, BufferedReader stdin) throws IOException {
         List<String> rest = new ArrayList<>();
+        // Where a use line before it sent the ones that don't say
+        if (current != null && !current.equals(target)) rest.add("use " + current);
+        long more = 0;
         rest.add(line);
-        while (rest.size() < 200 && stdin.ready()) {
-            String more = stdin.readLine();
-            if (more == null) break;
-            if (!more.trim()
-                .isEmpty()) rest.add(more);
+        while (stdin.ready()) {
+            String next = stdin.readLine();
+            if (next == null) break;
+            if (next.trim()
+                .isEmpty()) continue;
+            if (rest.size() < 200) rest.add(next);
+            else more++;
         }
         Map<String, Object> reply = failure(
             "out_of_time",
@@ -401,6 +406,8 @@ public final class Main {
         Map<String, Object> error = (Map<String, Object>) reply.get("error");
         error.put("line", (long) number);
         error.put("rest", rest);
+        // Too many to repeat, they follow the last one in rest
+        if (more > 0) error.put("moreLines", more);
         print(reply);
         return 1;
     }

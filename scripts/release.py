@@ -113,6 +113,13 @@ def pid_alive(pid):
         return True
 
 
+def lock_age():
+    try:
+        return time.time() - LOCK.stat().st_mtime
+    except OSError:
+        return 0
+
+
 def lock():
     """Takes the build lock, or returns False when a live builder has it."""
     RELEASES.mkdir(exist_ok=True)
@@ -120,7 +127,11 @@ def lock():
         try:
             fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            holder = read_json(LOCK) or {}
+            holder = read_json(LOCK)
+            if not holder and lock_age() < 10:
+                # Made an instant ago by a builder that hasn't written its pid yet
+                return False
+            holder = holder or {}
             pid = holder.get("pid")
             young = time.time() - holder.get("since", 0) < 3600
             if isinstance(pid, int) and pid_alive(pid) and young:
@@ -252,6 +263,17 @@ def switch(info):
         pass
 
 
+def in_use(folder):
+    """Whether a long session or mcp still runs from it. Windows tells by refusing the rename."""
+    if os.name == "nt":
+        return False
+    try:
+        running = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return str(folder) + os.sep in running
+
+
 def prune():
     """Removes old releases, keeping the newest few and any a running CLI or game still holds open."""
     keep = set()
@@ -265,6 +287,8 @@ def prune():
             releases.append((info.get("built", ""), folder))
     releases.sort(reverse=True)
     for _, folder in releases[KEEP:]:
+        if in_use(folder):
+            continue
         trash = folder.with_name(folder.name + ".old")
         try:
             # Windows won't rename a folder with an open file in it, so one still in use stays

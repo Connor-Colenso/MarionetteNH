@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.session.ControlFile;
 import com.gtnewhorizons.marionettenh.util.Json;
@@ -60,6 +61,7 @@ public final class Connection implements Closeable {
     private long nextId = 1;
     private final List<Object> alerts = new ArrayList<>();
     private boolean leaveAlerts;
+    private boolean stuck;
 
     public Connection(ControlFile control) throws IOException {
         this.control = control;
@@ -100,9 +102,25 @@ public final class Connection implements Closeable {
         // hello is answered by the control thread at once, so the slack a game-thread command gets past its own
         // timeout only made every is-it-up check on a frozen game cost 18s, and stop --timeout 5 take 40
         long deadline = System.currentTimeMillis() + wait + ("hello".equals(command) ? 0 : 15_000);
+        // Never past the time this run has, or the reply is lost with the shell call it was for
+        long room = Budget.roomMs();
+        boolean cut = room < deadline - System.currentTimeMillis();
+        if (cut) deadline = System.currentTimeMillis() + Math.max(1_000, room);
         Object id = request.get("id");
         while (true) {
-            Map<String, Object> reply = readReply(deadline, command);
+            Map<String, Object> reply;
+            try {
+                reply = readReply(deadline, command);
+            } catch (SocketTimeoutException e) {
+                stuck = true;
+                if (!cut) throw e;
+                return Launcher.failure(
+                    "timeout",
+                    "the game was still busy when this run's time was up (" + Budget.why()
+                        + "), so there's no reply to "
+                        + command);
+            }
+            stuck = "stalled".equals(code(reply));
             // A reply to an earlier call that stopped waiting on a stall, which came once the game did
             if (reply.containsKey("id") && !id.equals(reply.get("id")) && !"stalled".equals(code(reply))) continue;
             Object carried = reply.get("alerts");
@@ -172,6 +190,14 @@ public final class Connection implements Closeable {
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * Whether the last command got no reply. The game takes one at a time from a connection, so the next would wait
+     * behind it, and one on a new connection doesn't.
+     */
+    boolean stuck() {
+        return stuck;
     }
 
     private static Object code(Map<String, Object> reply) {

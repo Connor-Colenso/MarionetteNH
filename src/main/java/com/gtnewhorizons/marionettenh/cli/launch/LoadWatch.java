@@ -20,7 +20,7 @@ import com.gtnewhorizons.marionettenh.log.LineFollower;
  * any mod's preInit (duplicate mods, a missing dependency and the like, it then sits on its own error screen), and FML
  * or a dedicated server saying it has loaded with still no control file.
  */
-final class LoadWatch {
+class LoadWatch {
 
     static final String CLIENT_LOADED = "Forge Mod Loader has successfully loaded";
     static final String SERVER_LOADED = "For help, type \"help\"";

@@ -48,6 +48,7 @@ final class Monitor {
             "exited"));
 
     private static final long POLL_MS = 500;
+    private static final double MCP_SECONDS = 60;
     private static final long STALL_MS = 10_000;
     /** How long the game has to stay unreachable before it counts as gone. */
     private static final long GONE_MS = 5_000;
@@ -120,6 +121,8 @@ final class Monitor {
         List<Object> collected = sink == null ? new ArrayList<>() : null;
         Monitor monitor = new Monitor(gameDir, args, sink != null ? sink : collected::add);
         double timeout = ((Number) args.get("timeout")).doubleValue();
+        // Over MCP nothing else gets an answer until it returns
+        if (timeout <= 0 && sink == null) timeout = MCP_SECONDS;
         long deadline = timeout <= 0 ? Long.MAX_VALUE : monitor.started + (long) (timeout * 1000);
         try {
             monitor.loop(deadline);
@@ -173,10 +176,7 @@ final class Monitor {
                 if (state.get("trouble") != null) found.put("trouble", state.get("trouble"));
                 emit(found);
                 // Loaded already: only what happens from now on. Still loading: everything once it is up.
-                if (Launcher.gameThreadRunning(state)) {
-                    cursor = eventCursor();
-                    running = true;
-                }
+                if (Launcher.gameThreadRunning(state)) running = true;
             }
             boolean nowRunning = Launcher.gameThreadRunning(state);
             if (nowRunning && !running) {
@@ -224,7 +224,9 @@ final class Monitor {
             sayClosingSoon(state.get("idle"));
             if (stoppedBy == null) sayIdle(state);
             // events runs on the client thread, so not while it is stuck
-            if (!stalled && stoppedBy == null) pollEvents();
+            if (stalled || serverStalled && state.get("lastFrameMsAgo") == null || stoppedBy != null) return;
+            if (cursor < 0) cursor = eventCursor();
+            else pollEvents();
         } catch (IOException | RuntimeException e) {
             disconnect();
             unreachable(e);

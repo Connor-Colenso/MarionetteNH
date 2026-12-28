@@ -13,6 +13,8 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -152,9 +154,14 @@ public final class Owners {
             ControlFile control = Targets.readControl(gameDir);
             if (control != null && control.pid == owner.gamePid && listening(control)) return true;
         }
+        return stillLaunching(owner);
+    }
+
+    /** Whether the launch, or the Gradle or shell it started and left to load, is still there. */
+    private static boolean stillLaunching(Owner owner) {
         if (!owner.launching) return false;
         try {
-            return Launcher.isJavaProcess(owner.launcherPid);
+            return Launcher.isLauncherProcess(owner.launcherPid);
         } catch (IOException e) {
             return true;
         } catch (InterruptedException e) {
@@ -321,6 +328,7 @@ public final class Owners {
         private final String caller;
         private File gameDir;
         private byte[] previous;
+        private byte[] written;
         private boolean launched;
         private FileChannel launchChannel;
         private FileLock launchLock;
@@ -347,8 +355,17 @@ public final class Owners {
                 if (owner != null && !owner.is(caller) && !takeOver && active(gameDir, owner)) {
                     return refusal(gameDir, owner);
                 }
+                // Also the caller's own, from a launch that answered still_waiting. Nothing answers in there yet, so
+                // it would look free and a second game would start on the same saves
+                if (owner != null && owner.launcherPid != currentPid() && stillLaunching(owner)) {
+                    return Launcher.failure(
+                        "already_launching",
+                        "a game is still loading in " + gameDir
+                            + ". wait-for --ready waits for it, and stop waits for it and then stops it");
+                }
                 previous = file.isFile() ? Files.readAllBytes(file.toPath()) : null;
                 write(gameDir, caller, true, owner != null && owner.is(caller) ? owner.gamePid : -1);
+                written = Files.readAllBytes(file.toPath());
                 this.gameDir = gameDir;
                 return null;
             }
@@ -429,8 +446,16 @@ public final class Owners {
             }
             if (gameDir == null || launched) return;
             try {
-                if (previous == null) Files.deleteIfExists(location(gameDir).toPath());
-                else Files.write(location(gameDir).toPath(), previous);
+                Path file = location(gameDir).toPath();
+                // The game writes its own once it's up, and a launch can still fail after that
+                if (!Files.isRegularFile(file) || !Arrays.equals(written, Files.readAllBytes(file))) return;
+                if (previous == null) {
+                    Files.deleteIfExists(file);
+                    return;
+                }
+                Path temp = file.resolveSibling("owner.json.tmp");
+                Files.write(temp, previous);
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException ignored) {
                 // The launching flag dies with this CLI anyway
             }

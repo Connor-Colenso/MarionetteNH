@@ -164,6 +164,55 @@ class OwnersTest {
     }
 
     @Test
+    void aGameLeftToLoadIsNotLaunchedOver() throws Exception {
+        File game = new File(temp, "client");
+        Process loading = new ProcessBuilder(
+            new File(System.getProperty("java.home"), "bin/java").getPath(),
+            "-cp",
+            System.getProperty("java.class.path"),
+            Sleeper.class.getName()).start();
+        try {
+            long pid = ((Number) Process.class.getMethod("pid")
+                .invoke(loading)).longValue();
+            try (Owners.Claim claim = new Owners.Claim("a")) {
+                assertNull(claim.take(game, false));
+                claim.stillLoading(game, pid);
+            }
+            // Nothing listens there yet, so its own session saw a free folder and started a second game in it
+            for (String caller : new String[] { "a", "b" }) {
+                try (Owners.Claim claim = new Owners.Claim(caller)) {
+                    assertEquals("already_launching", code(claim.take(game, true)));
+                }
+            }
+            assertEquals("a", Owners.read(game).session);
+        } finally {
+            loading.destroyForcibly()
+                .waitFor();
+        }
+        try (Owners.Claim claim = new Owners.Claim("b")) {
+            assertNull(claim.take(game, false), "it died, so the folder is free again");
+        }
+    }
+
+    public static final class Sleeper {
+
+        public static void main(String[] args) throws Exception {
+            Thread.sleep(60_000);
+        }
+    }
+
+    @Test
+    void aFailedLaunchLeavesWhatTheGameWrote() throws Exception {
+        File game = new File(temp, "client");
+        try (Owners.Claim claim = new Owners.Claim("b")) {
+            assertNull(claim.take(game, false));
+            // The game is up and says whose it is, then the launch gives up on it
+            Owners.write(game, "b", false, 1234);
+        }
+        assertEquals(1234, Owners.read(game).gamePid);
+    }
+
+    @Test
     void claimKeepsTheGameOnceItIsUp() throws Exception {
         File game = liveGame("client");
         try (Owners.Claim claim = new Owners.Claim("b")) {

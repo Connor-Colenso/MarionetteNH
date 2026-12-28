@@ -234,7 +234,7 @@ public final class Targets implements Closeable {
                 Map<String, Object> fromServer = onItsServer(spec, forward, reply);
                 if (fromServer != null) return fromServer;
             }
-            if (wantsContext(spec.name, reply)) addContext(gameDir, reply);
+            if (Budget.roomMs() > CONTEXT_MS && wantsContext(spec.name, reply)) addContext(gameDir, reply);
             return reply;
         } catch (IOException e) {
             return Launcher.failure("internal", String.valueOf(e));
@@ -265,6 +265,9 @@ public final class Targets implements Closeable {
         reply.put("ranOn", serverDir.getPath());
         return reply;
     }
+
+    /** What asking the game where it is may need, at least. */
+    private static final long CONTEXT_MS = 3_000;
 
     /** Failures that say nothing about where the player is, or come from a game that can't answer anyway. */
     private static final java.util.Set<String> NO_CONTEXT = new java.util.HashSet<>(
@@ -522,7 +525,9 @@ public final class Targets implements Closeable {
                 connections.put(key, connection);
             }
             try {
-                return connection.call(spec.name, args, timeoutMs);
+                Map<String, Object> reply = connection.call(spec.name, args, timeoutMs);
+                if (connection.stuck()) drop(gameDir);
+                return reply;
             } catch (SocketTimeoutException e) {
                 // It may still be running the command, so sending it again would be wrong
                 drop(gameDir);
