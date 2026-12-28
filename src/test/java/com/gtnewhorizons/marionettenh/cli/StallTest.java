@@ -23,8 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 class StallTest {
 
@@ -276,15 +276,15 @@ class StallTest {
             "clientThreadStack",
             Arrays.asList(
                 "gregtech.api.util.GTRecipe.toString(GTRecipe.java:10)",
-                "com.gtnewhorizons.marionettenh.common.Dumps.recipes(Dumps.java:120)",
-                "com.gtnewhorizons.marionettenh.server.Dispatcher.start(Dispatcher.java:146)",
-                "com.gtnewhorizons.marionettenh.server.Dispatcher.pump(Dispatcher.java:101)"));
+                "com.gtnewhorizons.marionettenh.common.data.Dumps.recipes(Dumps.java:120)",
+                "com.gtnewhorizons.marionettenh.network.Dispatcher.start(Dispatcher.java:146)",
+                "com.gtnewhorizons.marionettenh.network.Dispatcher.pump(Dispatcher.java:101)"));
         assertEquals(null, Stall.check(busy, 0, 90_000));
         Map<String, Object> server = new LinkedHashMap<>();
         server.put("lastTickMsAgo", 400_000L);
         server.put(
             "serverThreadStack",
-            Arrays.asList("com.gtnewhorizons.marionettenh.server.Dispatcher.pump(Dispatcher.java:101)"));
+            Arrays.asList("com.gtnewhorizons.marionettenh.network.Dispatcher.pump(Dispatcher.java:101)"));
         assertEquals(null, Stall.check(server, 0, 90_000));
         busy.put("clientThreadStack", Arrays.asList("java.lang.Object.wait(Native Method)"));
         assertTrue(Stall.check(busy, 0, 90_000) != null, "a thread stuck anywhere else still counts");

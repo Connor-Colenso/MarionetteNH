@@ -13,10 +13,11 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.IdleClosed;
-import com.gtnewhorizons.marionettenh.command.LineFollower;
-import com.gtnewhorizons.marionettenh.command.LogReader;
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
+import com.gtnewhorizons.marionettenh.log.LineFollower;
+import com.gtnewhorizons.marionettenh.log.LogReader;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.session.IdleClosed;
 
 /**
  * monitor: one JSON line for each thing worth knowing about a game, the moment it happens. Made for Claude Code's

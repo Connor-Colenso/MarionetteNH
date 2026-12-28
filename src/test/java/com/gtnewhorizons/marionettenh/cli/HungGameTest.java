@@ -21,10 +21,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 /** A game whose whole process has stopped: its port is open, but nothing takes the connections. */
 @Timeout(60)

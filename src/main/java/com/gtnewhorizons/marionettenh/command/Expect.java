@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 /**
  * Checks a value against what was typed on the command line. expect runs them on the last reply, wait-for --peek on

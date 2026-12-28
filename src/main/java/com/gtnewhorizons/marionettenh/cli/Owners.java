@@ -21,9 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.Json;
-import com.gtnewhorizons.marionettenh.command.OwnerFile;
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.session.OwnerFile;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 /**
  * Which agent session launched the game in a folder, so several sessions on one machine can each drive a game of their
@@ -34,7 +35,7 @@ import com.gtnewhorizons.marionettenh.command.OwnerFile;
  * A session is named by MARIONETTE_SESSION, or else CLAUDE_CODE_SESSION_ID, which Claude Code sets for every command it
  * runs. With neither (a person at a terminal) nothing is checked and every game can be driven as before.
  */
-final class Owners {
+public final class Owners {
 
     static final String SESSION_ENV = OwnerFile.SESSION_ENV;
     static final String CLAUDE_SESSION_ENV = OwnerFile.CLAUDE_SESSION_ENV;
@@ -45,9 +46,9 @@ final class Owners {
 
     private Owners() {}
 
-    static final class Owner {
+    public static final class Owner {
 
-        final String session;
+        public final String session;
         /** The CLI doing the launch, or what it started once it's gone. Only looked at while launching is true. */
         final long launcherPid;
         final boolean launching;
@@ -78,23 +79,23 @@ final class Owners {
          * Whether the game is the caller's. A script that names its session for the CLI often doesn't for a plain
          * java command, so one started by hand is also theirs when it came from the same Claude Code session.
          */
-        boolean is(String caller, String callersClaudeSession) {
+        public boolean is(String caller, String callersClaudeSession) {
             if (caller == null) return false;
             return caller.equals(session)
                 || byHand && claudeSession != null && claudeSession.equals(callersClaudeSession);
         }
 
-        boolean is(String caller) {
+        public boolean is(String caller) {
             return is(caller, System.getenv(CLAUDE_SESSION_ENV));
         }
     }
 
     /** The session running this CLI, or null when nothing names one. */
-    static String caller() {
+    public static String caller() {
         return caller(System.getenv());
     }
 
-    static String caller(Map<String, String> env) {
+    public static String caller(Map<String, String> env) {
         return OwnerFile.session(env);
     }
 
@@ -102,7 +103,7 @@ final class Owners {
         return OwnerFile.location(gameDir);
     }
 
-    static Owner read(File gameDir) {
+    public static Owner read(File gameDir) {
         File file = location(gameDir);
         if (!file.isFile()) return null;
         try {
@@ -168,7 +169,7 @@ final class Owners {
      * Whether something accepts on the game's control port. A game that's up, even a hung one, does, and one that has
      * crashed doesn't. Far quicker than asking the OS about the pid, which matters since every command looks.
      */
-    static boolean listening(ControlFile control) {
+    public static boolean listening(ControlFile control) {
         if (control == null || control.port <= 0) return false;
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), control.port), 500);
@@ -193,7 +194,7 @@ final class Owners {
     /**
      * Whether a game is on its way up in that folder: a launch is at it now, or ran out of time and left it to load.
      */
-    static boolean loading(File gameDir) {
+    public static boolean loading(File gameDir) {
         if (launching(gameDir)) return true;
         Owner owner = read(gameDir);
         return owner != null && owner.launching && active(gameDir, owner);
@@ -244,7 +245,7 @@ final class Owners {
     }
 
     /** The folder and the base-name folders next to it, keeping the folder's relative spelling. */
-    static List<File> withSiblings(String base) {
+    public static List<File> withSiblings(String base) {
         List<File> out = new ArrayList<>();
         File folder = new File(base);
         out.add(folder);
@@ -316,7 +317,7 @@ final class Owners {
      * the same folder is told no instead of starting a game over this one. If the game never comes up the folder goes
      * back to how it was.
      */
-    static final class Claim implements Closeable {
+    public static final class Claim implements Closeable {
 
         private final String caller;
         private File gameDir;
@@ -325,12 +326,12 @@ final class Owners {
         private FileChannel launchChannel;
         private FileLock launchLock;
 
-        Claim(String caller) {
+        public Claim(String caller) {
             this.caller = caller;
         }
 
         /** Null once the folder is the caller's, otherwise the failure to hand back. */
-        Map<String, Object> take(File gameDir, boolean takeOver) throws IOException {
+        public Map<String, Object> take(File gameDir, boolean takeOver) throws IOException {
             if (caller == null) return null;
             File file = location(gameDir);
             File lockFile = new File(file.getParentFile(), "owner.lock");
@@ -358,7 +359,7 @@ final class Owners {
          * The game is up, so it's the caller's from now on. A launch with no session clears any claim instead, the
          * game that's there now belongs to nobody in particular.
          */
-        void launched(File gameDir) {
+        public void launched(File gameDir) {
             launched = true;
             try {
                 if (caller == null) {
@@ -377,7 +378,7 @@ final class Owners {
          * the process the launch started runs, so nobody changes its mods/ or launches over it. The game writes the
          * owner again itself once its socket is open.
          */
-        void stillLoading(File gameDir, long pid) {
+        public void stillLoading(File gameDir, long pid) {
             launched = true;
             try {
                 if (caller == null) Files.deleteIfExists(location(gameDir).toPath());
@@ -392,7 +393,7 @@ final class Owners {
          * Held from the check that no game is up until this launch returns, so two launches of one folder at once
          * can't both find it free and start two games on one save. False when another launch holds it.
          */
-        boolean lockLaunch(File gameDir) throws IOException {
+        public boolean lockLaunch(File gameDir) throws IOException {
             File lockFile = new File(location(gameDir).getParentFile(), "launch.lock");
             if (!lockFile.getParentFile()
                 .isDirectory()

@@ -18,8 +18,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.OwnerFile;
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.session.OwnerFile;
 
 class OwnersTest {
 

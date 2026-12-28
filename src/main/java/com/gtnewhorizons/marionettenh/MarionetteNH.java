@@ -3,7 +3,7 @@ package com.gtnewhorizons.marionettenh;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import com.gtnewhorizons.marionettenh.common.ChunkLoading;
+import com.gtnewhorizons.marionettenh.common.world.ChunkLoading;
 
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;

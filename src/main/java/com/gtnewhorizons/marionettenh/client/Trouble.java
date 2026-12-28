@@ -19,15 +19,16 @@ import net.minecraft.client.gui.GuiMemoryErrorScreen;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.server.integrated.IntegratedServer;
 
-import com.gtnewhorizons.marionettenh.server.CommandException;
-import com.gtnewhorizons.marionettenh.server.Dispatcher;
+import com.gtnewhorizons.marionettenh.client.command.GameCommands;
+import com.gtnewhorizons.marionettenh.network.CommandException;
+import com.gtnewhorizons.marionettenh.network.Dispatcher;
 
 /**
  * Notices the screens that mean something went wrong, a death, a disconnect, a crash or an error screen, the moment
  * they open. Each one goes in the event log as trouble, stops any wait that is running (see Dispatcher) and rides
  * along on the next reply as an alert, so an agent never carries on blind or sits out a timeout on a death screen.
  */
-final class Trouble implements Dispatcher.Watchdog {
+public final class Trouble implements Dispatcher.Watchdog {
 
     /** FML's own screens for a load it gave up on. They extend GuiErrorScreen, so they are checked by name first. */
     private static final Set<String> FML_LOAD_ERRORS = new HashSet<>(
@@ -60,7 +61,7 @@ final class Trouble implements Dispatcher.Watchdog {
     volatile Map<String, Object> open;
 
     /** Whether a connect that retries a server still starting is running. Client thread only. */
-    boolean connecting;
+    public boolean connecting;
 
     Trouble(Minecraft mc, EventLog events) {
         this.mc = mc;

@@ -21,18 +21,22 @@ import org.apache.logging.log4j.Logger;
 import org.lwjgl.input.Mouse;
 
 import com.gtnewhorizons.marionettenh.Tags;
-import com.gtnewhorizons.marionettenh.command.Clock;
+import com.gtnewhorizons.marionettenh.client.command.GameCommands;
+import com.gtnewhorizons.marionettenh.client.input.InputDriver;
+import com.gtnewhorizons.marionettenh.client.input.InputLock;
+import com.gtnewhorizons.marionettenh.client.input.RealInput;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
 import com.gtnewhorizons.marionettenh.command.Durations;
-import com.gtnewhorizons.marionettenh.command.IdleClosed;
-import com.gtnewhorizons.marionettenh.command.IdleTimer;
-import com.gtnewhorizons.marionettenh.command.LaunchRecord;
-import com.gtnewhorizons.marionettenh.common.Hotswap;
-import com.gtnewhorizons.marionettenh.common.ServerCommands;
 import com.gtnewhorizons.marionettenh.common.ServerRuntime;
-import com.gtnewhorizons.marionettenh.server.ControlServer;
-import com.gtnewhorizons.marionettenh.server.Dispatcher;
-import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+import com.gtnewhorizons.marionettenh.common.command.ServerCommands;
+import com.gtnewhorizons.marionettenh.common.hotswap.Hotswap;
+import com.gtnewhorizons.marionettenh.network.ControlServer;
+import com.gtnewhorizons.marionettenh.network.Dispatcher;
+import com.gtnewhorizons.marionettenh.network.Dispatcher.Phase;
+import com.gtnewhorizons.marionettenh.session.IdleClosed;
+import com.gtnewhorizons.marionettenh.session.IdleTimer;
+import com.gtnewhorizons.marionettenh.session.LaunchRecord;
+import com.gtnewhorizons.marionettenh.util.Clock;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
@@ -48,11 +52,11 @@ public final class ClientRuntime {
     private static final int STACK_FRAMES = 64;
 
     private final Minecraft mc = Minecraft.getMinecraft();
-    final EventLog events = new EventLog();
-    final TickControl ticks = new TickControl(this::pumpServerSide);
-    final InputDriver input = new InputDriver();
-    final Trouble trouble = new Trouble(mc, events);
-    final Settling settling = new Settling();
+    public final EventLog events = new EventLog();
+    public final TickControl ticks = new TickControl(this::pumpServerSide);
+    public final InputDriver input = new InputDriver();
+    public final Trouble trouble = new Trouble(mc, events);
+    public final Settling settling = new Settling();
     private final Dispatcher dispatcher;
     private final Dispatcher serverSide = new Dispatcher(new ServerCommands().handlers());
     private final ControlServer server;
@@ -63,7 +67,7 @@ public final class ClientRuntime {
     private long fpsWindowStart;
     private int fpsFrames;
     private volatile long fps;
-    final IdleTimer idle = IdleTimer.fromEnvironment(System.getenv());
+    public final IdleTimer idle = IdleTimer.fromEnvironment(System.getenv());
     private final IdleCountdown countdown = new IdleCountdown();
     private final RealInput realInput = new RealInput();
     private boolean closing;
@@ -97,12 +101,12 @@ public final class ClientRuntime {
         ServerRuntime.announce(mc.mcDataDir, idle);
     }
 
-    long clientTicks() {
+    public long clientTicks() {
         return clientTicks;
     }
 
     /** Client thread only. */
-    void setInputLock(boolean value) {
+    public void setInputLock(boolean value) {
         InputLock.on = value;
         input.setLocked(value);
         if (value) {
@@ -114,7 +118,7 @@ public final class ClientRuntime {
     }
 
     /** Runs a command on the integrated server's thread. */
-    CompletableFuture<Object> onServerThread(String command, Map<String, Object> args) {
+    public CompletableFuture<Object> onServerThread(String command, Map<String, Object> args) {
         return serverSide.submit(CommandTable.get(command), args);
     }
 
@@ -131,15 +135,15 @@ public final class ClientRuntime {
         if (event.phase == TickEvent.Phase.START) pumpServerSide();
     }
 
-    long fps() {
+    public long fps() {
         return fps;
     }
 
-    void event(String type, Map<String, Object> data) {
+    public void event(String type, Map<String, Object> data) {
         events.add(type, data);
     }
 
-    void runNextTick(Runnable action) {
+    public void runNextTick(Runnable action) {
         nextTick.add(action);
     }
 

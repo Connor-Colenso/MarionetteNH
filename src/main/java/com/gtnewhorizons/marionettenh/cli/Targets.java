@@ -11,19 +11,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.cli.analysis.SideCheck;
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
 import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.IdleClosed;
-import com.gtnewhorizons.marionettenh.command.LogReader;
 import com.gtnewhorizons.marionettenh.command.ServerForward;
+import com.gtnewhorizons.marionettenh.log.LogReader;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.session.IdleClosed;
 
 /**
  * Which game a command goes to, and one open connection per game. A command can be aimed with @client, @server or
  * a game folder after the @, so a session can drive a server and its client together.
  */
-final class Targets implements Closeable {
+public final class Targets implements Closeable {
 
     private static final String[] CLIENT_DIRS = { ".", "run/client", "run/fullpack/Client", "run/fullpack/Client17" };
     private static final String[] SERVER_DIRS = { "run/server", "run/fullpack/Server" };
@@ -39,15 +41,15 @@ final class Targets implements Closeable {
     /** Where monitor writes its lines as they happen. Null collects them into its reply instead, for MCP. */
     private java.util.function.Consumer<Map<String, Object>> stream;
 
-    Targets(String defaultDir, long timeoutMs) {
+    public Targets(String defaultDir, long timeoutMs) {
         this(defaultDir, timeoutMs, false);
     }
 
-    Targets(String defaultDir, long timeoutMs, boolean takeOver) {
+    public Targets(String defaultDir, long timeoutMs, boolean takeOver) {
         this(defaultDir, timeoutMs, takeOver, Owners.caller());
     }
 
-    Targets(String defaultDir, long timeoutMs, boolean takeOver, String caller) {
+    public Targets(String defaultDir, long timeoutMs, boolean takeOver, String caller) {
         this.defaultDir = defaultDir;
         this.timeoutMs = timeoutMs;
         this.takeOver = takeOver;
@@ -140,7 +142,8 @@ final class Targets implements Closeable {
     private static final double GUARD_TIMEOUT_S = 120;
 
     /** Runs one command on a target and always hands back a reply, ok or not. */
-    Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args) throws InterruptedException {
+    public Map<String, Object> call(String target, CommandSpec spec, Map<String, Object> args)
+        throws InterruptedException {
         args = withLocalPaths(spec, args);
         // Under Claude Code the CLI dies with its Bash call, so nothing may block past what this run has left.
         long room = Budget.roomMs();
@@ -551,7 +554,7 @@ final class Targets implements Closeable {
                 + " takes no more connections, so its whole process is paused or hung. marionette stop kills it");
     }
 
-    static ControlFile readControl(File gameDir) {
+    public static ControlFile readControl(File gameDir) {
         File file = ControlFile.location(gameDir);
         if (!file.isFile()) return null;
         try {

@@ -112,7 +112,7 @@ class GamesTest {
         entry.put("started", 1L);
         java.nio.file.Files.write(
             new java.io.File(registry, Owners.currentPid() + ".json").toPath(),
-            com.gtnewhorizons.marionettenh.command.Json.write(entry)
+            com.gtnewhorizons.marionettenh.util.Json.write(entry)
                 .getBytes("UTF-8"));
         System.setProperty("marionette.registry", registry.getPath());
         try {

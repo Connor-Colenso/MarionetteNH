@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.gtnewhorizons.marionettenh.client.InputLock;
+import com.gtnewhorizons.marionettenh.client.input.InputLock;
 
 @Mixin(MouseHelper.class)
 public abstract class MixinMouseHelper {

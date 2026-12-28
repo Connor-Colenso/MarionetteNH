@@ -3,6 +3,7 @@ package com.gtnewhorizons.marionettenh.cli;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
 import com.gtnewhorizons.marionettenh.command.Expect;
 
 /**

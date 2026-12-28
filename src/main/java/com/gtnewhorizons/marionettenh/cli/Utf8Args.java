@@ -22,9 +22,9 @@ import com.gtnewhorizons.marionettenh.command.CommandTable;
  * plain java -jar, the real command line is asked of Windows. That takes about half a second, so only for commands
  * that were given free text.
  */
-final class Utf8Args {
+public final class Utf8Args {
 
-    static final String ENV = "MARIONETTE_ARGV";
+    public static final String ENV = "MARIONETTE_ARGV";
     static final char SEPARATOR = '\u001f';
     private static final boolean WINDOWS = System.getProperty("os.name", "")
         .toLowerCase()

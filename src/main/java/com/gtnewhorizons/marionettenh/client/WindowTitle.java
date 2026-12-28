@@ -17,7 +17,7 @@ public final class WindowTitle {
     private WindowTitle() {}
 
     /** Client thread only. */
-    static void set(String text) {
+    public static void set(String text) {
         Display.setTitle(text);
         label = text;
     }

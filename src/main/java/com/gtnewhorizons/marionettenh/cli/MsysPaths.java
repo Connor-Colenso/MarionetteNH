@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * Git Bash paths such as /c/Users/x on Windows. bin/marionette turns path conversion off so /give survives, which also
  * leaves --dir and @/c/... targets in the MSYS form that Java can't open.
  */
-final class MsysPaths {
+public final class MsysPaths {
 
     private static final boolean WINDOWS = System.getProperty("os.name", "")
         .toLowerCase()
@@ -21,11 +21,11 @@ final class MsysPaths {
 
     private MsysPaths() {}
 
-    static String toNative(String path) {
+    public static String toNative(String path) {
         return toNative(path, WINDOWS);
     }
 
-    static String toNative(String path, boolean windows) {
+    public static String toNative(String path, boolean windows) {
         if (!windows || path == null || !path.startsWith("/") || path.startsWith("//")) return path;
         Matcher drive = DRIVE.matcher(path);
         if (drive.matches()) {

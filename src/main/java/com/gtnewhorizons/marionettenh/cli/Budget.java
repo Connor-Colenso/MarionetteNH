@@ -3,6 +3,7 @@ package com.gtnewhorizons.marionettenh.cli;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
 import com.gtnewhorizons.marionettenh.command.ArgSpec;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 
@@ -15,7 +16,7 @@ import com.gtnewhorizons.marionettenh.command.CommandSpec;
  * answers still_waiting with the command that carries on, rather than being killed or sitting for ten minutes.
  * MARIONETTE_MAX_BLOCK_SECONDS sets another limit (540 for a call with the longest timeout), 0 turns it off.
  */
-final class Budget {
+public final class Budget {
 
     /** Claude Code's timeout for a Bash call that asks for none, unless BASH_DEFAULT_TIMEOUT_MS says otherwise. */
     static final long CLAUDE_CODE_BASH_MS = 120_000;
@@ -83,18 +84,18 @@ final class Budget {
     }
 
     /** Milliseconds this run may still block for, Long.MAX_VALUE with no limit. */
-    static long roomMs() {
+    public static long roomMs() {
         long limit = limitMs();
         if (limit <= 0 || startedAt == 0) return Long.MAX_VALUE;
         return startedAt + limit - MARGIN_MS - System.currentTimeMillis();
     }
 
-    static long usedSeconds() {
+    public static long usedSeconds() {
         return Math.round((System.currentTimeMillis() - startedAt) / 1000.0);
     }
 
     /** Why there is a limit, for messages. */
-    static String why() {
+    public static String why() {
         if (forced == null && System.getenv(ENV) != null) return ENV + " is " + System.getenv(ENV);
         return "Claude Code stops waiting for a Bash call at its timeout, " + CLAUDE_CODE_BASH_MS / 1000
             + "s by default. With a longer Bash timeout set "
@@ -127,7 +128,7 @@ final class Budget {
         return out.toString();
     }
 
-    static String quote(String text) {
+    public static String quote(String text) {
         // Backslashes too, which a shell would eat from a Windows path
         if (!text.isEmpty() && text.matches("[\\w@.,:/+=-]+")) return text;
         // Inside double quotes a shell still reads $ and backticks, and a backslash before one of them, another
@@ -139,7 +140,7 @@ final class Budget {
     }
 
     /** The reply for a wait that ran out of this run's time rather than its own, with what runs next. */
-    static Map<String, Object> stillWaiting(String message, Object next, Map<String, Object> detail) {
+    public static Map<String, Object> stillWaiting(String message, Object next, Map<String, Object> detail) {
         Map<String, Object> error = new LinkedHashMap<>();
         error.put("code", "still_waiting");
         error.put("message", message);

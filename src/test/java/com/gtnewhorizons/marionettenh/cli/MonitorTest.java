@@ -21,9 +21,9 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.Json;
-import com.gtnewhorizons.marionettenh.server.ControlServer;
-import com.gtnewhorizons.marionettenh.server.Dispatcher;
+import com.gtnewhorizons.marionettenh.network.ControlServer;
+import com.gtnewhorizons.marionettenh.network.Dispatcher;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 @Timeout(40)
 class MonitorTest {

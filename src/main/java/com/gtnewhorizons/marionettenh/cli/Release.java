@@ -11,21 +11,22 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.cli.launch.Install;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 /**
  * Where this CLI came from. bin/marionette runs a release: releases/<commit>/marionette.jar, built from master by
  * scripts/release.py next to the mod jars of the same commit. bin/marionette-dev runs build/cli/marionette.jar, built
  * from the working tree, whose mod jars are the newest in build/libs.
  */
-final class Release {
+public final class Release {
 
     static final String INFO = "release.json";
 
     private Release() {}
 
     /** The jar this CLI runs from, or null when it runs from classes (tests, an IDE). */
-    static File cliJar() {
+    public static File cliJar() {
         try {
             File file = new File(
                 Release.class.getProtectionDomain()
@@ -39,7 +40,7 @@ final class Release {
     }
 
     /** The Marionette repo a CLI jar belongs to, two up from build/cli or from releases/<name>. Null otherwise. */
-    static File repoOf(File cliJar) {
+    public static File repoOf(File cliJar) {
         File dir = cliJar == null ? null : cliJar.getParentFile();
         if (dir == null || !(isRelease(dir) || "cli".equals(dir.getName()))) return null;
         File up = dir.getParentFile();
@@ -47,7 +48,7 @@ final class Release {
     }
 
     /** Where the mod jars that go with a CLI jar are: its release folder, or build/libs. Null otherwise. */
-    static File libsOf(File cliJar) {
+    public static File libsOf(File cliJar) {
         File dir = cliJar == null ? null : cliJar.getParentFile();
         if (dir == null) return null;
         if (isRelease(dir)) return dir;
@@ -55,7 +56,7 @@ final class Release {
         return null;
     }
 
-    static boolean isRelease(File dir) {
+    public static boolean isRelease(File dir) {
         return new File(dir, INFO).isFile();
     }
 
@@ -78,7 +79,7 @@ final class Release {
      * -PfullPack.selfJar so the pack runs this release's mod rather than building the working tree. Null when this CLI
      * isn't a release, the launch isn't a full pack of the Marionette repo, or the Gradle arguments already say.
      */
-    static File selfJar(File project, File gameDir, String task, String gradleArgs) throws IOException {
+    public static File selfJar(File project, File gameDir, String task, String gradleArgs) throws IOException {
         File cli = cliJar();
         Map<String, Object> info = infoOf(cli);
         File repo = repoOf(cli);

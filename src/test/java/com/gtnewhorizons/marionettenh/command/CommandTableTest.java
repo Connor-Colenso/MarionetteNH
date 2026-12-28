@@ -16,7 +16,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import com.gtnewhorizons.marionettenh.client.GameCommands;
+import com.gtnewhorizons.marionettenh.client.command.GameCommands;
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.common.ServerRuntime;
 

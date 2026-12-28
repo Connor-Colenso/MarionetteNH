@@ -7,6 +7,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.gtnewhorizons.marionettenh.util.Json;
+
 class ServerForwardTest {
 
     @Test

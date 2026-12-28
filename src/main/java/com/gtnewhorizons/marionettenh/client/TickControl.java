@@ -5,6 +5,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
 
+import com.gtnewhorizons.marionettenh.common.ReflectNames;
+
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 

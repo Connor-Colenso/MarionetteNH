@@ -2342,7 +2342,7 @@ public final class CommandTable {
      * have a timeout.
      */
     /** A week. No wait is meant to be longer, and adding to Long.MAX_VALUE wraps round to a deadline long gone. */
-    static final long MAX_WAIT_MS = 7L * 24 * 3600 * 1000;
+    public static final long MAX_WAIT_MS = 7L * 24 * 3600 * 1000;
 
     public static long ownWaitMs(Map<String, Object> args) {
         long wait = 0;

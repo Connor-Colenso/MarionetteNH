@@ -23,10 +23,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.server.CommandException;
-import com.gtnewhorizons.marionettenh.server.Dispatcher;
-import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
-import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+import com.gtnewhorizons.marionettenh.network.CommandException;
+import com.gtnewhorizons.marionettenh.network.Dispatcher;
+import com.gtnewhorizons.marionettenh.network.Dispatcher.Handler;
+import com.gtnewhorizons.marionettenh.network.Dispatcher.Phase;
 
 class TroubleTest {
 

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.IdleClosed;
+import com.gtnewhorizons.marionettenh.session.IdleClosed;
 
 class IdleClosedTest {
 

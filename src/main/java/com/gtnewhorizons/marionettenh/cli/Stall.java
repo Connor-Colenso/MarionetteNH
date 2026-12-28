@@ -86,8 +86,8 @@ final class Stall {
         return reply;
     }
 
-    private static final String[] PUMP_FRAMES = { "com.gtnewhorizons.marionettenh.server.Dispatcher.pump(",
-        "com.gtnewhorizons.marionettenh.server.Dispatcher.start(" };
+    private static final String[] PUMP_FRAMES = { "com.gtnewhorizons.marionettenh.network.Dispatcher.pump(",
+        "com.gtnewhorizons.marionettenh.network.Dispatcher.start(" };
 
     /** Whether a game thread's stack is running a Marionette command, which has a timeout of its own. */
     static boolean ownCommand(List<?> stack) {

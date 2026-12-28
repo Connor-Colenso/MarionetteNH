@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import org.junit.jupiter.api.Test;
 
 import com.gtnewhorizons.marionettenh.command.Expect;
-import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 class FieldsTest {
 

@@ -17,7 +17,7 @@ import java.util.Map;
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 /** MCP over stdio, one tool per row of the command table. */
 final class McpServer {

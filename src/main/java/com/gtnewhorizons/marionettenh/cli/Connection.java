@@ -20,11 +20,11 @@ import java.util.List;
 import java.util.Map;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.command.ControlFile;
-import com.gtnewhorizons.marionettenh.command.Json;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.util.Json;
 
 /** One attached session with a running game. */
-final class Connection implements Closeable {
+public final class Connection implements Closeable {
 
     /**
      * How long the game may go without running a frame (a client) or a tick (a server) before a call stops waiting for
@@ -61,7 +61,7 @@ final class Connection implements Closeable {
     private final List<Object> alerts = new ArrayList<>();
     private boolean leaveAlerts;
 
-    Connection(ControlFile control) throws IOException {
+    public Connection(ControlFile control) throws IOException {
         this.control = control;
         token = control.token;
         socket = connect(control.port);
@@ -86,7 +86,7 @@ final class Connection implements Closeable {
 
     /** Sends a command and blocks for the reply. The socket read timeout backs up the server's own timeout. */
     @SuppressWarnings("unchecked")
-    Map<String, Object> call(String command, Map<String, Object> args, long timeoutMs) throws IOException {
+    public Map<String, Object> call(String command, Map<String, Object> args, long timeoutMs) throws IOException {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("id", nextId++);
         request.put("token", token);
@@ -212,7 +212,7 @@ final class Connection implements Closeable {
      * Every alert the replies on this connection carried. The game hands each one out once, so a caller that keeps a
      * reply to itself passes these on.
      */
-    List<Object> alerts() {
+    public List<Object> alerts() {
         return alerts;
     }
 
@@ -227,7 +227,7 @@ final class Connection implements Closeable {
      * Finds the game: --dir, then MARIONETTE_DIR, then a game this session launched in or next to the usual places
      * under the current folder, then the newest game in the usual places that no other session holds.
      */
-    static File findGameDir(String explicit) {
+    public static File findGameDir(String explicit) {
         if (explicit != null) return new File(MsysPaths.toNative(explicit));
         String env = System.getenv("MARIONETTE_DIR");
         if (env != null && !env.isEmpty()) return new File(MsysPaths.toNative(env));

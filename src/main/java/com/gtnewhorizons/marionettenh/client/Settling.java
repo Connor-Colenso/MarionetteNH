@@ -8,7 +8,7 @@ import java.util.Set;
 
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
+import com.gtnewhorizons.marionettenh.network.Dispatcher.Handler;
 
 /**
  * Knows whether anything has been changed since the server and this client last caught up with each other. A click made
@@ -16,7 +16,7 @@ import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
  * tick takes both the click that places a GT machine and the one that opens it, and GT ignores a click on a machine
  * that hasn't ticked yet. Game thread only.
  */
-final class Settling {
+public final class Settling {
 
     /** Outside the groups for looking and sessions, but these change nothing a click could miss either. */
     private static final Set<String> ONLY_LOOK = new HashSet<>(
@@ -49,15 +49,15 @@ final class Settling {
     }
 
     /** Hand it to settled once the server has answered. Anything changed after this still counts as unsettled. */
-    long mark() {
+    public long mark() {
         return changes;
     }
 
-    void settled(long mark) {
+    public void settled(long mark) {
         settled = Math.max(settled, mark);
     }
 
-    boolean needed() {
+    public boolean needed() {
         return settled < changes;
     }
 }

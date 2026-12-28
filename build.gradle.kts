@@ -18,12 +18,15 @@ apply(from = "gradle/fullpack.gradle.kts")
 
 val mainOutput = the<SourceSetContainer>()["main"].output
 
-// The CLI is plain Java with no game classes, so it needs nothing but these two packages.
+// The CLI is plain Java with no game classes, so it needs nothing but these packages. PackagesTest keeps it that way.
 val cliJar = tasks.register<Jar>("cliJar") {
     group = "marionette"
     description = "Builds build/cli/marionette.jar, used by bin/marionette"
     from(mainOutput) {
         include("com/gtnewhorizons/marionettenh/command/**")
+        include("com/gtnewhorizons/marionettenh/log/**")
+        include("com/gtnewhorizons/marionettenh/session/**")
+        include("com/gtnewhorizons/marionettenh/util/**")
         include("com/gtnewhorizons/marionettenh/cli/**")
         include("com/gtnewhorizons/marionettenh/agent/**")
     }

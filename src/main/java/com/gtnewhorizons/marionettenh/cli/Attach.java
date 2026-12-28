@@ -10,6 +10,8 @@ import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.gtnewhorizons.marionettenh.cli.launch.Jdks;
+
 /**
  * Loads this jar into a running game as a Java agent, which is what gives hotswap its Instrumentation. Uses the attach
  * API of the JVM the CLI runs on when it has one, and otherwise borrows a JDK that does.

@@ -10,11 +10,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.gtnewhorizons.marionettenh.cli.launch.Launcher;
+import com.gtnewhorizons.marionettenh.cli.launch.SharedMods;
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
-import com.gtnewhorizons.marionettenh.command.ControlFile;
 import com.gtnewhorizons.marionettenh.command.Durations;
-import com.gtnewhorizons.marionettenh.command.GameRegistry;
-import com.gtnewhorizons.marionettenh.command.IdleTimer;
+import com.gtnewhorizons.marionettenh.session.ControlFile;
+import com.gtnewhorizons.marionettenh.session.GameRegistry;
+import com.gtnewhorizons.marionettenh.session.IdleTimer;
 
 /**
  * Every game with Marionette in it running on this machine, whichever session, project or folder it belongs to, and a

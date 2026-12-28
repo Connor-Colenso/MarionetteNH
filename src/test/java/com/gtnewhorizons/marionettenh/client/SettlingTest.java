@@ -11,7 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import com.gtnewhorizons.marionettenh.command.CommandTable;
-import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
+import com.gtnewhorizons.marionettenh.network.Dispatcher.Handler;
 
 class SettlingTest {
 
