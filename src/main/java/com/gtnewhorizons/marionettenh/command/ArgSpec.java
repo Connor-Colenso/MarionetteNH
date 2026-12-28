@@ -33,13 +33,16 @@ public final class ArgSpec {
     /** A file path typed relative to where the CLI runs. The CLI makes it absolute before the game sees it. */
     public final boolean localPath;
 
+    /** An integer the game keeps as a long, such as a cursor or a seed. Any other has to fit an int. */
+    private final boolean wide;
+
     private ArgSpec(String name, Type type, String help, boolean required, Object defaultValue, List<String> choices,
         Long min, Long max) {
-        this(name, type, help, required, defaultValue, choices, min, max, false);
+        this(name, type, help, required, defaultValue, choices, min, max, false, false);
     }
 
     private ArgSpec(String name, Type type, String help, boolean required, Object defaultValue, List<String> choices,
-        Long min, Long max, boolean localPath) {
+        Long min, Long max, boolean localPath, boolean wide) {
         this.name = name;
         this.type = type;
         this.help = help;
@@ -49,6 +52,7 @@ public final class ArgSpec {
         this.min = min;
         this.max = max;
         this.localPath = localPath;
+        this.wide = wide;
     }
 
     public static ArgSpec string(String name, String help) {
@@ -80,20 +84,25 @@ public final class ArgSpec {
     }
 
     public ArgSpec required() {
-        return new ArgSpec(name, type, help, true, defaultValue, choices, min, max, localPath);
+        return new ArgSpec(name, type, help, true, defaultValue, choices, min, max, localPath, wide);
     }
 
     public ArgSpec def(Object value) {
-        return new ArgSpec(name, type, help, required, value, choices, min, max, localPath);
+        return new ArgSpec(name, type, help, required, value, choices, min, max, localPath, wide);
     }
 
     public ArgSpec range(long low, long high) {
-        return new ArgSpec(name, type, help, required, defaultValue, choices, low, high, localPath);
+        return new ArgSpec(name, type, help, required, defaultValue, choices, low, high, localPath, wide);
     }
 
     /** Marks a string argument as a path on the machine the CLI runs on, relative to the folder it runs in. */
     public ArgSpec localPath() {
-        return new ArgSpec(name, type, help, required, defaultValue, choices, min, max, true);
+        return new ArgSpec(name, type, help, required, defaultValue, choices, min, max, true, wide);
+    }
+
+    /** Lets an integer argument be any long. */
+    public ArgSpec wide() {
+        return new ArgSpec(name, type, help, required, defaultValue, choices, min, max, localPath, true);
     }
 
     /** Coerces a raw value (from JSON or a CLI string) to this argument's type, or throws ArgException. */
@@ -146,6 +155,10 @@ public final class ArgSpec {
     }
 
     private Long checkRange(long value) {
+        // The game's own numbers are nearly all ints. Cut down to one, a too big value became a different number.
+        if (!wide && value != (int) value) {
+            throw new ArgException(name + " is too big or too small a number, got " + value);
+        }
         if ((min != null && value < min) || (max != null && value > max)) {
             throw new ArgException(name + " must be between " + min + " and " + max + ", got " + value);
         }

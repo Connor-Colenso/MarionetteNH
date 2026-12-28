@@ -1,5 +1,7 @@
 package com.gtnewhorizons.marionettenh.server;
 
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -7,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.regex.PatternSyntaxException;
 
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
@@ -153,11 +156,20 @@ public final class Dispatcher {
             } else {
                 job.future.complete(result);
             }
-        } catch (ArgException e) {
-            job.future.completeExceptionally(new CommandException("bad_args", e.getMessage()));
         } catch (Throwable t) {
-            job.future.completeExceptionally(t);
+            job.future.completeExceptionally(plain(t));
         }
+    }
+
+    /** What the caller got wrong, rather than an internal error with a stack trace. */
+    private static Throwable plain(Throwable t) {
+        if (t instanceof ArgException) return new CommandException("bad_args", t.getMessage());
+        if (t instanceof PatternSyntaxException e) {
+            return new CommandException("bad_args", "bad regex " + e.getPattern() + ": " + e.getDescription());
+        }
+        if (t instanceof NoSuchFileException e) return new CommandException("not_found", "no file " + e.getFile());
+        if (t instanceof FileSystemException) return new CommandException("bad_file", t.getMessage());
+        return t;
     }
 
     private static void cancelQuietly(Job job) {

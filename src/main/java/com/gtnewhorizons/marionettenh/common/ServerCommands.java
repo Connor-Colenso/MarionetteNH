@@ -104,16 +104,7 @@ public final class ServerCommands {
     }
 
     private static int coordinate(Map<String, Object> args, String name) {
-        Object value = args.get(name);
-        if (value == null) throw new CommandException("bad_args", "give x, y and z, there is no crosshair on a server");
-        long coordinate = ((Number) value).longValue();
-        // intValue would wrap a bigger one round to somewhere else entirely
-        if (Math.abs(coordinate) > 30_000_000L) {
-            throw new CommandException(
-                "bad_args",
-                name + " " + coordinate + " is past the edge of the world, 30000000");
-        }
-        return (int) coordinate;
+        return Coordinates.block(args, name);
     }
 
     // ---- command ----

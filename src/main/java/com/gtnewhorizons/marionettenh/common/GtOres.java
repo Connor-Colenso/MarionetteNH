@@ -48,13 +48,13 @@ final class GtOres {
         Object stone = stone(stones, (String) args.get("stone"));
         boolean small = Boolean.TRUE.equals(args.get("small"));
         WorldServer world = ServerCommands.world(args);
-        int x = coordinate(args, "x");
-        int y = coordinate(args, "y");
-        int z = coordinate(args, "z");
-        int x2 = args.get("x2") == null ? x : ((Long) args.get("x2")).intValue();
-        int y2 = args.get("y2") == null ? y : ((Long) args.get("y2")).intValue();
-        int z2 = args.get("z2") == null ? z : ((Long) args.get("z2")).intValue();
-        long volume = (long) (Math.abs(x2 - x) + 1) * (Math.abs(y2 - y) + 1) * (Math.abs(z2 - z) + 1);
+        int x = Coordinates.block(args, "x");
+        int y = Coordinates.block(args, "y");
+        int z = Coordinates.block(args, "z");
+        int x2 = args.get("x2") == null ? x : Coordinates.block(args, "x2");
+        int y2 = args.get("y2") == null ? y : Coordinates.block(args, "y2");
+        int z2 = args.get("z2") == null ? z : Coordinates.block(args, "z2");
+        long volume = Coordinates.volume(x, y, z, x2, y2, z2);
         if (volume > MAX_VOLUME) throw new CommandException("too_big", volume + " blocks is more than " + MAX_VOLUME);
         Method place = manager.getMethod(
             "setOreForWorldGen",
@@ -182,9 +182,4 @@ final class GtOres {
         }
     }
 
-    private static int coordinate(Map<String, Object> args, String name) {
-        Object value = args.get(name);
-        if (value == null) throw new CommandException("bad_args", "give x, y and z, or look at a block");
-        return ((Long) value).intValue();
-    }
 }

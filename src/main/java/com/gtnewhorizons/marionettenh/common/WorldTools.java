@@ -52,12 +52,12 @@ final class WorldTools {
     /** 1.7.10 has /setblock but no /fill. */
     static Object fill(Map<String, Object> args) {
         WorldServer world = ServerCommands.world(args);
-        int x0 = Math.min(integer(args, "x"), integer(args, "x2"));
-        int x1 = Math.max(integer(args, "x"), integer(args, "x2"));
-        int y0 = Math.max(0, Math.min(integer(args, "y"), integer(args, "y2")));
-        int y1 = Math.min(255, Math.max(integer(args, "y"), integer(args, "y2")));
-        int z0 = Math.min(integer(args, "z"), integer(args, "z2"));
-        int z1 = Math.max(integer(args, "z"), integer(args, "z2"));
+        int x0 = Math.min(Coordinates.block(args, "x"), Coordinates.block(args, "x2"));
+        int x1 = Math.max(Coordinates.block(args, "x"), Coordinates.block(args, "x2"));
+        int y0 = Math.max(0, Math.min(Coordinates.block(args, "y"), Coordinates.block(args, "y2")));
+        int y1 = Math.min(255, Math.max(Coordinates.block(args, "y"), Coordinates.block(args, "y2")));
+        int z0 = Math.min(Coordinates.block(args, "z"), Coordinates.block(args, "z2"));
+        int z1 = Math.max(Coordinates.block(args, "z"), Coordinates.block(args, "z2"));
         long volume = (long) (x1 - x0 + 1) * Math.max(0, y1 - y0 + 1) * (z1 - z0 + 1);
         if (volume > MAX_FILL) {
             throw new CommandException("too_big", volume + " blocks is more than the " + MAX_FILL + " fill allows");
@@ -127,9 +127,9 @@ final class WorldTools {
         if (args.get("x") == null) {
             throw new CommandException("bad_args", "give x, y and z, there is no player to centre on here");
         }
-        double cx = integer(args, "x") + 0.5;
-        double cy = integer(args, "y") + 0.5;
-        double cz = integer(args, "z") + 0.5;
+        double cx = Coordinates.block(args, "x") + 0.5;
+        double cy = Coordinates.block(args, "y") + 0.5;
+        double cz = Coordinates.block(args, "z") + 0.5;
         double radius = ((Number) args.get("radius")).doubleValue();
         Pattern filter = CommonCommands.pattern(args, "class", Pattern.CASE_INSENSITIVE);
         boolean withNbt = Boolean.TRUE.equals(args.get("nbt"));
@@ -321,7 +321,11 @@ final class WorldTools {
             }
             y = stand;
         }
-        float yaw = args.containsKey("yaw") ? ((Number) args.get("yaw")).floatValue() : player.rotationYaw;
+        Coordinates.inWorld("x", x);
+        Coordinates.inWorld("y", y);
+        Coordinates.inWorld("z", z);
+        float yaw = args.containsKey("yaw") ? Coordinates.yaw(((Number) args.get("yaw")).doubleValue())
+            : player.rotationYaw;
         float pitch = args.containsKey("pitch") ? ((Number) args.get("pitch")).floatValue() : player.rotationPitch;
         if (player.ridingEntity != null) player.mountEntity(null);
         if (dim != from) {

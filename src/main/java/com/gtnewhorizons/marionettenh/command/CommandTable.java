@@ -530,6 +530,7 @@ public final class CommandTable {
                     integer(
                         "since",
                         "Return events after this sequence number. state's eventCursor is the newest, to see only what comes after it.")
+                            .wide()
                             .def(0L))
                 .arg(
                     integer("limit", "Most events to return.").def(200L)
@@ -562,7 +563,8 @@ public final class CommandTable {
                     integer(
                         "cursor",
                         "With problems, only look at what was logged after this cursor, as returned by an earlier call"
-                            + " or by launch.").range(0, Long.MAX_VALUE))
+                            + " or by launch.").wide()
+                                .range(0, Long.MAX_VALUE))
                 .arg(
                     string(
                         "baseline",
@@ -969,7 +971,7 @@ public final class CommandTable {
                 .build(),
             CommandSpec.of("look", ACT, "Turn the player, by angles or towards a world position.")
                 .arg(number("yaw", "Yaw in degrees."))
-                .arg(number("pitch", "Pitch in degrees, 90 is straight down."))
+                .arg(number("pitch", "Pitch in degrees, 90 is straight down.").range(-90, 90))
                 .arg(number("x", "World x to look at, with y and z."))
                 .arg(number("y", "World y to look at, with x and z."))
                 .arg(number("z", "World z to look at, with x and y."))
@@ -1035,7 +1037,9 @@ public final class CommandTable {
                 .arg(
                     string("name", "Save folder name. Letters, digits, spaces, dash and underscore.")
                         .def("marionette-test"))
-                .arg(integer("seed", "World seed.").def(1L))
+                .arg(
+                    integer("seed", "World seed.").wide()
+                        .def(1L))
                 .arg(
                     choice(
                         "mode",
@@ -1440,7 +1444,7 @@ public final class CommandTable {
                 .arg(number("z", "World z, with x.").range(-WORLD_EDGE, WORLD_EDGE))
                 .arg(integer("dim", "Dimension to go to. Default is where the player is."))
                 .arg(number("yaw", "Yaw in degrees."))
-                .arg(number("pitch", "Pitch in degrees."))
+                .arg(number("pitch", "Pitch in degrees.").range(-90, 90))
                 .arg(string("player", "Player name. Default is you, or the only player on a server."))
                 .returns(
                     "player, from, dim, x, y, z, yaw and pitch. In a client it answers once the client is in the new world.")
@@ -1493,7 +1497,9 @@ public final class CommandTable {
                         "yaw",
                         "Player yaw in degrees, for placement that follows the player's facing. 0 faces south.")
                             .def(0L))
-                .arg(number("pitch", "Player pitch in degrees.").def(0L))
+                .arg(
+                    number("pitch", "Player pitch in degrees.").def(0L)
+                        .range(-90, 90))
                 .arg(bool("sneak", "Sneak, so the clicked block isn't activated first.").def(Boolean.FALSE))
                 .arg(integer("dim", "Dimension. Default is the overworld."))
                 .returns(

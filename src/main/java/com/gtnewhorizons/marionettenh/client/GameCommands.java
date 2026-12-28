@@ -70,6 +70,7 @@ import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
 import com.gtnewhorizons.marionettenh.command.WorldNames;
 import com.gtnewhorizons.marionettenh.common.CommonCommands;
+import com.gtnewhorizons.marionettenh.common.Coordinates;
 import com.gtnewhorizons.marionettenh.common.Dumps;
 import com.gtnewhorizons.marionettenh.common.LiveArgs;
 import com.gtnewhorizons.marionettenh.common.Peek;
@@ -2615,7 +2616,7 @@ public final class GameCommands {
             yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
             pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
         }
-        if (args.containsKey("yaw")) yaw = ((Double) args.get("yaw")).floatValue();
+        if (args.containsKey("yaw")) yaw = Coordinates.yaw((Double) args.get("yaw"));
         if (args.containsKey("pitch")) pitch = ((Double) args.get("pitch")).floatValue();
         mc.thePlayer.rotationYaw = yaw;
         mc.thePlayer.prevRotationYaw = yaw;

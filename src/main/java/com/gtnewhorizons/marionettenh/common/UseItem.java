@@ -34,11 +34,11 @@ public final class UseItem {
 
     static Object run(Map<String, Object> args) {
         WorldServer world = ServerCommands.world(args);
-        int x = coordinate(args, "x"), y = coordinate(args, "y"), z = coordinate(args, "z");
+        int x = Coordinates.block(args, "x"), y = Coordinates.block(args, "y"), z = Coordinates.block(args, "z");
         int side = side((String) args.get("side"));
         ItemStack stack = stack((String) args.get("item"));
         boolean sneak = Boolean.TRUE.equals(args.get("sneak"));
-        float yaw = args.containsKey("yaw") ? ((Number) args.get("yaw")).floatValue() : 0f;
+        float yaw = args.containsKey("yaw") ? Coordinates.yaw(((Number) args.get("yaw")).doubleValue()) : 0f;
         float pitch = args.containsKey("pitch") ? ((Number) args.get("pitch")).floatValue() : 0f;
         ForgeDirection face = ForgeDirection.getOrientation(side);
         float hx = 0.5f + face.offsetX * 0.5f, hy = 0.5f + face.offsetY * 0.5f, hz = 0.5f + face.offsetZ * 0.5f;
@@ -93,12 +93,6 @@ public final class UseItem {
             tile.getClass()
                 .getName());
         return out;
-    }
-
-    private static int coordinate(Map<String, Object> args, String name) {
-        Object value = args.get(name);
-        if (value == null) throw new CommandException("bad_args", "give x, y and z of the block to click");
-        return ((Long) value).intValue();
     }
 
     private static int side(String name) {

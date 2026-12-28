@@ -118,8 +118,8 @@ public final class ChunkLoading implements ForgeChunkManager.LoadingCallback {
         if (radius < 0 || radius > MAX_RADIUS) {
             throw new CommandException("bad_args", "radius goes from 0 to " + MAX_RADIUS);
         }
-        int cx = ((Long) args.get("x")).intValue() >> 4;
-        int cz = ((Long) args.get("z")).intValue() >> 4;
+        int cx = Coordinates.block(args, "x") >> 4;
+        int cz = Coordinates.block(args, "z") >> 4;
         List<ChunkCoordIntPair> area = new ArrayList<>();
         for (int x = cx - radius; x <= cx + radius; x++) {
             for (int z = cz - radius; z <= cz + radius; z++) {

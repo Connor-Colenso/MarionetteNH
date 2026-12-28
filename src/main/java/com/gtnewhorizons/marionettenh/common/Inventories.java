@@ -98,9 +98,7 @@ public final class Inventories {
     }
 
     static int coordinate(Map<String, Object> args, String name) {
-        Object value = args.get(name);
-        if (value == null) throw new CommandException("bad_args", "give x, y and z, there is no crosshair on a server");
-        return ((Long) value).intValue();
+        return Coordinates.block(args, name);
     }
 
     static int side(String name) {
