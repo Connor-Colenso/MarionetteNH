@@ -183,7 +183,10 @@ public final class CommandTable {
                         "keep",
                         "Hold the game open for this long whether anything uses it or not, such as 3h, see keep. For a"
                             + " long test nobody sends commands to. Without it an idle game closes itself."))
-                .arg(string("jvm", "Extra JVM arguments, such as -Duser.language=de."))
+                .arg(
+                    string(
+                        "jvm",
+                        "Extra JVM arguments for this launch, such as -Duser.language=de. A later --replay leaves them out."))
                 .arg(
                     string(
                         "without-mod",

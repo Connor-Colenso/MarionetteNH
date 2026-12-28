@@ -229,6 +229,7 @@ final class Launcher {
             }
         }
         List<String> moreJvm = new ArrayList<>();
+        moreJvm.add(ATTACH_FLAG);
         // Java 8 won't start with an option it doesn't know when it comes through JAVA_TOOL_OPTIONS, whatever
         // IgnoreUnrecognizedVMOptions says, and it takes new private static methods without being asked anyway.
         int gameJava = java != null ? majorVersion(
@@ -284,6 +285,10 @@ final class Launcher {
             String existing = env.get("JAVA_TOOL_OPTIONS");
             env.put("JAVA_TOOL_OPTIONS", (existing == null ? "" : existing + " ") + String.join(" ", moreJvm));
         }
+        // Read by LaunchRecord in the game, so what was only asked for this once isn't in the next replay as well.
+        // Through Gradle they are in JAVA_TOOL_OPTIONS, which it reads itself.
+        env.remove(LaunchRecord.EXTRA_JVM_ENV);
+        if (replay) env.put(LaunchRecord.EXTRA_JVM_ENV, String.join("\n", moreJvm));
         // Read by InputLock in the game.
         env.put(INPUT_LOCK_ENV, String.valueOf(!Boolean.FALSE.equals(args.get("input-lock"))));
         env.put(MUTE_ENV, String.valueOf(!Boolean.TRUE.equals(args.get("sound"))));
@@ -540,6 +545,12 @@ final class Launcher {
             next,
             detail);
     }
+
+    /**
+     * Has the JVM listen for hotswap from the start. Left to itself it only begins on the first try, when a signal asks
+     * it to, and once a game took that signal and never began: hotswap and jcmd both gave up on it after ten seconds.
+     */
+    static final String ATTACH_FLAG = "-XX:+StartAttachListener";
 
     /**
      * What launch --structural adds on Java 9+. The first makes a JVM that lacks one of the others ignore it rather

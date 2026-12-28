@@ -55,7 +55,7 @@ Answered by the CLI itself, no running game needed.
 | `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
 | `--keep` | string | no |  | Hold the game open for this long whether anything uses it or not, such as 3h, see keep. For a long test nobody sends commands to. Without it an idle game closes itself. |
-| `--jvm` | string | no |  | Extra JVM arguments, such as -Duser.language=de. |
+| `--jvm` | string | no |  | Extra JVM arguments for this launch, such as -Duser.language=de. A later --replay leaves them out. |
 | `--without-mod` | string | no |  | Modids, comma separated, whose jars in mods/ sit out this run. They go back on stop or the next launch. Refused while another game loads from the same mods/, see mods-in-use. |
 | `--with-mod` | string | no |  | With replay: jars, comma separated, to load this run in place of the pack's own jars of the same mods, to compare a fix with what the pack ships. The pack's go back on stop or the next launch. Refused while another game loads from the same mods/. A change to method bodies alone is quicker with hotswap --from. For a server and a client, launch each with it. |
 | `--renderdoc` | string | no |  | Load RenderDoc into the game before its window opens, so capture-frame works. Path to renderdoc.dll or librenderdoc.so, or true for the usual install folder. |

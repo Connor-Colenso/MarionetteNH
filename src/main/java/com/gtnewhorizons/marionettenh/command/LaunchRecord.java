@@ -43,6 +43,23 @@ public final class LaunchRecord {
         return new File(new File(gameDir, "marionette"), "launch-command.json");
     }
 
+    /** The JVM arguments launch added to a replay for one run, one a line. */
+    public static final String EXTRA_JVM_ENV = "MARIONETTE_EXTRA_JVM";
+
+    /**
+     * Without the arguments launch added for this run only, which come last on the command line. One that was there
+     * before as well keeps its earlier place.
+     */
+    static List<String> withoutExtras(List<String> jvmArgs, String extras) {
+        List<String> out = new ArrayList<>(jvmArgs);
+        if (extras == null) return out;
+        for (String extra : extras.split("\n")) {
+            int last = out.lastIndexOf(extra);
+            if (last >= 0) out.remove(last);
+        }
+        return out;
+    }
+
     /** Called by the game as it starts. Arguments that came from JAVA_TOOL_OPTIONS are left out, launch sets those. */
     public static void write(File gameDir) {
         try {
@@ -54,6 +71,8 @@ public final class LaunchRecord {
                 for (String option : toolOptions.trim()
                     .split("\\s+")) jvm.remove(option);
             }
+            // A replay has them on its own command line instead
+            jvm = withoutExtras(jvm, System.getenv(EXTRA_JVM_ENV));
             if (startedOnFirstThread(System.getenv(), jvmPid())) jvm.add(FIRST_THREAD);
             String command = System.getProperty("sun.java.command", "");
             List<String> words = splitCommand(command);

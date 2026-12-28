@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -30,5 +31,16 @@ class LaunchRecordTest {
         assertEquals(fixed, LaunchRecord.withFirstThread(fixed, main, true));
         assertEquals(args, LaunchRecord.withFirstThread(args, main, false));
         assertEquals(args, LaunchRecord.withFirstThread(args, "net.minecraft.launchwrapper.Launch", true));
+    }
+
+    @Test
+    void whatOneReplayAddedIsNotInTheNext() {
+        List<String> before = Arrays.asList("-Xmx6G", "-Dmine=1");
+        List<String> ran = new ArrayList<>(before);
+        ran.addAll(Arrays.asList("-XX:+StartAttachListener", "-Dtext=two words", "-Dmine=1"));
+        String extras = "-XX:+StartAttachListener\n-Dtext=two words\n-Dmine=1";
+        assertEquals(before, LaunchRecord.withoutExtras(ran, extras));
+        assertEquals(ran, LaunchRecord.withoutExtras(ran, null));
+        assertEquals(before, LaunchRecord.withoutExtras(before, "-Dgone=1"));
     }
 }
