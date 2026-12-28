@@ -60,4 +60,27 @@ class SaveCopiesTest {
         assertFalse(new File(game, "saves/w.marionette-new").exists());
         assertTrue(save.isDirectory());
     }
+
+    @Test
+    void aSaveKeptElsewhereThroughALinkIsCopiedWhole(@TempDir File game) throws IOException {
+        File real = new File(game, "other-drive/w");
+        write(new File(real, "level.dat"), "one");
+        write(new File(real, "region/r.0.0.mca"), "chunks");
+        File save = new File(game, "saves/w");
+        save.getParentFile()
+            .mkdirs();
+        try {
+            Files.createSymbolicLink(save.toPath(), real.toPath());
+        } catch (IOException | UnsupportedOperationException e) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "links aren't allowed here");
+        }
+        assertEquals(
+            2L,
+            SaveCopies.snapshot(game, "w", "base")
+                .get("files"));
+        write(new File(save, "level.dat"), "two");
+        SaveCopies.restore(game, "w", "base");
+        assertEquals("one", read(new File(save, "level.dat")));
+        assertEquals("two", read(new File(real, "level.dat")));
+    }
 }

@@ -217,8 +217,9 @@ public final class CommonCommands {
                     methods.add(method.toGenericString());
                 }
             }
-        } catch (LinkageError e) {
-            // A member's type can be missing on this side, a client class on a server for example.
+        } catch (LinkageError | TypeNotPresentException e) {
+            // A member's type can be missing on this side, a client class on a server for example. In a generic
+            // type, such as a list of them, it's the second.
             out.put("incomplete", e.toString());
         }
         out.put("fields", fields);

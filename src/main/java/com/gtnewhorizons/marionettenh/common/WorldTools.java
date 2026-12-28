@@ -250,6 +250,11 @@ final class WorldTools {
     }
 
     static Object teleport(Map<String, Object> args) {
+        if (args.containsKey("x") != args.containsKey("z")) {
+            throw new CommandException(
+                "bad_args",
+                "x and z go together. With neither, tp goes to the dimension's spawn");
+        }
         EntityPlayerMP player = player(args);
         MinecraftServer server = MinecraftServer.getServer();
         int from = player.dimension;
@@ -411,15 +416,29 @@ final class WorldTools {
             }
         } else {
             int wanted = stack.stackSize;
+            ItemStack same = stack.copy();
+            // Counted rather than read off the stack: for a creative player vanilla empties it when there's no room
+            int before = count(player, same);
             player.inventory.addItemStackToInventory(stack);
-            out.put("added", (long) (wanted - stack.stackSize));
-            if (stack.stackSize > 0) out.put("noRoomFor", (long) stack.stackSize);
+            int added = count(player, same) - before;
+            out.put("added", (long) added);
+            if (added < wanted) out.put("noRoomFor", (long) (wanted - added));
         }
         player.inventoryContainer.detectAndSendChanges();
         out.put(
             "item",
             Peek.view(stack((String) args.get("item"), integer(args, "count"), (String) args.get("nbt")), 1));
         return args.containsKey("hotbar") ? held(player, integer(args, "hotbar"), out) : out;
+    }
+
+    private static int count(EntityPlayerMP player, ItemStack same) {
+        int count = 0;
+        for (ItemStack held : player.inventory.mainInventory) {
+            if (held != null && held.isItemEqual(same) && ItemStack.areItemStackTagsEqual(held, same)) {
+                count += held.stackSize;
+            }
+        }
+        return count;
     }
 
     /** How long give waits for the client to say it has the new slot before it answers anyway. */

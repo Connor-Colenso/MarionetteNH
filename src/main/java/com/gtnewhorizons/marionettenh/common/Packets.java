@@ -125,9 +125,10 @@ public final class Packets implements Deferred {
         Queue<Integer> inSizes = new ConcurrentLinkedQueue<>();
         Queue<String> outNames = new ConcurrentLinkedQueue<>();
         Tap tap = new Tap(framed ? inSizes : null, framed ? outNames : null);
-        pipeline.addBefore(anchor, id, tap);
-        installed.add(new Object[] { pipeline, tap });
-        if (framed) {
+        if (!framed) {
+            pipeline.addBefore(anchor, id, tap);
+            installed.add(new Object[] { pipeline, tap });
+        } else {
             // Inbound runs head to tail, so this sees each frame before the decoder turns it into a packet.
             ChannelHandler frameIn = new ChannelInboundHandlerAdapter() {
 
@@ -149,10 +150,14 @@ public final class Packets implements Deferred {
                     ctx.write(msg, promise);
                 }
             };
-            pipeline.addBefore("decoder", id + ":in", frameIn);
-            installed.add(new Object[] { pipeline, frameIn });
+            // The end of each packet's way first. The other way round, one crossing right now leaves a name or a size
+            // with nothing to match, and every size after it goes to the packet before
             pipeline.addAfter("prepender", id + ":out", frameOut);
             installed.add(new Object[] { pipeline, frameOut });
+            pipeline.addBefore(anchor, id, tap);
+            installed.add(new Object[] { pipeline, tap });
+            pipeline.addBefore("decoder", id + ":in", frameIn);
+            installed.add(new Object[] { pipeline, frameIn });
         }
     }
 

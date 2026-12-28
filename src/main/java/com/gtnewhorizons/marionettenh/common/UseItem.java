@@ -58,13 +58,14 @@ public final class UseItem {
         player.inventory.setInventorySlotContents(0, stack);
         int before = stack.stackSize;
         boolean used;
+        ItemStack left;
         try {
             used = player.theItemInWorldManager.activateBlockOrUseItem(player, world, stack, x, y, z, side, hx, hy, hz);
+            left = player.inventory.getStackInSlot(0);
         } finally {
             player.setSneaking(false);
+            player.inventory.setInventorySlotContents(0, null);
         }
-        ItemStack left = player.inventory.getStackInSlot(0);
-        player.inventory.setInventorySlotContents(0, null);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("used", used);

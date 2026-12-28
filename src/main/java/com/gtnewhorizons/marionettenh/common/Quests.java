@@ -515,6 +515,11 @@ final class Quests {
                 template.getValue()
                     .writeToNBT(new NBTTagCompound()));
         }
+        // A bad item, type or prerequisite has to fail before there's a quest, or it leaves a blank one behind
+        applyEdits(
+            id,
+            template == null ? new QuestInstance().writeToNBT(new NBTTagCompound()) : entry.getCompoundTag("config"),
+            args);
         NBTTagList created = new NBTTagList();
         created.appendTag(entry);
         NetQuestEdit.createQuests(created);
@@ -1089,25 +1094,12 @@ final class Quests {
     }
 
     private static Object line(Map<String, Object> args) throws Exception {
-        Map.Entry<UUID, IQuestLine> line;
-        List<Object> changes = new ArrayList<>();
-        if (Boolean.TRUE.equals(args.get("create"))) {
-            if (args.get("name") == null) throw new CommandException("bad_args", "create needs --name");
-            // NetChapterEdit's create action, as the line editor's new line button sends it.
-            UUID id = QuestLineDatabase.INSTANCE.generateKey();
-            IQuestLine made = QuestLineDatabase.INSTANCE.createNew(id);
-            SaveLoadHandler.INSTANCE.markDirty();
-            NetChapterSync.sendSync(null, Collections.singletonList(id));
-            line = entry(id, made);
-            changes.add(change("line", null, "created"));
-        } else {
-            if (args.get("line") == null)
-                throw new CommandException("bad_args", "give --line, or --create with --name");
-            line = findLine((String) args.get("line"));
-        }
-        UUID lineId = line.getKey();
-        IQuestLine live = line.getValue();
-        QuestLine work = copy(live);
+        boolean create = Boolean.TRUE.equals(args.get("create"));
+        if (create && args.get("name") == null) throw new CommandException("bad_args", "create needs --name");
+        if (!create && args.get("line") == null)
+            throw new CommandException("bad_args", "give --line, or --create with --name");
+        Map.Entry<UUID, IQuestLine> line = create ? null : findLine((String) args.get("line"));
+        QuestLine work = create ? new QuestLine() : copy(line.getValue());
         if (args.get("name") != null) work.setProperty(NativeProps.NAME, (String) args.get("name"));
         if (args.get("desc") != null)
             work.setProperty(NativeProps.DESC, ((String) args.get("desc")).replace("\\n", "\n"));
@@ -1131,6 +1123,19 @@ final class Quests {
         } else if (Boolean.TRUE.equals(args.get("remove")) || args.get("x") != null || args.get("y") != null) {
             throw new CommandException("bad_args", "say which quest with --quest");
         }
+        List<Object> changes = new ArrayList<>();
+        if (create) {
+            // NetChapterEdit's create action, as the line editor's new line button sends it. Only now, so an argument
+            // that's refused doesn't leave an empty line behind.
+            UUID id = QuestLineDatabase.INSTANCE.generateKey();
+            IQuestLine made = QuestLineDatabase.INSTANCE.createNew(id);
+            SaveLoadHandler.INSTANCE.markDirty();
+            NetChapterSync.sendSync(null, Collections.singletonList(id));
+            line = entry(id, made);
+            changes.add(change("line", null, "created"));
+        }
+        UUID lineId = line.getKey();
+        IQuestLine live = line.getValue();
         List<Object> edits = lineChanges(live, work);
         if (!edits.isEmpty()) commitLine(lineId, live, work);
         changes.addAll(edits);

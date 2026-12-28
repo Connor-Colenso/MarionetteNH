@@ -2,6 +2,7 @@ package com.gtnewhorizons.marionettenh.command;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -77,7 +78,8 @@ public final class SaveCopies {
     private static long[] copy(File from, File to) throws IOException {
         long[] out = new long[2];
         Path root = from.toPath();
-        try (Stream<Path> paths = Files.walk(root)) {
+        // Through links, as the game reads it. A save or region folder kept on another drive came out empty
+        try (Stream<Path> paths = Files.walk(root, FileVisitOption.FOLLOW_LINKS)) {
             for (Path path : (Iterable<Path>) paths::iterator) {
                 if (path.getFileName()
                     .toString()

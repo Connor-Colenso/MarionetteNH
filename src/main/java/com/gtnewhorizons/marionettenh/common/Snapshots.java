@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -92,9 +94,15 @@ public final class Snapshots {
         File file = file(name);
         file.getParentFile()
             .mkdirs();
-        try (OutputStream out = new FileOutputStream(file)) {
-            CompressedStreamTools.writeCompressed(root, out);
+        // Beside it first, so a full disk doesn't cost the snapshot that was there
+        File fresh = new File(file.getPath() + ".new");
+        try {
+            try (OutputStream out = new FileOutputStream(fresh)) {
+                CompressedStreamTools.writeCompressed(root, out);
+            }
+            Files.move(fresh.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
+            fresh.delete();
             throw new CommandException("io", "can't write " + file + ": " + e.getMessage());
         }
         Map<String, Object> out = new LinkedHashMap<>();

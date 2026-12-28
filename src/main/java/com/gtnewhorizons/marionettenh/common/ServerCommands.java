@@ -244,7 +244,7 @@ public final class ServerCommands {
 
     /** A whole number as vanilla's tp takes it, the middle of the block. */
     private static String centred(String coordinate) {
-        return coordinate.matches("-?\\d+") ? String.valueOf(Integer.parseInt(coordinate) + 0.5) : coordinate;
+        return coordinate.matches("-?\\d{1,9}") ? String.valueOf(Integer.parseInt(coordinate) + 0.5) : coordinate;
     }
 
     // ---- op ----

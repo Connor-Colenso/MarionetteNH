@@ -30,6 +30,22 @@ class PeekCallTest {
             return total;
         }
 
+        static final java.util.Map<String, Integer> KEYED = new java.util.HashMap<>();
+
+        static {
+            KEYED.put("a[0]", 1);
+            KEYED.put("b]", 2);
+            KEYED.put("plain", 3);
+        }
+
+        static String boxed(Boolean flag, Character letter) {
+            return flag + "/" + letter;
+        }
+
+        static char next(char letter) {
+            return (char) (letter + 1);
+        }
+
         static String describe(Object value) {
             return value.getClass()
                 .getSimpleName() + ":"
@@ -85,5 +101,29 @@ class PeekCallTest {
                 .contains("It takes (int[])"),
             e.getMessage());
         assertEquals("not_found", assertThrows(CommandException.class, () -> call("summ(1)")).code);
+    }
+
+    @Test
+    void aMapKeyWithBracketsInQuotesIsFound() throws Exception {
+        assertEquals(1, call("KEYED[\"a[0]\"]"));
+        assertEquals(2, call("KEYED[\"b]\"]"));
+        assertEquals(3, call("KEYED[plain]"));
+        assertEquals("bad_args", assertThrows(CommandException.class, () -> call("KEYED]")).code);
+    }
+
+    @Test
+    void aMapKeyWithBracketsCanBePoked() throws Exception {
+        Peek.write(new Peek.Statics(Calls.class), "KEYED[\"a[0]\"]", "9", 1);
+        assertEquals(9, call("KEYED[\"a[0]\"]"));
+        Peek.write(new Peek.Statics(Calls.class), "KEYED[\"a[0]\"]", "1", 1);
+    }
+
+    @Test
+    void charactersAndBoxedBooleansCanBePassed() throws Exception {
+        assertEquals("true/x", call("boxed(true, x)"));
+        assertEquals("null/x", call("boxed(null, \"x\")"));
+        assertEquals('b', call("next(a)"));
+        assertEquals('b', call("next('a')"));
+        assertThrows(CommandException.class, () -> call("next(ab)"));
     }
 }

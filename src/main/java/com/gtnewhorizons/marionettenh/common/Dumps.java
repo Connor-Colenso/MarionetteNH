@@ -198,7 +198,7 @@ public final class Dumps {
     private Map<String, Object> collect(String source, List<Map<String, Object>> rows, List<String> problems) {
         Map<String, Object> counts = new LinkedHashMap<>();
         boolean all = "all".equals(source) || "fast".equals(source);
-        if (all || "vanilla".equals(source)) count(counts, "vanilla", rows, () -> crafting(rows));
+        if (all || "vanilla".equals(source)) count(counts, "vanilla", rows, () -> crafting(rows, problems));
         if (all || "furnace".equals(source)) count(counts, "furnace", rows, () -> furnace(rows));
         if (all || "gt".equals(source)) {
             if (Loader.isModLoaded("gregtech")) {
@@ -223,39 +223,52 @@ public final class Dumps {
         counts.put(name, (long) (rows.size() - before));
     }
 
-    private void crafting(List<Map<String, Object>> rows) {
+    private void crafting(List<Map<String, Object>> rows, List<String> problems) {
         for (Object raw : CraftingManager.getInstance()
             .getRecipeList()) {
-            IRecipe recipe = (IRecipe) raw;
-            String kind;
-            Object inputs;
-            if (recipe instanceof ShapedRecipes) {
-                kind = "shaped";
-                inputs = ((ShapedRecipes) recipe).recipeItems;
-            } else if (recipe instanceof ShapelessRecipes) {
-                kind = "shapeless";
-                inputs = ((ShapelessRecipes) recipe).recipeItems;
-            } else if (recipe instanceof ShapedOreRecipe) {
-                kind = "shaped-ore";
-                inputs = ((ShapedOreRecipe) recipe).getInput();
-            } else if (recipe instanceof ShapelessOreRecipe) {
-                kind = "shapeless-ore";
-                inputs = ((ShapelessOreRecipe) recipe).getInput();
-            } else {
-                kind = recipe.getClass()
-                    .getName();
-                inputs = null;
+            try {
+                rows.add(crafting((IRecipe) raw));
+            } catch (RuntimeException | LinkageError e) {
+                // One mod's broken recipe is a line in problems, not the end of everyone's
+                problems.add(
+                    "crafting " + (raw == null ? null
+                        : raw.getClass()
+                            .getName())
+                        + ": "
+                        + e);
             }
-            String output = stackKey(recipe.getRecipeOutput());
-            List<String> in = ingredients(inputs);
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("key", "crafting|" + kind + "|" + output + "|" + in);
-            row.put("source", "vanilla");
-            row.put("kind", kind);
-            row.put("output", output);
-            row.put("inputs", in);
-            rows.add(row);
         }
+    }
+
+    private Map<String, Object> crafting(IRecipe recipe) {
+        String kind;
+        Object inputs;
+        if (recipe instanceof ShapedRecipes) {
+            kind = "shaped";
+            inputs = ((ShapedRecipes) recipe).recipeItems;
+        } else if (recipe instanceof ShapelessRecipes) {
+            kind = "shapeless";
+            inputs = ((ShapelessRecipes) recipe).recipeItems;
+        } else if (recipe instanceof ShapedOreRecipe) {
+            kind = "shaped-ore";
+            inputs = ((ShapedOreRecipe) recipe).getInput();
+        } else if (recipe instanceof ShapelessOreRecipe) {
+            kind = "shapeless-ore";
+            inputs = ((ShapelessOreRecipe) recipe).getInput();
+        } else {
+            kind = recipe.getClass()
+                .getName();
+            inputs = null;
+        }
+        String output = stackKey(recipe.getRecipeOutput());
+        List<String> in = ingredients(inputs);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("key", "crafting|" + kind + "|" + output + "|" + in);
+        row.put("source", "vanilla");
+        row.put("kind", kind);
+        row.put("output", output);
+        row.put("inputs", in);
+        return row;
     }
 
     private void furnace(List<Map<String, Object>> rows) {

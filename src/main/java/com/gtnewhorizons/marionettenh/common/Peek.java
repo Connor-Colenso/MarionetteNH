@@ -102,7 +102,7 @@ public final class Peek {
         String name = token;
         List<String> indexes = new ArrayList<>();
         while (name.endsWith("]")) {
-            int open = name.lastIndexOf('[');
+            int open = lastIndexStart(name);
             if (open < 0) throw new CommandException("bad_args", "bad index in " + token);
             indexes.add(0, name.substring(open + 1, name.length() - 1));
             name = name.substring(0, open);
@@ -112,6 +112,23 @@ public final class Peek {
             value = index(value, index, token);
         }
         return value;
+    }
+
+    /** Where the last [index] of a token opens, or -1. A quoted map key can have brackets of its own. */
+    private static int lastIndexStart(String token) {
+        int start = -1;
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c == '"') quoted = !quoted;
+            if (quoted) continue;
+            if (c == '(' || c == '[') {
+                if (c == '[' && depth == 0) start = i;
+                depth++;
+            } else if (c == ')' || c == ']') depth--;
+        }
+        return depth == 0 ? start : -1;
     }
 
     private static Object index(Object value, String index, String token) {
@@ -304,8 +321,10 @@ public final class Peek {
                 else if (types[i] == byte.class) out[i] = Byte.parseByte(text);
                 else if (types[i] == double.class) out[i] = Double.parseDouble(text);
                 else if (types[i] == float.class) out[i] = Float.parseFloat(text);
-                else if (types[i] == boolean.class && (text.equals("true") || text.equals("false")))
-                    out[i] = Boolean.parseBoolean(text);
+                else if ((types[i] == boolean.class || types[i] == Boolean.class)
+                    && (text.equals("true") || text.equals("false"))) out[i] = Boolean.parseBoolean(text);
+                else if ((types[i] == char.class || types[i] == Character.class) && character(text) != null)
+                    out[i] = character(text);
                 else if (types[i].isAssignableFrom(String.class) && text.startsWith("\"")) out[i] = unquote(text);
                 // Object parameters, such as format arguments, also take plain numbers and booleans.
                 else if (types[i] == Object.class && text.matches("-?\\d+")) out[i] = Integer.parseInt(text);
@@ -331,6 +350,14 @@ public final class Peek {
             }
         }
         return out;
+    }
+
+    /** A single character, bare or in quotes of either kind, or null. */
+    private static Character character(String text) {
+        if (text.length() == 1) return text.charAt(0);
+        boolean quoted = text.length() == 3 && text.charAt(0) == text.charAt(2)
+            && (text.charAt(0) == '"' || text.charAt(0) == '\'');
+        return quoted ? text.charAt(1) : null;
     }
 
     /** Whether a live value can go in a parameter of this type. invoke unboxes and widens the primitives itself. */
@@ -394,7 +421,8 @@ public final class Peek {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", path);
         if (last.endsWith("]")) {
-            int open = last.lastIndexOf('[');
+            int open = lastIndexStart(last);
+            if (open < 0) throw new CommandException("bad_args", "bad index in " + last);
             String index = last.substring(open + 1, last.length() - 1);
             Object container = step(owner, last.substring(0, open));
             if (container == null) throw new CommandException("null_value", "nothing to index at " + last);

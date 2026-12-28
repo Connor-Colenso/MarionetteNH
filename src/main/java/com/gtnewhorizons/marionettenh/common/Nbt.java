@@ -43,10 +43,9 @@ final class Nbt {
         }
         if (tag instanceof NBTTagIntArray) {
             List<Object> out = new ArrayList<>();
-            for (int value : ((NBTTagIntArray) tag).func_150302_c()) {
-                if (out.size() >= MAX_LIST) break;
-                out.add((long) value);
-            }
+            int[] values = ((NBTTagIntArray) tag).func_150302_c();
+            for (int i = 0; i < values.length && i < MAX_LIST; i++) out.add((long) values[i]);
+            if (values.length > MAX_LIST) out.add("... " + (values.length - MAX_LIST) + " more");
             return out;
         }
         return primitive(tag.toString());

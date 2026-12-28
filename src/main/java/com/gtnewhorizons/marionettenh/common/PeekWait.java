@@ -74,7 +74,14 @@ public final class PeekWait implements Deferred {
             return consider(reply);
         }
         Object reply = pending.poll(phase);
-        if (reply == null) return null;
+        if (reply == null) {
+            if (System.currentTimeMillis() <= deadline) return null;
+            throw new CommandException(
+                "timeout",
+                args.get("peek") + " wasn't read again before the timeout, the server is busy or hung, after "
+                    + polls
+                    + " reads");
+        }
         pending = null;
         return consider(reply);
     }

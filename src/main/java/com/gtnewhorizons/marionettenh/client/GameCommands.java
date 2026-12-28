@@ -63,6 +63,7 @@ import com.gtnewhorizons.marionettenh.command.LogTail;
 import com.gtnewhorizons.marionettenh.command.PixelCount;
 import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
+import com.gtnewhorizons.marionettenh.command.WorldNames;
 import com.gtnewhorizons.marionettenh.common.CommonCommands;
 import com.gtnewhorizons.marionettenh.common.Dumps;
 import com.gtnewhorizons.marionettenh.common.LiveArgs;
@@ -85,7 +86,6 @@ import cpw.mods.fml.common.registry.GameData;
 public final class GameCommands {
 
     private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,120}");
-    private static final Pattern WORLD_NAME = Pattern.compile("[A-Za-z0-9_-]{1,80}");
     private static final int LSHIFT = 42;
     private static final int BUTTON_LEFT = 0;
     private static final long SERVER_REPLY_MS = 60_000;
@@ -439,6 +439,11 @@ public final class GameCommands {
                     return moved;
                 }
                 return null;
+            }
+
+            @Override
+            public void cancel() {
+                fromServer.cancel();
             }
         };
     }
@@ -2763,6 +2768,11 @@ public final class GameCommands {
                 moving.cancel();
                 moving = null;
             }
+            if (stage == 1) {
+                // Given up on mid click: with no button up the player goes on mining or using for good
+                runtime.input.button(button, false);
+                stage = 2;
+            }
             if (withHeld) holdWith(false);
             if (forcedFocus) {
                 mc.inGameHasFocus = false;
@@ -2923,12 +2933,12 @@ public final class GameCommands {
                 "a world is still loading. wait-for --world true waits for it, world --leave abandons it");
         }
         String name = (String) args.get("name");
-        if (!WORLD_NAME.matcher(name)
-            .matches()) throw new CommandException("bad_args", "bad world name: " + name);
+        if (!WorldNames.valid(name)) {
+            throw new CommandException("bad_args", "bad world name: " + name + ". " + WorldNames.RULE);
+        }
         String snapshot = (String) args.get("snapshot");
         if (snapshot != null) {
-            if (!WORLD_NAME.matcher(snapshot)
-                .matches()) throw new CommandException("bad_args", "bad snapshot name: " + snapshot);
+            if (!WorldNames.valid(snapshot)) throw new CommandException("bad_args", "bad snapshot name: " + snapshot);
             try {
                 return com.gtnewhorizons.marionettenh.command.SaveCopies.snapshot(mc.mcDataDir, name, snapshot);
             } catch (java.io.IOException e) {
@@ -2938,8 +2948,7 @@ public final class GameCommands {
         Map<String, Object> restored = null;
         String restore = (String) args.get("restore");
         if (restore != null) {
-            if (!WORLD_NAME.matcher(restore)
-                .matches()) throw new CommandException("bad_args", "bad snapshot name: " + restore);
+            if (!WorldNames.valid(restore)) throw new CommandException("bad_args", "bad snapshot name: " + restore);
             try {
                 restored = com.gtnewhorizons.marionettenh.command.SaveCopies.restore(mc.mcDataDir, name, restore);
             } catch (java.io.IOException e) {
@@ -3002,11 +3011,14 @@ public final class GameCommands {
             throw new CommandException("no_server", "open a singleplayer world first");
         }
         server.setOnlineMode(false);
-        String port = server.getPublic() ? null
-            : server.shareToLAN(net.minecraft.world.WorldSettings.GameType.CREATIVE, true);
+        boolean already = server.getPublic();
+        String port = already ? null : server.shareToLAN(net.minecraft.world.WorldSettings.GameType.CREATIVE, true);
+        if (port == null && !already) {
+            throw new CommandException("failed", "the game couldn't open a port for LAN, its log says why");
+        }
         Map<String, Object> out = map("lan", Boolean.TRUE);
         out.put("port", port == null ? null : Long.valueOf(port));
-        if (port == null) out.put("note", "it was open to LAN already");
+        if (already) out.put("note", "it was open to LAN already");
         out.put("onlineMode", Boolean.FALSE);
         return out;
     }
@@ -3045,6 +3057,11 @@ public final class GameCommands {
                 out.put("clientWeather", thunder > 0.9F ? "thunder" : rain > 0.2F ? "rain" : "clear");
                 out.put("clientRainStrength", (double) rain);
                 return out;
+            }
+
+            @Override
+            public void cancel() {
+                fromServer.cancel();
             }
         };
     }
@@ -3313,6 +3330,8 @@ public final class GameCommands {
         }
 
         private void start() {
+            // Before started, since cancel puts it back in the slot
+            if (hover) original = slot.getStack();
             started = true;
             items = new ArrayList<>();
             for (ItemStack stack : ItemList.items) {
@@ -3323,7 +3342,6 @@ public final class GameCommands {
                     .find()) items.add(stack);
             }
             if (hover) {
-                original = slot.getStack();
                 capture.install(gui);
                 runtime.input.pin(rawX(slotGuiX(gui, slot)), rawY(slotGuiY(gui, slot)));
             }
