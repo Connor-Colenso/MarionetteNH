@@ -7,6 +7,10 @@ import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.NetHandlerPlayServer;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.Packet;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.FakePlayer;
@@ -61,10 +65,14 @@ public final class UseItem {
         int before = stack.stackSize;
         boolean used;
         ItemStack left;
+        NetHandlerPlayServer noOne = player.playerNetServerHandler;
+        // A click a mod cancels is answered with a packet
+        player.playerNetServerHandler = new NowhereHandler(world.func_73046_m(), player);
         try {
             used = player.theItemInWorldManager.activateBlockOrUseItem(player, world, stack, x, y, z, side, hx, hy, hz);
             left = player.inventory.getStackInSlot(0);
         } finally {
+            player.playerNetServerHandler = noOne;
             player.setSneaking(false);
             player.inventory.setInventorySlotContents(0, null);
         }
@@ -76,6 +84,16 @@ public final class UseItem {
         out.put("side", SIDES[side]);
         out.put("placedAt", block(world, x + face.offsetX, y + face.offsetY, z + face.offsetZ));
         return out;
+    }
+
+    private static final class NowhereHandler extends NetHandlerPlayServer {
+
+        NowhereHandler(MinecraftServer server, FakePlayer player) {
+            super(server, new NetworkManager(false), player);
+        }
+
+        @Override
+        public void sendPacket(Packet packet) {}
     }
 
     private static Map<String, Object> block(WorldServer world, int x, int y, int z) {

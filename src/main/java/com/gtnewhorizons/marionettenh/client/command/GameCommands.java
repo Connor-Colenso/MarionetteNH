@@ -103,9 +103,6 @@ public final class GameCommands extends ClientCommands {
         h.put("window-title", control::windowTitle);
         h.put("tick-unfreeze", control::tickUnfreeze);
         h.put("tick-step", control::tickStep);
-        for (String name : new String[] { "redstone", "inv", "inv-set", "watch", "snapshot", "restore" }) {
-            h.put(name, args -> server(name, args));
-        }
         h.put("dump-tooltips", tooltips::dumpTooltips);
         h.put("items", tooltips::items);
         h.putAll(new CommonCommands(() -> mc.mcDataDir, true, () -> mc.theWorld).handlers());
@@ -114,6 +111,7 @@ public final class GameCommands extends ClientCommands {
             h.put(name, server.onServer(name));
         }
         h.put("block", server::block);
+        h.put("safe", server::safe);
         h.put("packets", server::packets);
         h.put("peek", server::peek);
         h.put("poke", server::poke);

@@ -925,6 +925,7 @@ def verify_responsive():
     refused = budgeted(20, "stop", "--timeout", 120)
     check(code_of(refused) == "too_long", f"a command that would outlast the run is refused first ({code_of(refused)})")
 
+    verify_restore_place()
     verify_targeted_clicks()
     verify_play()
 
@@ -965,6 +966,20 @@ def verify_play():
         must("command", "--text", f"gamemode 1 {me['name']}")
         mar("fill", *floor, "--z", z - 1, "--z2", z + 20, "--block", "air")
         mar("tp", "--x", me["x"], "--y", me["y"] - 1.62, "--z", me["z"])
+
+
+def verify_restore_place():
+    """restore goes back where the snapshot was taken, wherever the crosshair is."""
+    me = must("state").get("player") or {}
+    x, z = math.floor(me["x"]), math.floor(me["z"])
+    box = ["--x", x + 2, "--y", 230, "--z", z, "--x2", x + 3, "--y2", 230, "--z2", z]
+    must("fill", *box, "--block", "gold_block")
+    must("snapshot", "--name", "verify_place", *box)
+    must("fill", *box, "--block", "air")
+    must("look", "--yaw", 0, "--pitch", 90)
+    back = must("restore", "--name", "verify_place")
+    check(back.get("from") == [x + 2, 230, z], f"restore goes back to its own place ({back.get('from')})")
+    must("fill", *box, "--block", "air")
 
 
 def verify_targeted_clicks():

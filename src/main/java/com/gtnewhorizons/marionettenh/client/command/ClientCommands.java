@@ -88,7 +88,8 @@ abstract class ClientCommands {
                 name + " needs a singleplayer world or a dedicated server",
                 forServer(args));
         }
-        if (mc.isGamePaused()) {
+        // Just after an unfreeze it says paused for a moment with nothing open, which the wait below sees out
+        if (mc.isGamePaused() && mc.currentScreen != null) {
             throw new CommandException(
                 "game_paused",
                 screenName() + " pauses the singleplayer server, so "

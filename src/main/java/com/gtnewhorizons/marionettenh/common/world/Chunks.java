@@ -4,6 +4,7 @@ import java.util.Map;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.DimensionManager;
 
 import com.gtnewhorizons.marionettenh.common.command.ServerCommands;
 import com.gtnewhorizons.marionettenh.network.CommandException;
@@ -49,7 +50,10 @@ public final class Chunks {
     }
 
     public static boolean loaded(Map<String, Object> args) {
-        return loaded(ServerCommands.world(args), Coordinates.block(args, "x") >> 4, Coordinates.block(args, "z") >> 4);
+        // Not ServerCommands.world, which loads a dimension that has unloaded
+        int dim = args.containsKey("dim") ? ((Long) args.get("dim")).intValue() : 0;
+        WorldServer world = DimensionManager.getWorld(dim);
+        return world != null && loaded(world, Coordinates.block(args, "x") >> 4, Coordinates.block(args, "z") >> 4);
     }
 
     private static boolean loaded(WorldServer world, int cx, int cz) {

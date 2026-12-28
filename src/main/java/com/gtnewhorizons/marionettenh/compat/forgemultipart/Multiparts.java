@@ -190,7 +190,7 @@ public final class Multiparts {
      * TileMultipart.renderStatic takes a RenderBlocks and isn't marked client only. A lookup only goes through public
      * classes, so it starts at the object's own class and goes up until one of them has the method.
      */
-    static Object invoke(Object o, String name, MethodType type, Object... args) throws Throwable {
+    public static Object invoke(Object o, String name, MethodType type, Object... args) throws Throwable {
         for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
             MethodHandle handle;
             try {

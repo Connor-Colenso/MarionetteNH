@@ -9,6 +9,7 @@ import java.util.Map;
 import net.minecraft.client.gui.GuiDownloadTerrain;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.world.EnumDifficulty;
 
 import com.gtnewhorizons.marionettenh.client.ClientRuntime;
 import com.gtnewhorizons.marionettenh.command.CommandTable;
@@ -34,8 +35,9 @@ final class ServerSideCommands extends ClientCommands {
     /** Fills in the position and dimension from where the player is looking, or standing for a scan. */
     Map<String, Object> withTarget(String name, Map<String, Object> args) {
         com.gtnewhorizons.marionettenh.command.CommandSpec spec = CommandTable.get(name);
-        // A quest's x and y are its place in a quest line, nothing to do with the crosshair.
-        if (mc.thePlayer == null || CommandTable.QUESTS.equals(spec.group)) return args;
+        // A quest's x and y are its place in a quest line, nothing to do with the crosshair, and a snapshot goes back
+        // where it was taken unless told otherwise.
+        if (mc.thePlayer == null || CommandTable.QUESTS.equals(spec.group) || "restore".equals(name)) return args;
         Map<String, Object> out = new LinkedHashMap<>(args);
         // tp without a dimension means the one that player is in, which the server knows best.
         boolean tp = "tp".equals(name);
@@ -60,7 +62,7 @@ final class ServerSideCommands extends ClientCommands {
         // snapshot without a name lists the saved ones, nothing to aim at
         if ("snapshot".equals(name) && args.get("name") == null) rooted = false;
         if (out.containsKey("x") || !rooted) return out;
-        if ("chunk-load".equals(name)) {
+        if ("chunk-load".equals(name) || "chunk".equals(name)) {
             // A bare release lets everything go and a list needs no place, only holding defaults to where you stand.
             if (Boolean.TRUE.equals(out.get("release")) || Boolean.TRUE.equals(out.get("list"))) return out;
             out.put("x", (long) Math.floor(mc.thePlayer.posX));
@@ -81,6 +83,13 @@ final class ServerSideCommands extends ClientCommands {
         out.put("y", (long) hit.blockY);
         out.put("z", (long) hit.blockZ);
         return out;
+    }
+
+    /** A singleplayer server takes the client's own difficulty option each time the player changes dimension. */
+    Object safe(Map<String, Object> args) {
+        Object run = server("safe", withTarget("safe", args));
+        if (mc.isIntegratedServerRunning()) mc.gameSettings.difficulty = EnumDifficulty.PEACEFUL;
+        return run;
     }
 
     Object packets(Map<String, Object> args) {

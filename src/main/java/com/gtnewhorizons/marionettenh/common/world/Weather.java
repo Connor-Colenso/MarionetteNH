@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import net.minecraft.network.play.server.S2BPacketChangeGameState;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.management.ServerConfigurationManager;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.WorldInfo;
@@ -50,6 +52,7 @@ public final class Weather {
                 info.setRaining(rain);
                 info.setThundering(thunder);
                 snap(world, rain, thunder);
+                tellPlayers(server, world, rain, thunder);
             }
             if (hold) {
                 info.setRainTime(HELD_TICKS);
@@ -101,6 +104,15 @@ public final class Weather {
             }
             return out;
         };
+    }
+
+    /** The world only tells them while the strength is changing, and snap has it there already. */
+    private static void tellPlayers(MinecraftServer server, World world, boolean rain, boolean thunder) {
+        int dim = world.provider.dimensionId;
+        ServerConfigurationManager players = server.getConfigurationManager();
+        players.sendPacketToAllPlayersInDimension(new S2BPacketChangeGameState(rain ? 1 : 2, 0), dim);
+        players.sendPacketToAllPlayersInDimension(new S2BPacketChangeGameState(7, rain ? 1 : 0), dim);
+        players.sendPacketToAllPlayersInDimension(new S2BPacketChangeGameState(8, thunder ? 1 : 0), dim);
     }
 
     /** Skips the fade, so the very next frame already has the new sky. */

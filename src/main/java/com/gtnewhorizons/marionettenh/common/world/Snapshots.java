@@ -6,6 +6,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -26,7 +27,9 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
+import com.gtnewhorizons.marionettenh.MarionetteNH;
 import com.gtnewhorizons.marionettenh.common.command.ServerCommands;
+import com.gtnewhorizons.marionettenh.compat.forgemultipart.Multiparts;
 import com.gtnewhorizons.marionettenh.network.CommandException;
 import com.gtnewhorizons.marionettenh.network.Dispatcher.Deferred;
 
@@ -41,6 +44,7 @@ public final class Snapshots {
 
     static final String DIR = "marionette/snapshots";
     static final long MAX_VOLUME = 262_144;
+    private static final long SETTLE_MS = 3000;
     private static final int VERSION = 1;
     /** Placement passes, enough for blocks that hang off blocks that hang off blocks. */
     private static final int PASSES = 4;
@@ -235,9 +239,16 @@ public final class Snapshots {
         // ticked fixes that. The reply waits for it.
         MinecraftServer server = MinecraftServer.getServer();
         int target = server.getTickCounter() + 2;
+        long deadline = System.currentTimeMillis() + SETTLE_MS;
         int fx0 = x0, fy0 = y0, fz0 = z0;
         return (Deferred) phase -> {
-            if (server.getTickCounter() < target) return null;
+            if (server.getTickCounter() < target) {
+                if (System.currentTimeMillis() < deadline) return null;
+                out.put(
+                    "note",
+                    "the server isn't ticking (frozen?), so blocks that set themselves up on their first tick may need"
+                        + " a neighbour update once it does");
+            }
             notifyAll(world, fx0, fy0, fz0, sx, sy, sz, false);
             return out;
         };
@@ -287,14 +298,15 @@ public final class Snapshots {
 
     private static void afterMultipart(World world, TileEntity tile) {
         try {
-            Method moved = tile.getClass()
-                .getMethod("onMoved");
-            moved.invoke(tile);
+            // Not getMethod, which has to load every class the tile's methods name, client ones too
+            Multiparts.invoke(tile, "onMoved", MethodType.methodType(void.class));
             Class<?> helper = Class.forName("codechicken.multipart.MultipartHelper");
             helper.getMethod("sendDescPacket", World.class, TileEntity.class)
                 .invoke(null, world, tile);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+        } catch (NoSuchMethodException | ClassNotFoundException e) {
             // Not a multipart tile.
+        } catch (Throwable t) {
+            MarionetteNH.LOG.warn("a restored multipart may not show until its chunk is sent again", t);
         }
     }
 
@@ -310,6 +322,7 @@ public final class Snapshots {
         int x2 = Inventories.coordinate(args, "x2"), y2 = Inventories.coordinate(args, "y2"),
             z2 = Inventories.coordinate(args, "z2");
         int y0 = Math.max(0, Math.min(y, y2)), y1 = Math.min(255, Math.max(y, y2));
+        if (y1 < y0) throw new CommandException("bad_args", "y and y2 are both outside the world, 0 to 255");
         int[] box = { Math.min(x, x2), y0, Math.min(z, z2), Math.abs(x - x2) + 1, y1 - y0 + 1, Math.abs(z - z2) + 1 };
         long volume = (long) box[3] * box[4] * box[5];
         if (volume > MAX_VOLUME) throw new CommandException(

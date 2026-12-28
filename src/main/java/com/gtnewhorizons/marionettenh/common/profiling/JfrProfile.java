@@ -82,12 +82,15 @@ public final class JfrProfile implements Deferred {
             if (now < stopAt) return null;
             stopped = true;
             Class<?> type = Class.forName("jdk.jfr.Recording");
-            type.getMethod("stop")
-                .invoke(recording);
-            type.getMethod("dump", Path.class)
-                .invoke(recording, file.toPath());
-            type.getMethod("close")
-                .invoke(recording);
+            try {
+                type.getMethod("stop")
+                    .invoke(recording);
+                type.getMethod("dump", Path.class)
+                    .invoke(recording, file.toPath());
+            } finally {
+                type.getMethod("close")
+                    .invoke(recording);
+            }
             Thread worker = new Thread(this::parse, "Marionette-jfr");
             worker.setDaemon(true);
             worker.start();

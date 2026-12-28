@@ -13,6 +13,13 @@ import net.minecraft.util.MathHelper;
 import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings;
+import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.WorldEvent;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * safe: makes a test player safe in one go and says so. Creative, flying, full health, peaceful everywhere, nothing
@@ -26,6 +33,44 @@ public final class Safety {
     private static final int GROUND_SEARCH = 64;
 
     private Safety() {}
+
+    /**
+     * Forge puts every dimension back on the difficulty in the options or server.properties each time one loads, so
+     * the first trip to another dimension brought the monsters back.
+     */
+    public static final class StayPeaceful {
+
+        private static boolean started;
+        private boolean again;
+
+        static void start() {
+            if (started) return;
+            started = true;
+            StayPeaceful keeper = new StayPeaceful();
+            MinecraftForge.EVENT_BUS.register(keeper);
+            FMLCommonHandler.instance()
+                .bus()
+                .register(keeper);
+        }
+
+        @SubscribeEvent
+        public void onWorldLoad(WorldEvent.Load event) {
+            if (!(event.world instanceof WorldServer)) return;
+            WorldServer overworld = DimensionManager.getWorld(0);
+            // Another save being opened starts afresh. Several can load in one tick, and only the first sees it
+            // peaceful
+            if (event.world == overworld) again = false;
+            else again |= overworld != null && overworld.difficultySetting == EnumDifficulty.PEACEFUL;
+        }
+
+        @SubscribeEvent
+        public void onServerTick(TickEvent.ServerTickEvent event) {
+            if (!again) return;
+            again = false;
+            MinecraftServer.getServer()
+                .func_147139_a(EnumDifficulty.PEACEFUL);
+        }
+    }
 
     public static Object run(Map<String, Object> args) {
         EntityPlayerMP player = WorldTools.player(args);
@@ -44,6 +89,7 @@ public final class Safety {
 
         // Every dimension, and the game rule lives in the overworld's info, which the others read through
         server.func_147139_a(EnumDifficulty.PEACEFUL);
+        StayPeaceful.start();
         server.worldServerForDimension(0)
             .getGameRules()
             .setOrCreateGameRule("doMobSpawning", "false");

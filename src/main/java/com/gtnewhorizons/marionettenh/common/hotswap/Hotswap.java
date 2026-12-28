@@ -126,7 +126,7 @@ public final class Hotswap {
         List<Object> failed = new ArrayList<>();
         // Mixins go first, so a class swapped below is already built with the new ones.
         Map<String, Object> mixinReport = new LinkedHashMap<>();
-        Set<String> targets = mixins.isEmpty() ? Collections.<String>emptySet()
+        Map<Candidate, Set<String>> reloaded = mixins.isEmpty() ? Collections.<Candidate, Set<String>>emptyMap()
             : reloadMixins(mixins, loader, dryRun, failed, mixinReport);
 
         Map<String, List<Class<?>>> loaded = loadedClasses(instrumentation, plain);
@@ -200,10 +200,16 @@ public final class Hotswap {
                 remember(candidate);
                 if (!redefined.contains(candidate.name)) redefined.add(candidate.name);
             }
-            if (!targets.isEmpty()) {
-                Set<String> left = new LinkedHashSet<>(targets);
+            Set<String> left = new LinkedHashSet<>();
+            for (Set<String> targets : reloaded.values()) left.addAll(targets);
+            Set<String> refused = Collections.emptySet();
+            if (!left.isEmpty()) {
                 left.removeAll(redefined);
-                redefineTargets(instrumentation, left, loader, failed, mixinReport);
+                refused = redefineTargets(instrumentation, left, loader, failed, mixinReport);
+            }
+            // One that isn't in everywhere stays changed, so the next hotswap tries it, and says so, again
+            for (Map.Entry<Candidate, Set<String>> mixin : reloaded.entrySet()) {
+                if (Collections.disjoint(mixin.getValue(), refused)) remember(mixin.getKey());
             }
         }
 
@@ -688,13 +694,13 @@ public final class Hotswap {
      * A changed mixin is handed to Mixin's own reload, which answers with the classes it applies to. Those are rebuilt
      * afterwards from their original bytes through the whole transformer chain and swapped in.
      */
-    private static Set<String> reloadMixins(List<Candidate> mixins, ClassLoader loader, boolean dryRun,
+    private static Map<Candidate, Set<String>> reloadMixins(List<Candidate> mixins, ClassLoader loader, boolean dryRun,
         List<Object> failed, Map<String, Object> report) {
         List<Object> names = new ArrayList<>();
         for (Candidate mixin : mixins) names.add(mixin.name);
         report.put("changed", clip(names));
-        Set<String> targets = new LinkedHashSet<>();
-        if (dryRun) return targets;
+        Map<Candidate, Set<String>> applied = new LinkedHashMap<>();
+        if (dryRun) return applied;
         List<Object> reloaded = new ArrayList<>();
         try {
             Object transformer = mixinTransformer(loader);
@@ -704,6 +710,7 @@ public final class Hotswap {
             for (Candidate mixin : mixins) {
                 try {
                     Object result = reload.invoke(transformer, mixin.name, classNode(nodeType, mixin.bytes));
+                    Set<String> targets = new LinkedHashSet<>();
                     if (result instanceof List) {
                         for (Object target : (List<?>) result) {
                             targets.add(
@@ -712,7 +719,7 @@ public final class Hotswap {
                         }
                     }
                     reloaded.add(mixin.name);
-                    remember(mixin);
+                    applied.put(mixin, targets);
                 } catch (Throwable t) {
                     failed.add(failure(mixin.name, "Mixin would not reload it: " + brief(unwrap(t))));
                 }
@@ -721,10 +728,11 @@ public final class Hotswap {
             failed.add(failure("mixins", "could not reach the Mixin transformer: " + brief(unwrap(t))));
         }
         report.put("reloaded", clip(reloaded));
-        return targets;
+        return applied;
     }
 
-    private static void redefineTargets(Instrumentation instrumentation, Set<String> targets, ClassLoader loader,
+    /** The targets that wouldn't take it. */
+    private static Set<String> redefineTargets(Instrumentation instrumentation, Set<String> targets, ClassLoader loader,
         List<Object> failed, Map<String, Object> report) {
         Map<String, Class<?>> live = new HashMap<>();
         for (Class<?> type : instrumentation.getAllLoadedClasses()) {
@@ -732,6 +740,7 @@ public final class Hotswap {
         }
         List<Object> swapped = new ArrayList<>();
         List<Object> waiting = new ArrayList<>();
+        Set<String> refused = new LinkedHashSet<>();
         for (String target : targets) {
             Class<?> type = live.get(target);
             if (type == null) {
@@ -745,11 +754,13 @@ public final class Hotswap {
                 instrumentation.redefineClasses(new ClassDefinition(type, transform(loader, target, original)));
                 swapped.add(target);
             } catch (Throwable t) {
+                refused.add(target);
                 failed.add(failure(target, "mixin target: " + brief(unwrap(t))));
             }
         }
         report.put("targetsRedefined", clip(swapped));
         if (!waiting.isEmpty()) report.put("targetsNotLoadedYet", clip(waiting));
+        return refused;
     }
 
     /** The class file a target was first loaded from, under its obfuscated name in a real pack. */

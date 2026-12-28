@@ -337,6 +337,8 @@ public final class WorldTools {
         if (dim != from) {
             server.getConfigurationManager()
                 .transferPlayerToDimension(player, dim, new NoPortal(world));
+            // Vanilla leaves that to the end credits when the way out is from the End
+            if (!world.playerEntities.contains(player)) world.spawnEntityInWorld(player);
         }
         player.playerNetServerHandler.setPlayerLocation(x, y, z, yaw, pitch);
         player.fallDistance = 0;
