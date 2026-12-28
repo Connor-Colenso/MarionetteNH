@@ -124,7 +124,11 @@ public final class Main {
     }
 
     private int usage(String problem) {
-        if (problem != null) System.err.println(problem);
+        // Only the problem. The whole index on top of a typo buries it, and is a lot for an agent to read.
+        if (problem != null) {
+            printFailure("usage", problem + ". marionette help lists the options and commands");
+            return 2;
+        }
         System.err.print(Docs.helpIndex());
         return 2;
     }
