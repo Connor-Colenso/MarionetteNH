@@ -108,6 +108,8 @@ final class GtFeed implements Deferred {
 
     @Override
     public Object poll(Phase phase) throws ReflectiveOperationException {
+        // With nobody on a server the machine would stop halfway through its recipe
+        Freeze.keepTicking(tile.getWorldObj());
         fill(energy);
         if (phase != Phase.CLIENT_END) return null;
         long max = ((Number) GtMachines.call(tile, "getMaxProgress")).longValue();

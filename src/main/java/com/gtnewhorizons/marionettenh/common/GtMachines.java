@@ -137,6 +137,8 @@ final class GtMachines {
             multiblock(meta, tile, check, out, problems);
         }
         put(out, problems, "scanner", () -> scannerLines(tile));
+        String frozen = Freeze.hint(tile.getWorldObj());
+        if (frozen != null) out.put("frozen", frozen);
         if (!problems.isEmpty()) out.put("problems", problems);
         return out;
     }

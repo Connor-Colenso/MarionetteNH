@@ -400,13 +400,24 @@ final class Owners {
                     .mkdirs())
                 throw new IOException("could not create " + lockFile.getParentFile());
             launchChannel = new RandomAccessFile(lockFile, "rw").getChannel();
-            try {
-                launchLock = launchChannel.tryLock();
-            } catch (java.nio.channels.OverlappingFileLockException e) {
-                // Another launch in this same CLI, a session or MCP server
-                launchLock = null;
+            // Whoever only looks whether a launch is on, as monitor and games do, holds the lock for an instant too
+            for (int tries = 0; tries < 10; tries++) {
+                try {
+                    launchLock = launchChannel.tryLock();
+                } catch (java.nio.channels.OverlappingFileLockException e) {
+                    // Another launch in this same CLI, a session or MCP server
+                    launchLock = null;
+                }
+                if (launchLock != null) return true;
+                try {
+                    Thread.sleep(30);
+                } catch (InterruptedException e) {
+                    Thread.currentThread()
+                        .interrupt();
+                    return false;
+                }
             }
-            return launchLock != null;
+            return false;
         }
 
         @Override

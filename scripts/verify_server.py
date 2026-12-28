@@ -52,10 +52,13 @@ def test_tools(sx, sz):
     setblock = lambda bx, by, bz, block: must("command", "--text", f"/setblock {bx} {by} {bz} {block}")
     # Only what this test places, so it runs with just the commands in this repo.
     placed = [(x, y, sz), (x + 1, y, sz), (x + 2, y, sz), (x + 3, y, sz + 2), (x + 4, y, sz + 2), (x + 1, y, sz + 1), (x + 2, y, sz + 1)]
-    clear = lambda: [setblock(bx, by, bz, "minecraft:air") for bx, by, bz in placed]
+    # Not must: vanilla calls it a failure when there's air there already
+    clear = lambda: [mar("command", "--text", f"/setblock {bx} {by} {bz} minecraft:air") for bx, by, bz in placed]
     clear()
-    setblock(x + 3, y - 1, sz + 2, "minecraft:stone")
-    setblock(x + 4, y - 1, sz + 2, "minecraft:stone")
+    # Still there from the last run, which vanilla calls a failure too
+    floor = lambda bx, by, bz, block: mar("command", "--text", f"/setblock {bx} {by} {bz} {block}")
+    floor(x + 3, y - 1, sz + 2, "minecraft:stone")
+    floor(x + 4, y - 1, sz + 2, "minecraft:stone")
 
     setblock(x, y, sz, "minecraft:chest")
     put = must("inv-set", "--x", x, "--y", y, "--z", sz, "--slot", 3, "--item", "minecraft:diamond", "--count", 5,

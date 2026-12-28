@@ -139,7 +139,7 @@ final class Perf implements Deferred {
         return out;
     }
 
-    private static long gcCount() {
+    static long gcCount() {
         long total = 0;
         for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
             total += Math.max(0, bean.getCollectionCount());
@@ -147,7 +147,7 @@ final class Perf implements Deferred {
         return total;
     }
 
-    private static long gcMillis() {
+    static long gcMillis() {
         long total = 0;
         for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
             total += Math.max(0, bean.getCollectionTime());

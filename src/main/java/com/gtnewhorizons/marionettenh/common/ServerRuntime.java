@@ -241,6 +241,7 @@ public final class ServerRuntime {
             row.put("time", world.getTotalWorldTime());
             row.put("entities", (long) world.loadedEntityList.size());
             row.put("tileEntities", (long) world.loadedTileEntityList.size());
+            if (Freeze.frozen(world)) row.put("frozen", Boolean.TRUE);
             worlds.add(row);
         }
         out.put("worlds", worlds);

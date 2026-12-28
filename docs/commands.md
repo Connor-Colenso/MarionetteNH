@@ -51,6 +51,7 @@ Answered by the CLI itself, no running game needed.
 | `--world` | string | no |  | Also load or create this world and wait until you are in it, then make the player safe (see safe) unless --safe false. |
 | `--safe` | boolean | no | `true` | With --world, run safe once in the world: creative, flying, peaceful, no mob spawning and no hostile mob near. false for a test that needs survival or mobs. |
 | `--sound` | boolean | no | `false` | Keep the game's sound on. By default it starts muted, saved in options.txt as well, and hello says muted. |
+| `--server-args` | string | no |  | Arguments for a dedicated server itself, space separated, such as --port 25566 or --world bench for a world of its own. A later --replay keeps them. |
 | `--server` | string | no |  | Also join this server, host or host:port, and wait until you are in. |
 | `--restart` | boolean | no | `false` | Stop a game already running in that folder first. |
 | `--keep` | string | no |  | Hold the game open for this long whether anything uses it or not, such as 3h, see keep. For a long test nobody sends commands to. Without it an idle game closes itself. |
@@ -170,7 +171,7 @@ marionette --dir run/fullpack/Client instances --remove titletest
 
 ### `monitor`
 
-Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a death, disconnect, crash or error screen, or a singleplayer join stuck for a minute), ready when a load finishes, world_load, world_unload, connected, disconnected, crash_report for a new report, stalled when the client thread stops drawing for 10 seconds, closing_soon when an idle game is about to close itself (see keep), log for --log matches, and exited. Made for Claude Code's Monitor tool, which turns each line into a notification, or a background run with --until that ends on the first one. Only reads, so it also works on another session's game, and it never takes the alerts meant for whoever drives it. Over MCP the lines come back together at the end.
+Print a JSON line for each thing worth knowing about the game the moment it happens: trouble (a death, disconnect, crash or error screen, or a singleplayer join stuck for a minute), ready when a load finishes, world_load, world_unload, connected, disconnected, crash_report for a new report, stalled when the client thread stops drawing for 10 seconds, idle when nothing has used the game for a minute (see idle), closing_soon when an idle game is about to close itself (see keep), log for --log matches, and exited, also when a launch dies before its game is up, with the end of its log. Made for Claude Code's Monitor tool, which turns each line into a notification, or a background run with --until that ends on the first one. Only reads, so it also works on another session's game, and it never takes the alerts meant for whoever drives it. Over MCP the lines come back together at the end.
 
 MCP tool: `monitor`
 
@@ -181,6 +182,7 @@ Answered by the CLI itself, no running game needed.
 | `--until` | string | no |  | Stop at the first line of these types, comma separated, such as trouble,exited. Default: run until the game exits or the timeout. |
 | `--timeout` | number | no | `0` | Stop after this many seconds. 0 for no limit. |
 | `--events` | string | no |  | More event log types to pass on, comma separated, such as chat,gui_open. |
+| `--idle` | integer | no | `60` | Print an idle line once nothing has sent the game a command for this many seconds, so a script that ended early is noticed. Not while the game's input is unlocked for a person. 0 for never. |
 | `--log` | string | no |  | Also print each new FML log line matching this regex. |
 
 Returns: One line per thing that happened, each with type and atSeconds. Then stopped (the type it stopped at, timeout or exited), lines and seconds, and events with every line over MCP.
@@ -252,7 +254,7 @@ MCP tool: `state`
 
 Also works on a dedicated server.
 
-Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. The player's y is at the eyes, feetY is the feet. On a dedicated server: worlds, and players as the player command gives them.
+Returns: Screen, world, player, what the crosshair is on, tick counters, fps and the event cursor. The player's y is at the eyes, feetY is the feet. On a dedicated server: worlds (frozen on one that stopped ticking its entities and tile entities because it has no players and no chunk tickets), and players as the player command gives them.
 
 ```bash
 marionette state
@@ -1239,8 +1241,9 @@ Also works on a dedicated server.
 | `--replace` | string | no |  | Only replace blocks whose id@meta matches this regex. |
 | `--hollow` | boolean | no | `false` | Only the outer shell gets the block, the inside becomes air. |
 | `--dim` | integer | no |  | Dimension. Default is the player's. |
+| `--update` | boolean | no | `false` | Then tell the blocks placed and their neighbours, as placing by hand does, so torches drop and redstone reacts. |
 
-Returns: dim, block, meta, volume and changed. Neighbours aren't updated, so nothing falls or flows.
+Returns: dim, block, meta, volume and changed. Neighbours aren't updated without update, so a torch stays up with its wall gone.
 
 ```bash
 marionette fill --x 0 --y 4 --z 0 --x2 15 --y2 20 --z2 15
@@ -1308,7 +1311,7 @@ Also works on a dedicated server.
 | --- | --- | --- | --- | --- |
 | `--item` | string | yes |  | Item as modid:name or modid:name@meta, as items prints it. |
 | `--count` | integer | no | `1` | Stack size. |
-| `--nbt` | string | no |  | Tag as /give writes it, such as {display:{Name:"Test"}}. |
+| `--nbt` | string | no |  | Tag as /give writes it, such as {display:{Name:"Test"}}. A byte array is [B;1,2,3]. |
 | `--hotbar` | integer | no |  | Hotbar slot 0 to 8 to put it in, which also selects it. |
 | `--slot` | integer | no |  | Inventory slot 0 to 35 to put it in, 0 to 8 being the hotbar. |
 | `--player` | string | no |  | Player name. Default is you, or the only player on a server. |
@@ -1412,7 +1415,7 @@ Also works on a dedicated server.
 | `--slot` | integer | yes |  | Slot number, as inv lists them. |
 | `--item` | string | no |  | Item as modid:name or modid:name@meta. |
 | `--count` | integer | no | `1` | Stack size. The inventory's own limit is not applied. |
-| `--nbt` | string | no |  | Tag as /give writes it, such as {heat:0}. |
+| `--nbt` | string | no |  | Tag as /give writes it, such as {heat:0}. A byte array is [B;1,2,3]. |
 | `--clear` | boolean | no |  | Empty the slot. |
 | `--dim` | integer | no |  | Dimension. Default is the overworld. |
 
@@ -1454,6 +1457,30 @@ Returns: Adding: name, file and the first value. --stop: what stopped with its l
 
 ```bash
 marionette watch --name heat --dim 180 --x 28 --y 92 --z 9 --path heat
+```
+
+### `record`
+
+Write a CSV row for every server tick until stopped, for a long run or a graph where perf's few seconds are too short. Columns: tick, ms since the start, tickMs, heapMb, gcCount and gcMs since the last row, players, then one for each watch running when it starts and one for each --threads regex. A recording doesn't count as using the game, so for a long one use keep.
+
+MCP tool: `record`
+
+Also works on a dedicated server.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--start` | boolean | no | `false` | Start recording with the defaults. |
+| `--file` | string | no |  | CSV file, relative to the game folder. Default is marionette/record.csv. Written over. |
+| `--threads` | string | no |  | Comma separated regexes of thread names. Each gets a cpuMs column, the CPU time its threads used in that tick. On Windows that only moves in 15.6 ms steps, so add up a few seconds. |
+| `--max-rows` | integer | no | `1000000` | Stop after this many ticks. |
+| `--stop` | boolean | no | `false` | Stop recording. |
+
+Give at most one of `start`, `stop`.
+
+Returns: file, rows, watches, threads with how many match, and tickMs with mean, p50, p95, p99 and max so far. With no start, file or threads: the same for what's being recorded, and recording.
+
+```bash
+marionette record --start --threads "Server thread"
 ```
 
 ### `snapshot`
@@ -1608,7 +1635,7 @@ Also works on a dedicated server.
 | `--dim` | integer | no |  | Dimension. Default is the player's. |
 | `--check` | boolean | no | `false` | Force a structure check first. |
 
-Returns: class, name, power and progress, scanner lines, and for a multiblock formed, structureErrors, checkRecipeResult, efficiency, maintenance and hatches with their contents.
+Returns: class, name, power and progress, scanner lines, and for a multiblock formed, structureErrors, checkRecipeResult, efficiency, maintenance and hatches with their contents. frozen when a server with nobody on has stopped ticking it, see chunk-load.
 
 ```bash
 marionette gt-machine --check
@@ -2033,7 +2060,7 @@ Also works on a dedicated server.
 | `--build` | boolean | no | `false` | Build first, with the task that fits the game it talks to: gradlew classes for a dev run, gradlew reobfJar and its build/libs for a pack. Fails with the compiler's errors when the build breaks. |
 | `--project` | string | no |  | With build, the folder with gradlew in it. Default is the current folder. |
 
-Returns: sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet), added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with the JVM's reason for each class it refused. staticInitChanged lists swapped classes whose static initialiser or constants changed, which need a relaunch to take effect. With build, build (task and seconds).
+Returns: sources, scanned, changed, redefined, loadedToSwap (changed classes that weren't loaded yet), added (new classes), notLoadedYet, notLoadable (the other side's classes), mixins (changed, reloaded, targetsRedefined) and failed with the JVM's reason for each class it refused. staticInitChanged lists swapped classes whose static initialiser or constants changed, which need a relaunch to take effect. Don't time anything after a swap: on Java 8 Thread.getStackTrace stays several times slower until a relaunch. With build, build (task and seconds).
 
 ```bash
 marionette hotswap --build

@@ -9,7 +9,6 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTException;
 import net.minecraft.nbt.NBTTagCompound;
@@ -128,7 +127,7 @@ public final class Inventories {
         ItemStack stack = new ItemStack(item, count, meta);
         if (nbt != null) {
             try {
-                NBTBase tag = JsonToNBT.func_150315_a(nbt);
+                NBTBase tag = Nbt.parse(nbt);
                 if (!(tag instanceof NBTTagCompound))
                     throw new CommandException("bad_args", "nbt has to be a {compound}");
                 stack.setTagCompound((NBTTagCompound) tag);

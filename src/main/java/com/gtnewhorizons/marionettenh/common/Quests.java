@@ -27,7 +27,6 @@ import java.util.stream.Stream;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTException;
 import net.minecraft.nbt.NBTTagCompound;
@@ -763,7 +762,7 @@ final class Quests {
         int brace = s.indexOf('{');
         if (brace > 0) {
             try {
-                NBTBase parsed = JsonToNBT.func_150315_a(s.substring(brace));
+                NBTBase parsed = Nbt.parse(s.substring(brace));
                 if (!(parsed instanceof NBTTagCompound))
                     throw new CommandException("bad_args", "nbt has to be a {compound}");
                 tag = (NBTTagCompound) parsed;

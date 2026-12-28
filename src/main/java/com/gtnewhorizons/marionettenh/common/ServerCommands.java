@@ -74,6 +74,7 @@ public final class ServerCommands {
         h.put("inv", Inventories::list);
         h.put("inv-set", Inventories::set);
         h.put("watch", Watch::run);
+        h.put("record", TickRecorder::run);
         h.put("snapshot", Snapshots::snapshot);
         h.put("restore", Snapshots::restore);
         h.put("gt-ores", GtOres::run);

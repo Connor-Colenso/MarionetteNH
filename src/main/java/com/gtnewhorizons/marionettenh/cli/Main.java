@@ -156,8 +156,11 @@ public final class Main {
             ArgSpec arg = spec.arg(name);
             if (arg == null) throw new ArgException(spec.unknownArgument(name));
             if (value == null) {
-                boolean nextIsValue = i + 1 < tokens.size() && !tokens.get(i + 1)
-                    .startsWith("--");
+                // No argument's name has a space in it, so --server-args "--port 25566" can only be a value
+                boolean nextIsValue = i + 1 < tokens.size() && (!tokens.get(i + 1)
+                    .startsWith("--")
+                    || tokens.get(i + 1)
+                        .split("=", 2)[0].indexOf(' ') > 0);
                 if (arg.type == ArgSpec.Type.BOOL && !nextIsValue) {
                     value = "true";
                 } else if (nextIsValue) {

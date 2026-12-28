@@ -41,6 +41,7 @@ final class Monitor {
             "crash_report",
             "stalled",
             "closing_soon",
+            "idle",
             "log",
             "exited"));
 
@@ -49,6 +50,8 @@ final class Monitor {
     /** How long the game has to stay unreachable before it counts as gone. */
     private static final long GONE_MS = 5_000;
     private static final int LOG_READ_LIMIT = 1 << 20;
+    /** Looking takes the launch's lock for an instant and may ask the OS about a pid, so not on every poll. */
+    private static final long LOADING_CHECK_MS = 1_000;
 
     private final File gameDir;
     private final Consumer<Map<String, Object>> sink;
@@ -66,6 +69,11 @@ final class Monitor {
     private boolean running;
     private boolean stalled;
     private boolean saidClosing;
+    private boolean saidIdle;
+    private final long idleSeconds;
+    /** A launch was seen on its way up, so nothing there any more means it died. */
+    private boolean sawLoading;
+    private long nextLoadingCheck;
     private long cursor = -1;
     private long crashSeen;
     private LineFollower logLines;
@@ -75,6 +83,8 @@ final class Monitor {
         this.sink = sink;
         until = split((String) args.get("until"));
         passOn.addAll(split((String) args.get("events")));
+        Object idle = args.get("idle");
+        idleSeconds = idle instanceof Number ? ((Number) idle).longValue() : 0;
         String log = (String) args.get("log");
         logPattern = log == null ? null : Pattern.compile(log);
         File newest = LogReader.newestCrashReport(gameDir);
@@ -192,6 +202,7 @@ final class Monitor {
                 emit(line("recovered"));
             }
             sayClosingSoon(state.get("idle"));
+            if (stoppedBy == null) sayIdle(state);
             // events runs on the client thread, so not while it is stuck
             if (!stalled && stoppedBy == null) pollEvents();
         } catch (IOException | RuntimeException e) {
@@ -210,6 +221,23 @@ final class Monitor {
             emit(closing);
         }
         saidClosing = soon;
+    }
+
+    /**
+     * Once each time nothing has used the game for --idle seconds, so whoever drives it hears about a script that
+     * ended or died without them. Not for a client handed to someone, whose own playing isn't a command.
+     */
+    private void sayIdle(Map<?, ?> state) {
+        if (idleSeconds <= 0 || !(state.get("idle") instanceof Map<?, ?>timer)) return;
+        long idle = timer.get("idleSeconds") instanceof Number seconds ? seconds.longValue() : 0;
+        boolean now = idle >= idleSeconds && !Boolean.FALSE.equals(state.get("inputLocked"));
+        if (now && !saidIdle) {
+            Map<String, Object> line = line("idle");
+            line.put("idleSeconds", idle);
+            line.put("hint", "nothing has used this game since then. Carry on with it, or stop it");
+            emit(line);
+        }
+        saidIdle = now;
     }
 
     private long eventCursor() throws IOException {
@@ -257,6 +285,15 @@ final class Monitor {
                 waiting.put("why", "no game listening in " + gameDir + " yet");
                 emit(waiting);
             }
+            if (!launchDied(now)) return;
+            Map<String, Object> exited = line("exited");
+            exited.put("why", "the launch ended before the game was up");
+            File launchLog = new File(new File(gameDir, "marionette"), "launch.log");
+            if (launchLog.isFile()) {
+                exited.put("log", launchLog.getPath());
+                exited.put("logTail", Launcher.tail(launchLog));
+            }
+            emitExited(exited);
             return;
         }
         if (unreachableSince == 0) unreachableSince = now;
@@ -264,6 +301,28 @@ final class Monitor {
         Map<String, Object> exited = line("exited");
         String idle = IdleClosed.describe(gameDir);
         exited.put("why", idle != null ? idle : String.valueOf(why.getMessage()));
+        emitExited(exited);
+    }
+
+    /** Whether a launch that was on its way up is gone, with no game to show for it. */
+    private boolean launchDied(long now) {
+        if (now < nextLoadingCheck) return false;
+        nextLoadingCheck = now + LOADING_CHECK_MS;
+        boolean loading = Owners.loading(gameDir);
+        if (loading) sawLoading = true;
+        if (loading || !sawLoading) {
+            unreachableSince = 0;
+            return false;
+        }
+        // Twice in a row, as the game's own claim takes over from the launch's as it comes up
+        if (unreachableSince == 0) {
+            unreachableSince = now;
+            return false;
+        }
+        return true;
+    }
+
+    private void emitExited(Map<String, Object> exited) {
         File newest = LogReader.newestCrashReport(gameDir);
         if (newest != null && newest.lastModified() >= started) exited.put("crashReport", newest.getPath());
         emit(exited);

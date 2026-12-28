@@ -177,6 +177,28 @@ public final class LaunchRecord {
         return out;
     }
 
+    /** This record with more game arguments. An option that is there already gets the new value. */
+    public LaunchRecord withArgs(List<String> more) {
+        if (more.isEmpty()) return this;
+        List<String> out = new ArrayList<>(args);
+        for (int i = 0; i < more.size(); i++) {
+            String arg = more.get(i);
+            boolean hasValue = arg.startsWith("--") && i + 1 < more.size()
+                && !more.get(i + 1)
+                    .startsWith("--")
+                && !"nogui".equals(more.get(i + 1));
+            int at = out.indexOf(arg);
+            if (!hasValue) {
+                if (at < 0) out.add(arg);
+                continue;
+            }
+            String value = more.get(++i);
+            if (at >= 0 && at + 1 < out.size()) out.set(at + 1, value);
+            else out.addAll(Arrays.asList(arg, value));
+        }
+        return new LaunchRecord(java, javaMajor, jvmArgs, classpath, main, out, workingDir);
+    }
+
     static boolean isWindows() {
         return System.getProperty("os.name", "")
             .toLowerCase()

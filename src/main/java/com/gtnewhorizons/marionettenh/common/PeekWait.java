@@ -4,6 +4,8 @@ import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import net.minecraftforge.common.DimensionManager;
+
 import com.gtnewhorizons.marionettenh.command.Expect;
 import com.gtnewhorizons.marionettenh.command.WaitGuard;
 import com.gtnewhorizons.marionettenh.command.WaitHistory;
@@ -11,6 +13,8 @@ import com.gtnewhorizons.marionettenh.server.CommandException;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Deferred;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Handler;
 import com.gtnewhorizons.marionettenh.server.Dispatcher.Phase;
+
+import cpw.mods.fml.common.FMLCommonHandler;
 
 /**
  * wait-for --peek: reads a value once a tick through the side's own peek handler, which may itself hand the read to
@@ -91,6 +95,16 @@ public final class PeekWait implements Deferred {
         if (pending != null) pending.cancel();
     }
 
+    /** A server with nobody on it stops ticking the very thing being waited for. Only ever so on a dedicated one. */
+    private String frozenNote() {
+        if (FMLCommonHandler.instance()
+            .getSide()
+            .isClient()) return "";
+        Object dim = args.get("dim");
+        String hint = Freeze.hint(DimensionManager.getWorld(dim instanceof Number id ? id.intValue() : 0));
+        return hint == null ? "" : ". " + hint;
+    }
+
     private Object consider(Object reply) {
         polls++;
         Object value = reply instanceof Map ? ((Map<?, ?>) reply).get("value") : reply;
@@ -129,7 +143,8 @@ public final class PeekWait implements Deferred {
                     + " for "
                     + quiet / 1000
                     + "s"
-                    + (changes ? "" : ", and " + Expect.check(value, args)),
+                    + (changes ? "" : ", and " + Expect.check(value, args))
+                    + frozenNote(),
                 detail);
         }
         if (System.currentTimeMillis() > deadline) {
@@ -141,6 +156,7 @@ public final class PeekWait implements Deferred {
                     + " after "
                     + polls
                     + " reads"
+                    + frozenNote()
                     + WaitHistory.hint(gameDir, key));
         }
         return null;

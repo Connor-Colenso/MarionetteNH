@@ -143,6 +143,19 @@ final class Replay {
         if (!username.matches("[A-Za-z0-9_]{1,16}")) {
             throw new IOException("a Minecraft name is 1 to 16 letters, digits or underscores: " + username);
         }
+        if (base.getName()
+            .endsWith("-" + username)
+            && new File(
+                base.getParentFile(),
+                base.getName()
+                    .substring(
+                        0,
+                        base.getName()
+                            .length() - username.length()
+                            - 1)).isDirectory()) {
+            // Already that player's own folder, so a copy of it would be one nobody asked for
+            return base;
+        }
         return clone(base, username);
     }
 

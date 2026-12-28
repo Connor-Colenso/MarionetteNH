@@ -16,7 +16,6 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTException;
 import net.minecraft.nbt.NBTTagCompound;
@@ -83,6 +82,8 @@ final class WorldTools {
         boolean hollow = Boolean.TRUE.equals(args.get("hollow"));
         Block air = GameData.getBlockRegistry()
             .getObject("minecraft:air");
+        boolean update = Boolean.TRUE.equals(args.get("update"));
+        List<int[]> placed = new ArrayList<>();
         long changed = 0;
         for (int x = x0; x <= x1; x++) {
             for (int z = z0; z <= z1; z++) {
@@ -99,9 +100,16 @@ final class WorldTools {
                             + oldMeta)
                         .find()) continue;
                     // 2 tells clients and skips neighbour updates, so sand and water stay where they are put.
-                    if (world.setBlock(x, y, z, put, putMeta, 2)) changed++;
+                    if (!world.setBlock(x, y, z, put, putMeta, 2)) continue;
+                    changed++;
+                    if (update) placed.add(new int[] { x, y, z });
                 }
             }
+        }
+        // Once the whole box is in, so nothing reacts to it half built
+        for (int[] spot : placed) {
+            world.notifyBlockOfNeighborChange(spot[0], spot[1], spot[2], world.getBlock(spot[0], spot[1], spot[2]));
+            world.notifyBlocksOfNeighborChange(spot[0], spot[1], spot[2], world.getBlock(spot[0], spot[1], spot[2]));
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("dim", (long) world.provider.dimensionId);
@@ -379,7 +387,7 @@ final class WorldTools {
         ItemStack stack = new ItemStack(item, count, meta);
         if (nbt != null) {
             try {
-                NBTBase tag = JsonToNBT.func_150315_a(nbt);
+                NBTBase tag = Nbt.parse(nbt);
                 if (!(tag instanceof NBTTagCompound))
                     throw new CommandException("bad_args", "nbt has to be a {compound}");
                 stack.setTagCompound((NBTTagCompound) tag);

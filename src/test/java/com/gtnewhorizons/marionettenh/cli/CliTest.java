@@ -34,6 +34,13 @@ class CliTest {
         assertThrows(ArgException.class, () -> Main.parseArgs(spec, Arrays.asList("--nope", "1")));
         assertThrows(ArgException.class, () -> Main.parseArgs(spec, Arrays.asList("9")));
         assertThrows(ArgException.class, () -> Main.parseArgs(spec, Arrays.asList("--slot")));
+        CommandSpec launch = CommandTable.get("launch");
+        Map<String, Object> args = Main.parseArgs(launch, Arrays.asList("--server-args", "--port 25566", "--replay"));
+        assertEquals("--port 25566", args.get("server-args"));
+        assertEquals("true", args.get("replay"));
+        assertThrows(
+            ArgException.class,
+            () -> Main.parseArgs(launch, Arrays.asList("--server-args", "--label=my game")));
     }
 
     @Test

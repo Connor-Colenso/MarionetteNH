@@ -15,6 +15,13 @@ README.md explains how it works and `docs/commands.md` is the full command refer
   set `MARIONETTE_MAX_BLOCK_SECONDS=540` instead.
 - Many commands in a row: `bin/marionette session --quiet` with one command per stdin line. It keeps one connection open,
   stops at the first failure, and prints only failures and a summary.
+- Next to any long step, run `bin/marionette --dir <game folder> monitor --until trouble,exited` with the Monitor tool.
+  Start it before `launch` (that's what `--dir` is for, with no game up yet it can't find one itself). It says at once
+  when the launch dies, the game crashes or hangs, or nothing has used it for a minute (`idle`, which means your script
+  ended or got stuck, so go and look).
+- A script stops at the first failed `launch`. Don't let it run on into a game that isn't there.
+- A server with nobody on it stops ticking tile entities after a minute. `chunk-load` keeps a test area going, and
+  `frozen` in `gt-machine`, `state` or a failed `wait-for --peek` says it has happened.
 - A hung game ends a call with `stalled` after 60s without a frame, with the stuck threads' stacks. Marionette's own long
   commands (dumps, profiles, hotswap) don't count as a hang. `--stall SECONDS` changes the limit.
 - Trouble (death, crash, disconnect, error screens) stops waits at once and rides along on the next reply as `alerts`.

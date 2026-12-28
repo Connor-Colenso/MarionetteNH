@@ -11,7 +11,6 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
-import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTException;
 import net.minecraft.nbt.NBTTagCompound;
@@ -206,7 +205,7 @@ public final class PacketParts {
     private static NBTTagCompound compound(String value) {
         if (value.equals("null")) return null;
         try {
-            NBTBase tag = JsonToNBT.func_150315_a(value);
+            NBTBase tag = Nbt.parse(value);
             if (!(tag instanceof NBTTagCompound)) throw new CommandException("bad_args", "nbt has to be a {compound}");
             return (NBTTagCompound) tag;
         } catch (NBTException e) {

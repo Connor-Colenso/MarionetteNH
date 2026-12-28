@@ -6,6 +6,57 @@ instead of writing a one-off harness, rebuilding, launching, reading logs and ex
 Development only. Anything that can reach the socket can effectively run commands as you, so don't put this in a
 release pack and don't run it on a machine you share.
 
+## Quick start
+
+It needs no mod besides Forge and UniMixins. Commands for GregTech, NEI, BetterQuesting, OpenComputers and the like say
+so when the mod isn't there, and everything else works in any 1.7.10 game.
+
+First time after cloning, build a release (needs a Java 17+ JDK for Gradle):
+
+```bash
+python3 scripts/release.py --install-hooks
+```
+
+```bash
+python3 scripts/release.py
+```
+
+Then from the repo of the mod you're testing, start its dev client in a creative test world. This blocks until you're in,
+muted, safe from mobs, and with the user's own mouse and keyboard locked out:
+
+```bash
+/path/to/MarionetteNH/bin/marionette launch --task runClient --install --world test --label "what this is for"
+```
+
+Look round, do something, check it, and close the game:
+
+```bash
+bin/marionette state
+```
+
+```bash
+bin/marionette give --item minecraft:chest --hotbar 0
+```
+
+```bash
+bin/marionette logs --problems
+```
+
+```bash
+bin/marionette stop
+```
+
+Five habits that save most of the time:
+
+1. Run a test as one script, not a command at a time. `session --quiet` or the Python class under "From a script".
+2. Never sleep for a guessed time. `--sync` or `sync` for one round trip, `wait-for` for anything longer.
+3. Anything over a minute goes in the background with `monitor` next to it, so a crash, a launch that died, or a game
+   left idle by a script that ended early is heard about at once and not when a timeout runs out.
+4. Changed some code? `hotswap` takes seconds. If it must be a relaunch, `launch --replay` skips Gradle.
+5. Read `alerts` and `error` in every reply before carrying on. A failure says what to do next.
+
+"What replaces what" further down maps the usual ways of doing things to commands.
+
 ## Using it
 
 `bin/marionette` runs the release built from master. Every commit, merge or amend that moves master starts
@@ -312,7 +363,9 @@ bin/marionette wait-for --file run/client/multicalc-parity.log --matches "^Check
 
 To hear about it without asking, `monitor` prints a JSON line for each thing worth knowing as it happens: trouble,
 `ready` when a load finishes, world changes, a new crash report, `stalled` when the client thread stops drawing, log
-lines matching `--log`, and `exited`. In Claude Code, run it with the Monitor tool so each line arrives as a
+lines matching `--log`, `idle` once nothing has sent the game a command for a minute (`--idle SECONDS`), and `exited`,
+which also covers a launch that died before its game was up and has the end of its log. Started before the launch, it
+needs `--dir`, as there's no game to find yet. In Claude Code, run it with the Monitor tool so each line arrives as a
 notification, or in the background with `--until` so it ends on the first one. It only reads, so it works on another
 session's game and never takes the alerts meant for whoever drives it. Alerts belong to the game they happened in,
 so with several sessions each one only hears about its own games, and `monitor` with no `--dir` picks the caller's own

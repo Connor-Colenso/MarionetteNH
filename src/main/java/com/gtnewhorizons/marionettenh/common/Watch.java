@@ -65,6 +65,17 @@ public final class Watch {
         return instance;
     }
 
+    /** The watches running now, for record's columns. */
+    List<String> names() {
+        return new ArrayList<>(watchers.keySet());
+    }
+
+    /** What a watch reads right now, or empty once it has been stopped. */
+    String valueOf(String name) {
+        Watcher w = watchers.get(name);
+        return w == null ? "" : value(w);
+    }
+
     static Object run(Map<String, Object> args) {
         return get().handle(args);
     }
@@ -89,7 +100,10 @@ public final class Watch {
         w.maxLines = args.containsKey("max-lines") ? (Long) args.get("max-lines") : 200_000L;
         String file = args.containsKey("file") ? (String) args.get("file") : DEFAULT_FILE;
         w.file = server().getFile(file)
-            .getAbsoluteFile();
+            .toPath()
+            .toAbsolutePath()
+            .normalize()
+            .toFile();
         // Fail now, not silently every tick, when the target is wrong.
         String first = value(w);
         if (first.startsWith("error: ")) throw new CommandException("bad_target", first.substring(7));

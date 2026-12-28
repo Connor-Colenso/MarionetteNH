@@ -718,7 +718,8 @@ def verify_alerts():
     safe = must("safe")
     check(safe.get("gameMode") == "creative", f"safe makes the player creative ({safe.get('gameMode')})")
     check(safe.get("difficulty") == "PEACEFUL" and safe.get("mobSpawning") is False, "safe sets peaceful, no spawning")
-    check("EntityZombie" in safe.get("killed", []), f"safe kills the zombie ({safe.get('killed')})")
+    # The full pack swaps some zombies for its own kind
+    check(any("Zombie" in name for name in safe.get("killed", [])), f"safe kills the zombie ({safe.get('killed')})")
     check(must("state")["player"]["gameMode"] == "creative", "the client sees creative too")
 
     # trouble: a death stops a long wait at once, the alert comes once, and Respawn works

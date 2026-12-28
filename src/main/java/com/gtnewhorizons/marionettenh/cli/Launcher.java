@@ -11,6 +11,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.gtnewhorizons.marionettenh.command.ArgSpec.ArgException;
 import com.gtnewhorizons.marionettenh.command.CommandSpec;
@@ -76,6 +78,11 @@ final class Launcher {
         }
         if (command != null && replay) {
             return failure("bad_args", "replay, username and java start the recorded command, not --command");
+        }
+        List<String> serverArgs = args.containsKey("server-args") ? words((String) args.get("server-args"))
+            : Collections.<String>emptyList();
+        if (!serverArgs.isEmpty() && (command != null || !isServerTask(task) && !replay)) {
+            return failure("bad_args", "--server-args goes with a server --task or a server's --replay");
         }
         if (command != null && instance != null) {
             return failure("bad_args", "--instance moves a Gradle run or a replay, not --command");
@@ -242,7 +249,11 @@ final class Launcher {
         ProcessBuilder builder;
         File selfJar = null;
         if (replay) {
-            builder = Replay.builder(record, gameDir, username, java, moreJvm);
+            if (!serverArgs.isEmpty() && record.args.contains("--gameDir") && record.args.contains("--username")) {
+                restoreQuietly(gameDir);
+                return failure("bad_args", "--server-args is for a server, and this folder's record is a client's");
+            }
+            builder = Replay.builder(record.withArgs(serverArgs), gameDir, username, java, moreJvm);
         } else {
             List<String> gradle = launchCommand(project, task, command);
             if (instance != null) gradle.addAll(1 + gradle.indexOf("--console=plain"), instanceArgs(gameDir, task));
@@ -252,6 +263,7 @@ final class Launcher {
             Object gradleArgs = args.get("gradle-args");
             if (gradleArgs != null && command == null)
                 gradle.addAll(1 + gradle.indexOf("--console=plain"), words((String) gradleArgs));
+            gradle.addAll(1 + gradle.lastIndexOf(task), serverArgOptions(task, serverArgs));
             builder = new ProcessBuilder(gradle);
             builder.directory(project);
         }
@@ -826,6 +838,35 @@ final class Launcher {
     }
 
     /**
+     * The options that hand a server task arguments for the server itself, to go right after the task. The full pack's
+     * is a plain JavaExec, whose --args replaces the nogui it has of its own. The rest are RetroFuturaGradle's.
+     */
+    static List<String> serverArgOptions(String task, List<String> serverArgs) {
+        List<String> out = new ArrayList<>();
+        if (serverArgs.isEmpty()) return out;
+        if (task.toLowerCase()
+            .contains("fullpack")) {
+            out.add("--args=" + (serverArgs.contains("nogui") ? "" : "nogui ") + String.join(" ", serverArgs));
+            return out;
+        }
+        for (String arg : serverArgs) out.add("--mcArgs=" + arg);
+        return out;
+    }
+
+    /** What a server that found its port taken logs, on its way to quitting with exit code 0. */
+    private static final String BIND_FAILED = "FAILED TO BIND TO PORT";
+    private static final Pattern PORT = Pattern.compile("Starting Minecraft server on \\S*?:(\\d+)");
+
+    /** The port a server that has quit couldn't have, "?" when its log doesn't say which, null when it wasn't that. */
+    static String portInUse(String log) {
+        if (!log.contains(BIND_FAILED)) return null;
+        Matcher at = PORT.matcher(log);
+        String port = "?";
+        while (at.find()) port = at.group(1);
+        return port;
+    }
+
+    /**
      * Gradle arguments that run the task in an instance folder instead of its usual one. RetroFuturaGradle reads the
      * working folder when the task starts and passes it on as --gameDir, so moving it before then is enough.
      */
@@ -1106,6 +1147,21 @@ final class Launcher {
         if (!process.isAlive()) detail.put("exitCode", (long) process.exitValue());
         detail.put("log", log.getPath());
         detail.put("logTail", tail(log));
+        if (!process.isAlive()) {
+            String port = null;
+            try {
+                port = portInUse(LogReader.text(Files.readAllBytes(log.toPath())));
+            } catch (IOException e) {
+                // Then it's only exited
+            }
+            if (port != null) {
+                detail.put("code", "port_in_use");
+                detail.put(
+                    "message",
+                    "the server quit because something else has port " + port
+                        + ". Stop that, or give this one another with --server-args \"--port 25566\"");
+            }
+        }
         File crash = newestCrash(gameDir);
         if (crash != null) detail.put("newestCrashReport", crash.getPath());
         return out;
@@ -1131,7 +1187,7 @@ final class Launcher {
         return out;
     }
 
-    private static List<String> tail(File log) {
+    static List<String> tail(File log) {
         try {
             List<String> lines = Arrays.asList(
                 LogReader.text(Files.readAllBytes(log.toPath()))
