@@ -32,8 +32,8 @@ final class McpServer {
     /** The reply expect looks at. */
     private Map<String, Object> last;
 
-    McpServer(String explicitDir, long timeoutMs) throws IOException {
-        this.targets = new Targets(explicitDir, timeoutMs);
+    McpServer(String explicitDir, long timeoutMs, boolean takeOver) throws IOException {
+        this.targets = new Targets(explicitDir, timeoutMs, takeOver);
         this.stdout = new PrintStream(System.out, true, "UTF-8");
     }
 
@@ -142,19 +142,19 @@ final class McpServer {
     @SuppressWarnings("unchecked")
     private Map<String, Object> toolsCall(Map<String, Object> params) {
         CommandSpec spec = byToolName(String.valueOf(params.get("name")));
-        if (spec == null) return toolResult("unknown tool: " + params.get("name"), true);
+        if (spec == null) return failure("unknown_command", "unknown tool: " + params.get("name"));
         Map<String, Object> raw = params.get("arguments") instanceof Map
             ? new LinkedHashMap<>((Map<String, Object>) params.get("arguments"))
             : new LinkedHashMap<String, Object>();
         Object target = raw.remove(TARGET);
         if (target != null && !Targets.isTarget(String.valueOf(target))) {
-            return toolResult("target is @client, @server or @<game folder>", true);
+            return failure("bad_args", "target is @client, @server or @<game folder>");
         }
         Map<String, Object> args;
         try {
             args = spec.validate(raw);
         } catch (ArgException e) {
-            return toolResult(e.getMessage(), true);
+            return failure("bad_args", e.getMessage());
         }
         Map<String, Object> reply;
         if ("expect".equals(spec.name)) {
@@ -168,7 +168,7 @@ final class McpServer {
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();
-            return toolResult("interrupted", true);
+            return failure("internal", "interrupted");
         }
         boolean ok = Boolean.TRUE.equals(reply.get("ok"));
         Object body = ok ? reply.get("result") : reply.get("error");
@@ -205,6 +205,14 @@ final class McpServer {
         } catch (IOException | RuntimeException e) {
             // the text result still says where the file is
         }
+    }
+
+    /** The same code and message a game's own failure has, so a client can read every error one way. */
+    private static Map<String, Object> failure(String code, String message) {
+        Map<String, Object> error = new LinkedHashMap<>();
+        error.put("code", code);
+        error.put("message", message);
+        return toolResult(Json.write(error), true);
     }
 
     private static Map<String, Object> toolResult(String text, boolean isError) {

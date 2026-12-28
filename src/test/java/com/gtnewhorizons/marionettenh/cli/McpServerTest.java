@@ -1,0 +1,94 @@
+package com.gtnewhorizons.marionettenh.cli;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.gtnewhorizons.marionettenh.command.CommandTable;
+import com.gtnewhorizons.marionettenh.command.Json;
+
+@SuppressWarnings("unchecked")
+class McpServerTest {
+
+    @TempDir
+    Path dir;
+    private McpServer server;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = new McpServer(dir.toString(), 1000, false);
+    }
+
+    /** The error a failed tool call carries, parsed, so a reply that isn't JSON fails here. */
+    private Map<String, Object> failure(String name, String arguments) {
+        Map<String, Object> reply = server.handleLine(
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"" + name
+                + "\",\"arguments\":"
+                + arguments
+                + "}}");
+        assertEquals(7L, reply.get("id"));
+        Map<String, Object> result = (Map<String, Object>) reply.get("result");
+        assertEquals(Boolean.TRUE, result.get("isError"));
+        Map<String, Object> content = (Map<String, Object>) ((List<Object>) result.get("content")).get(0);
+        return (Map<String, Object>) Json.parse((String) content.get("text"));
+    }
+
+    @Test
+    void everyFailureIsJsonWithACode() {
+        assertEquals("bad_args", failure("scan", "{\"limit\":-5}").get("code"));
+        assertEquals("bad_args", failure("scan", "{\"nonsense\":1}").get("code"));
+        assertEquals("bad_args", failure("state", "{\"target\":\"client\"}").get("code"));
+        assertEquals("unknown_command", failure("no_such_tool", "{}").get("code"));
+        assertEquals("not_running", failure("state", "{}").get("code"));
+    }
+
+    @Test
+    void anArgumentErrorSaysWhatIsAllowed() {
+        assertTrue(
+            String.valueOf(failure("scan", "{\"limit\":-5}").get("message"))
+                .contains("limit must be between"));
+    }
+
+    @Test
+    void listsEveryCommandOnceWithATarget() {
+        Map<String, Object> reply = server.handleLine("{\"id\":1,\"method\":\"tools/list\"}");
+        List<Object> tools = (List<Object>) ((Map<String, Object>) reply.get("result")).get("tools");
+        Set<Object> names = new HashSet<>();
+        for (Object tool : tools) {
+            Map<String, Object> row = (Map<String, Object>) tool;
+            assertTrue(names.add(row.get("name")), "twice: " + row.get("name"));
+            assertFalse(
+                String.valueOf(row.get("name"))
+                    .contains("-"));
+            Map<String, Object> schema = (Map<String, Object>) row.get("inputSchema");
+            assertTrue(((Map<String, Object>) schema.get("properties")).containsKey("target"));
+        }
+        assertEquals(CommandTable.ALL.size(), names.size());
+    }
+
+    @Test
+    void notificationsGetNoReplyAndUnknownMethodsAnError() {
+        assertNull(server.handleLine("{\"method\":\"notifications/initialized\"}"));
+        assertTrue(
+            server.handleLine("{\"id\":1,\"method\":\"nope\"}")
+                .containsKey("error"));
+        assertTrue(
+            server.handleLine("not json")
+                .containsKey("error"));
+        assertTrue(
+            server.handleLine("[1]")
+                .containsKey("error"));
+    }
+}

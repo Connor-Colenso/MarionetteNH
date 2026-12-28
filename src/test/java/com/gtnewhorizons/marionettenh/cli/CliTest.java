@@ -115,7 +115,7 @@ class CliTest {
 
     @Test
     void mcpSpeaksJsonRpc() throws Exception {
-        McpServer server = new McpServer("does-not-exist", 100);
+        McpServer server = new McpServer("does-not-exist", 100, false);
         Map<String, Object> init = server
             .handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
         assertNotNull(((Map<?, ?>) init.get("result")).get("protocolVersion"));

@@ -87,8 +87,10 @@ public final class Main {
                 return session(args);
             case "mcp":
                 Budget.stop();
-                return new McpServer(target == null ? dir : new Targets(dir, timeoutMs).dirFor(target), timeoutMs)
-                    .run();
+                return new McpServer(
+                    target == null ? dir : new Targets(dir, timeoutMs).dirFor(target),
+                    timeoutMs,
+                    takeOver).run();
             default:
                 return runOne(command, args);
         }
